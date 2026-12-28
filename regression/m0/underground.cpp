@@ -62,7 +62,10 @@ static void CheckSections()
 void BuildUnderground(const std::string &before, const std::string &after, const std::string &extended)
 {
 	FlatWorld(6);
-	for (TileIndex tile : Map::Iterate()) SetTileHeight(tile, 0);
+	/* Keep the original rim so the sea cannot flood the test town. */
+	for (uint y = 5; y < 59; ++y) {
+		for (uint x = 5; x < 59; ++x) SetTileHeight(TileXY(x, y), 0);
+	}
 	Require(Command<Commands::FoundTown>::Post(TileXY(32, 32), TownSize::Medium, false, TownLayout::Grid3x3, false, 42, "M1"), "Found town");
 	_game_mode = GameMode::Normal;
 	Company *company = DoStartupNewCompany(false, CompanyID::Invalid());

@@ -3315,6 +3315,7 @@ public:
 					const Window *mainwindow = GetMainWindow();
 					if (click_count > 1) {
 						/* main window 'follows' vehicle */
+						mainwindow->viewport->suspend_tunnel_follow = false;
 						mainwindow->viewport->follow_vehicle = v->index;
 					} else {
 						if (mainwindow->viewport->follow_vehicle == v->index) mainwindow->viewport->follow_vehicle = VehicleID::Invalid();

@@ -37,6 +37,8 @@
 #include "water.h"
 #include "company_gui.h"
 #include "tunnelbridge_cmd.h"
+#include "underground.h"
+#include "window_func.h"
 #include "landscape_cmd.h"
 #include "terraform_cmd.h"
 
@@ -805,6 +807,43 @@ CommandCost CmdBuildTunnel(DoCommandFlags flags, TileIndex start_tile, Transport
 	return cost;
 }
 
+/** Build both ramp tiles as a single command. The section was paid for when it was laid. */
+CommandCost CmdBuildUndergroundPortals(DoCommandFlags flags, TileIndex start, uint32_t id)
+{
+	const UndergroundSection *section = _underground_rail.Get(id);
+	if (section == nullptr || start != section->first || !Company::IsValidID(_current_company) || !ValParamRailType(RAILTYPE_RAIL)) return CMD_ERROR;
+	CommandCost permission = CheckOwnership(section->owner);
+	if (permission.Failed()) return permission;
+	if (!_underground_rail.CanConnect(*section, false)) return CommandCost(STR_UNDERGROUND_PORTALS_ERROR);
+	if (section->Length() > _settings_game.construction.max_tunnel_length) return CommandCost(STR_ERROR_TUNNEL_TOO_LONG);
+
+	const TileIndex entry = section->Entry();
+	const TileIndex exit = section->Exit();
+	CommandCost cost(ExpensesType::Construction, 2 * (_price[Price::BuildTunnel] + RailBuildCost(RAILTYPE_RAIL)));
+	for (TileIndex tile : {entry, exit}) {
+		CommandCost clear = Command<Commands::LandscapeClear>::Do(flags | DoCommandFlag::Auto, tile);
+		if (clear.Failed()) return clear;
+		cost.AddCost(clear.GetCost());
+	}
+	if (flags.Test(DoCommandFlag::Execute)) {
+		const DiagDirection dir = DiagdirBetweenTiles(entry, section->first);
+		MakeRailTunnel(entry, section->owner, dir, RAILTYPE_RAIL);
+		MakeRailTunnel(exit, section->owner, ReverseDiagDir(dir), RAILTYPE_RAIL);
+		/* Mark both mouths so the loader can detect a missing section. */
+		for (TileIndex tile : {entry, exit}) SetBit(Tile(tile).m5(), UNDERGROUND_PORTAL_BIT);
+		[[maybe_unused]] bool connected = _underground_rail.Connect(id);
+		assert(connected);
+		Company::Get(section->owner)->infrastructure.rail[RAILTYPE_RAIL] += (section->Length() + 2) * TUNNELBRIDGE_TRACKBIT_FACTOR;
+		DirtyCompanyInfrastructureWindows(section->owner);
+		for (TileIndex tile : {entry, exit}) {
+			AddSideToSignalBuffer(tile, DiagDirection::Invalid, section->owner);
+			YapfNotifyTrackLayoutChange(tile, DiagDirToDiagTrack(dir));
+			MarkTileDirtyByTile(tile);
+		}
+		InvalidateWindowData(WindowClass::UndergroundRail, 0);
+	}
+	return cost;
+}
 
 /**
  * Are we allowed to remove the tunnel or bridge at \a tile?
@@ -908,6 +947,7 @@ static CommandCost DoClearTunnel(TileIndex tile, DoCommandFlags flags)
 				DirtyCompanyInfrastructureWindows(owner);
 			}
 
+			_underground_rail.RemovePortalPair(tile);
 			DoClearSquare(tile);
 			DoClearSquare(endtile);
 
@@ -1725,7 +1765,13 @@ static int GetSlopePixelZ_TunnelBridge(TileIndex tile, uint x, uint y, bool grou
 	y &= 0xF;
 
 	if (IsTunnel(tile)) {
-		/* In the tunnel entrance? */
+		/* A one-tile ramp drops eight height units in sixteen movement steps. */
+		if (ground_vehicle && _underground_rail.AtPortal(tile) != nullptr) {
+			const auto dir = GetTunnelBridgeDirection(tile);
+			int step = DiagDirToAxis(dir) == Axis::X ? x : y;
+			if (dir == DiagDirection::NE || dir == DiagDirection::NW) step = TILE_UNIT_MASK - step;
+			return z - (step + 1) / 2;
+		}
 		if (ground_vehicle) return z;
 	} else { // IsBridge(tile)
 		DiagDirection dir = GetTunnelBridgeDirection(tile);
@@ -1959,6 +2005,9 @@ extern const DiagDirectionIndexArray<uint8_t> _tunnel_visibility_frame{12, 8, 8,
 /** @copydoc VehicleEnterTileProc */
 static VehicleEnterTileStates VehicleEnterTile_TunnelBridge(Vehicle *v, TileIndex tile, int x, int y)
 {
+	/* Only the paired exit may release a train. Other surface tunnels and bridges can cross its path. */
+	const auto *portal = _underground_rail.AtPortal(tile);
+	if (v->type == VehicleType::Train && Train::From(v)->track == Track::Wormhole && _underground_rail.AtPortal(v->tile) != portal) return {};
 	int z = GetSlopePixelZ(x, y, true) - v->z_pos;
 
 	if (abs(z) > 2) return VehicleEnterTileState::CannotEnter;
@@ -1990,7 +2039,7 @@ static VehicleEnterTileStates VehicleEnterTile_TunnelBridge(Vehicle *v, TileInde
 				}
 			}
 
-			if (dir == ReverseDiagDir(vdir) && frame == TILE_SIZE - _tunnel_visibility_frame[dir] && z == 0) {
+			if (dir == ReverseDiagDir(vdir) && frame == TILE_SIZE - _tunnel_visibility_frame[dir] && (portal != nullptr || z == 0)) {
 				/* We're at the tunnel exit ?? */
 				t->tile = tile;
 				t->track = DiagDirToDiagTrack(vdir);

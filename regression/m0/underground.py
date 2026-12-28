@@ -29,7 +29,7 @@ def check(probe, classic, directory):
     run(probe, "m11-reject", broken)
     for field, value in [
         (0, 8),  # short header
-        (1, 2),  # unknown version
+        (1, 3),  # unknown version
         (2, 2),  # next ID already in use
         (3, 0xFFFFFFFF),  # invalid count
         (4, 0),  # reserved ID

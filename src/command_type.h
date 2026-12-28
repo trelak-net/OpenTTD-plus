@@ -382,6 +382,7 @@ enum class Commands : uint8_t {
 
 	BuildUndergroundRail, ///< Build a straight rail section at an absolute height.
 	RemoveUndergroundRail, ///< Remove one underground rail section by ID.
+	BuildUndergroundPortals, ///< Connect a straight section to surface rail.
 
 	End, ///< @important Must ALWAYS be on the end of this list!! (period)
 };

@@ -8,7 +8,7 @@ OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD
 
 Imagine a busy city street. One level below it, a regional train takes a turnout and stops at an underground platform. A metro train crosses beneath the station on a separate line. The street stays open, and the buildings above both lines remain in place.
 
-Press **Shift+U** to open the [M1.1 underground rail tool](docs/openttd-plus/M1.1.md). You can build two straight tracks below the same street, switch levels, save and reload the game, then select and remove either track. The next step is to follow a train through a portal, along the underground track and back to the surface.
+Press **Shift+U** to open the [underground rail tool](docs/openttd-plus/M1.1.md). Build a straight track at Z = −1 and leave one flat, clear tile at sea level beyond each end. Select the track and click **Portals**. Connect both ends to surface rail. You can now [follow a train under the town](docs/openttd-plus/M1.2.md) and watch it return to the surface.
 
 ## What we plan to build
 

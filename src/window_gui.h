@@ -247,6 +247,8 @@ static const int WHITE_BORDER_DURATION = 3; ///< The initial timeout value for W
  * @see InitializeViewport(), UpdateViewportPosition(), UpdateViewportCoordinates().
  */
 struct ViewportData : Viewport {
+	TileIndex followed_tunnel = INVALID_TILE; ///< Portal used by the moving front in the main view.
+	bool suspend_tunnel_follow = false; ///< Keep a manually selected layer until follow resumes.
 	VehicleID follow_vehicle; ///< VehicleID to follow if following a vehicle, #VehicleID::Invalid() otherwise.
 	int32_t scrollpos_x;        ///< Currently shown x coordinate (virtual screen coordinate of topleft corner of the viewport).
 	int32_t scrollpos_y;        ///< Currently shown y coordinate (virtual screen coordinate of topleft corner of the viewport).

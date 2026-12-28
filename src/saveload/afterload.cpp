@@ -29,6 +29,7 @@
 #include "../waypoint_base.h"
 #include "../roadstop_base.h"
 #include "../tunnelbridge_map.h"
+#include "../underground.h"
 #include "../pathfinder/yapf/yapf_cache.h"
 #include "../elrail_func.h"
 #include "../signs_func.h"
@@ -931,6 +932,13 @@ bool AfterLoadGame()
 
 	for (const auto t : Map::Iterate()) {
 		switch (GetTileType(t)) {
+			case TileType::TunnelBridge:
+				if (!IsSavegameVersionBefore(SaveLoadVersion::EngineRenewsOwnership) && IsTunnel(t) && GetTunnelBridgeTransportType(t) == TransportType::Rail &&
+						HasBit(Tile(t).m5(), UNDERGROUND_PORTAL_BIT) && _underground_rail.AtPortal(t) == nullptr) {
+					SlErrorCorrupt("Missing underground rail section for portal");
+				}
+				break;
+
 			case TileType::Station: {
 				BaseStation *bst = BaseStation::GetByTile(t);
 

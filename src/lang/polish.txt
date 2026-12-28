@@ -6561,3 +6561,21 @@ STR_UNDERGROUND_CROSS_ERROR                                     :Przetnij wnętr
 STR_UNDERGROUND_LIMIT                                           :Osiągnięto limit torów podziemnych
 STR_UNDERGROUND_INACTIVE                                        :Wybierz narzędzie, aby kontynuować.
 STR_UNDERGROUND_REFUND                                          :Odcinek nr {NUM}   •   Zwrot {CURRENCY_LONG}
+STR_CONFIG_SETTING_FOLLOW_TRAIN_TUNNELS                         :Pokazuj tunele podczas śledzenia pociągu: {STRING}
+STR_CONFIG_SETTING_FOLLOW_TRAIN_TUNNELS_HELPTEXT                :Pokaż tor i pociąg w tunelu. Wróć na powierzchnię, gdy czoło składu wyjedzie z tunelu.
+STR_UNDERGROUND_PORTALS                                         :{BLACK}Portale
+STR_UNDERGROUND_PORTALS_TIP                                     :{BLACK}Dodaj dwa portale do osobnego toru na Z = -1. Za każdym końcem zostaw płaskie pole trawy na poziomie morza.
+STR_UNDERGROUND_PORTALS_COST                                    :{BLACK}Portale {CURRENCY_LONG}
+STR_UNDERGROUND_PORTALS_ERROR                                   :Wybierz osobny tor na Z = -1 i dwa wolne, płaskie pola na poziomie morza za jego końcami
+STR_UNDERGROUND_CONNECTED                                       :Odcinek nr {NUM} z portalami
+STR_UNDERGROUND_OCCUPIED                                        :Odcinek nr {NUM} zajęty przez pociąg
+STR_UNDERGROUND_SURFACE                                         :{BLACK}Teren
+STR_UNDERGROUND_LAYER                                           :{BLACK}Tunel
+STR_UNDERGROUND_CUT                                             :{BLACK}Przekrój
+STR_UNDERGROUND_XRAY                                            :{BLACK}Rentgen
+STR_UNDERGROUND_FOLLOW                                          :{BLACK}Śledź pociąg
+STR_UNDERGROUND_FOLLOW_TIP                                      :{BLACK}Śledź pociąg na tym odcinku lub wznów automatyczny wybór poziomu dla śledzonego pociągu
+STR_UNDERGROUND_AUTO                                            :{BLACK}Auto Z
+STR_UNDERGROUND_AUTO_TIP                                        :{BLACK}Zmień poziom przy wjeździe i wyjeździe z tunelu. Ręczny wybór poziomu wstrzymuje automatykę.
+STR_UNDERGROUND_FOLLOWING                                       :Śledzenie pociągu na Z = {STRING}
+STR_UNDERGROUND_SURFACE_HINT                                    :Wybierz widok, aby pracować pod ziemią.

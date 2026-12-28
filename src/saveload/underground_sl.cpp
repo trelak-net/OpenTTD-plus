@@ -18,7 +18,7 @@
 struct URAIChunkHandler : ChunkHandler {
 	URAIChunkHandler() : ChunkHandler("URAI", ChunkType::Riff) {}
 
-	static constexpr uint32_t VERSION = 1;
+	static constexpr uint32_t VERSION = 2;
 	using Header = std::array<uint32_t, 3>;
 	using Record = std::array<uint32_t, 5>;
 
@@ -30,12 +30,17 @@ struct URAIChunkHandler : ChunkHandler {
 	void Save() const override
 	{
 		const auto &sections = _underground_rail.Sections();
-		Header header{VERSION, _underground_rail.NextID(), static_cast<uint32_t>(sections.size())};
-		SlSetLength(static_cast<uint32_t>(sizeof(Header) + sections.size() * sizeof(Record)));
+		const bool portals = _underground_rail.HasPortals();
+		Header header{portals ? VERSION : 1, _underground_rail.NextID(), static_cast<uint32_t>(sections.size())};
+		SlSetLength(static_cast<uint32_t>(sizeof(Header) + sections.size() * (sizeof(Record) + (portals ? sizeof(uint32_t) : 0))));
 		SlCopy<VarFileType::U32>(header);
 		for (const auto &[id, section] : sections) {
 			Record record{id, section.first.base(), section.last.base(), std::bit_cast<uint32_t>(section.z16), section.owner.base()};
 			SlCopy<VarFileType::U32>(record);
+			if (portals) {
+				std::array<uint32_t, 1> connected{section.portals};
+				SlCopy<VarFileType::U32>(connected);
+			}
 		}
 	}
 
@@ -46,8 +51,9 @@ struct URAIChunkHandler : ChunkHandler {
 		Header header;
 		SlCopy<VarFileType::U32>(header);
 		const auto &[version, next_id, count] = header;
-		if (version != VERSION) SlErrorCorrupt("Unsupported underground rail version");
-		if (count == 0 || count > UndergroundRailMap::MAX_SECTIONS || length != sizeof(Header) + count * sizeof(Record)) {
+		if (version != 1 && version != VERSION) SlErrorCorrupt("Unsupported underground rail version");
+		const size_t record_size = sizeof(Record) + (version == VERSION ? sizeof(uint32_t) : 0);
+		if (count == 0 || count > UndergroundRailMap::MAX_SECTIONS || length != sizeof(Header) + count * record_size) {
 			SlErrorCorrupt("Invalid underground rail record count");
 		}
 
@@ -58,6 +64,11 @@ struct URAIChunkHandler : ChunkHandler {
 			const auto &[id, first, last, z16, owner] = record;
 			if (owner >= MAX_COMPANIES || !map.Restore({id, TileIndex(first), TileIndex(last), std::bit_cast<int32_t>(z16), CompanyID(static_cast<uint8_t>(owner))})) {
 				SlErrorCorrupt("Invalid underground rail section");
+			}
+			if (version == VERSION) {
+				std::array<uint32_t, 1> connected;
+				SlCopy<VarFileType::U32>(connected);
+				if (connected[0] > 1 || (connected[0] == 1 && !map.Connect(id))) SlErrorCorrupt("Invalid underground rail portals");
 			}
 		}
 		if (!map.RestoreNextID(next_id)) SlErrorCorrupt("Invalid next underground rail ID");

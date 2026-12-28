@@ -13,11 +13,24 @@
 #include "tile_type.h"
 #include "zoom_type.h"
 
+struct Viewport;
+struct ViewportData;
 void ShowUndergroundRailWindow();
+void UpdateUndergroundFollow(ViewportData &vp);
+
+enum class UndergroundView : uint8_t {
+	Surface,
+	Layer,
+	Cutaway,
+	XRay,
+};
 
 /** A surface projection of one level. Collect only tiles in the current redraw. */
 struct UndergroundOverlay {
-	int32_t z16;
+	int32_t z16 = -16;
+	UndergroundView view = UndergroundView::Layer;
+	TileIndex classic_entry = INVALID_TILE;
+	TileIndex classic_exit = INVALID_TILE;
 	uint32_t selected = 0;
 	TileIndex start = INVALID_TILE;
 	TileIndex end = INVALID_TILE;
@@ -30,6 +43,6 @@ struct UndergroundOverlay {
 	void Draw(ZoomLevel zoom);
 };
 
-UndergroundOverlay *GetUndergroundOverlay();
+UndergroundOverlay *GetUndergroundOverlay(const Viewport &vp);
 
 #endif /* UNDERGROUND_GUI_H */

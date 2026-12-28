@@ -351,8 +351,6 @@ void ChangeOwnershipOfCompanyItems(Owner old_owner, Owner new_owner)
 	}
 	if (new_owner == INVALID_OWNER) RebuildSubsidisedSourceAndDestinationCache();
 
-	_underground_rail.ChangeOwner(old_owner, new_owner);
-
 	/* Take care of rating and transport rights in towns */
 	for (Town *t : Town::Iterate()) {
 		/* If a company takes over, give the ratings to that company. */
@@ -470,6 +468,8 @@ void ChangeOwnershipOfCompanyItems(Owner old_owner, Owner new_owner)
 		for (const auto tile : Map::Iterate()) {
 			ChangeTileOwner(tile, old_owner, new_owner);
 		}
+
+		_underground_rail.ChangeOwner(old_owner, new_owner);
 
 		if (new_owner != INVALID_OWNER) {
 			/* Update all signals because there can be new segment that was owned by two companies

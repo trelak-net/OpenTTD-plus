@@ -32,6 +32,7 @@
 #include "object_map.h"
 #include "rail_cmd.h"
 #include "landscape_cmd.h"
+#include "underground.h"
 
 #include "table/strings.h"
 #include "table/railtypes.h"
@@ -1591,6 +1592,10 @@ CommandCost CmdConvertRail(DoCommandFlags flags, TileIndex tile, TileIndex area_
 				break;
 			case TileType::TunnelBridge:
 				if (GetTunnelBridgeTransportType(cur_tile) != TransportType::Rail) continue;
+				if (_underground_rail.AtPortal(cur_tile) != nullptr) {
+					error.MakeError(STR_ERROR_INCOMPATIBLE_RAIL_TYPES);
+					continue;
+				}
 				break;
 			default: continue;
 		}

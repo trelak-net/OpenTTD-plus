@@ -40,6 +40,7 @@
 #include "train.h"
 #include "train_cmd.h"
 #include "tunnelbridge_map.h"
+#include "underground.h"
 #include "misc_cmd.h"
 #include "script/api/script_event_types.hpp"
 #include "timer/timer_game_calendar.h"
@@ -3393,6 +3394,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 		bool update_signals_crossing = false; // will we update signals or crossing state?
 
 		GetNewVehiclePosResult gp = GetNewVehiclePos(v);
+		bool leaving_ramp = false;
 		if (v->track != Track::Wormhole) {
 			/* Not inside tunnel */
 			if (gp.old_tile == gp.new_tile) {
@@ -3613,6 +3615,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 			}
 		} else {
 			if (IsTileType(gp.new_tile, TileType::TunnelBridge) && VehicleEnterTile(v, gp.new_tile, gp.x, gp.y).Test(VehicleEnterTileState::EnteredWormhole)) {
+				leaving_ramp = _underground_rail.AtPortal(gp.new_tile) != nullptr;
 				/* Perform look-ahead on tunnel exit. */
 				if (v->IsMovingFront()) {
 					TryReserveRailTrack(gp.new_tile, DiagDirToDiagTrack(GetTunnelBridgeDirection(gp.new_tile)));
@@ -3624,6 +3627,17 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 					gp.old_tile = GetOtherTunnelBridgeEnd(gp.old_tile);
 				}
 			} else {
+				if (v->vehstatus.Test(VehState::Hidden)) {
+					if (const auto *section = _underground_rail.AtPortal(v->tile)) {
+						MarkTileDirtyByTile(gp.new_tile);
+						if (gp.new_tile == section->Entry() || gp.new_tile == section->Exit()) {
+							v->z_pos = GetSlopePixelZ(gp.x, gp.y, true);
+						} else {
+							v->z_pos = section->z16 * static_cast<int>(TILE_HEIGHT) / Z16_LEVEL;
+							v->gv_flags.Reset({GroundVehicleFlag::GoingUp, GroundVehicleFlag::GoingDown});
+						}
+					}
+				}
 				v->x_pos = gp.x;
 				v->y_pos = gp.y;
 				v->UpdatePosition();
@@ -3641,6 +3655,12 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 
 		/* update the Z position of the vehicle */
 		int old_z = v->UpdateInclination(gp.new_tile != gp.old_tile, false);
+		/* A car can reappear halfway up a ramp. The normal edge-to-centre test
+		 * then compares two points at the same height and misses the climb. */
+		if (leaving_ramp) {
+			v->gv_flags.Reset(GroundVehicleFlag::GoingDown);
+			v->gv_flags.Set(GroundVehicleFlag::GoingUp);
+		}
 
 		if (prev == nullptr) {
 			/* This is the first vehicle in the train */

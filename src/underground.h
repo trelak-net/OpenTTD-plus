@@ -20,6 +20,7 @@
 static constexpr int32_t Z16_LEVEL = 16;
 static constexpr int32_t UNDERGROUND_MIN_Z = -64 * Z16_LEVEL;
 static constexpr int32_t UNDERGROUND_MAX_Z = -Z16_LEVEL;
+static constexpr uint8_t UNDERGROUND_PORTAL_BIT = 6; ///< Bit in m5 of rail tunnel tiles. Valid from save version 369.
 
 /** Both ends are inclusive and ordered by tile index. All sections carry conventional rail. */
 struct UndergroundSection {
@@ -28,6 +29,10 @@ struct UndergroundSection {
 	TileIndex last;
 	int32_t z16;
 	CompanyID owner;
+	bool portals = false; ///< Two one-tile ramps immediately outside the section.
+
+	TileIndex Entry() const { return this->first - TileIndex(this->Step()); }
+	TileIndex Exit() const { return this->last + TileIndex(this->Step()); }
 
 	bool AlongX() const { return TileY(this->first) == TileY(this->last); }
 	uint Step() const { return this->AlongX() ? 1 : Map::SizeX(); }
@@ -41,6 +46,7 @@ struct UndergroundSection {
 class UndergroundRailMap {
 	std::map<uint32_t, UndergroundSection> sections;
 	std::unordered_map<TileIndex, std::vector<uint32_t>> by_tile;
+	std::unordered_map<TileIndex, uint32_t> portals;
 	uint32_t next_id = 1;
 	uint32_t tile_count = 0;
 
@@ -59,6 +65,11 @@ public:
 	bool Restore(const UndergroundSection &section);
 	bool RestoreNextID(uint32_t id);
 	void ChangeOwner(Owner from, Owner to);
+	const UndergroundSection *AtPortal(TileIndex tile) const;
+	bool HasPortals() const { return !this->portals.empty(); }
+	bool CanConnect(const UndergroundSection &section, bool loading) const;
+	bool Connect(uint32_t id);
+	void RemovePortalPair(TileIndex tile);
 
 	friend CommandCost CmdBuildUndergroundRail(DoCommandFlags, TileIndex, TileIndex, int32_t, UndergroundMode);
 	friend CommandCost CmdRemoveUndergroundRail(DoCommandFlags, TileIndex, uint32_t);

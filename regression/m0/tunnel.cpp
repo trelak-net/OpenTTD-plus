@@ -62,6 +62,34 @@ void FlatWorld(uint8_t bits)
 	Require(Map::SizeX() == (1U << bits) && Map::SizeY() == (1U << bits), "Wrong map size");
 }
 
+/** Put a three-part service through a tunnel between two surface stations. */
+const Train *BuildService(uint y, uint entry, uint exit)
+{
+	auto line = [y](uint x) { return TileXY(x, y); };
+	Require(Command<Commands::BuildRailDepot>::Post(line(6), RAILTYPE_RAIL, DiagDirection::SW), "Build depot");
+	for (uint x : {10, 50}) {
+		Require(Command<Commands::BuildRailStation>::Post(line(x), RAILTYPE_RAIL, Axis::X, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Build station");
+	}
+	for (uint x = 7; x < 50; ++x) {
+		if ((x >= 10 && x <= 13) || (x >= entry && x <= exit)) continue;
+		Require(Command<Commands::BuildRail>::Post(line(x), RAILTYPE_RAIL, Track::X, false), "Build track");
+	}
+
+	/* Buy the coaches first so that the locomotive picks them up in the depot. */
+	for (uint16_t engine : {27, 27, 8}) {
+		Require(Command<Commands::BuildVehicle>::Post(line(6), EngineID(engine), true, INVALID_CARGO, ClientID::Invalid), "Buy rolling stock");
+	}
+	const Train *train = Train::GetIfValid(VehicleID(2));
+	Require(train != nullptr && train->IsFrontEngine(), "Missing engine");
+	for (uint x : {10, 50}) {
+		Order order;
+		order.MakeGoToStation(GetStationIndex(line(x)));
+		Require(Command<Commands::InsertOrder>::Post(train->tile, train->index, train->GetNumOrders(), order), "Insert order");
+	}
+	Require(Command<Commands::StartStopVehicle>::Post(train->tile, train->index, true), "Start train");
+	return train;
+}
+
 /** Make a ridge one level above the line. Use player commands for all rail construction. */
 static void BuildLine()
 {
@@ -76,28 +104,7 @@ static void BuildLine()
 	SetLocalCompany(company->index, true);
 
 	Require(Command<Commands::BuildTunnel>::Post(Line(24), TransportType::Rail, RAILTYPE_RAIL, INVALID_ROADTYPE), "Build tunnel");
-	Require(Command<Commands::BuildRailDepot>::Post(Line(6), RAILTYPE_RAIL, DiagDirection::SW), "Build depot");
-	for (uint x : {10, 50}) {
-		Require(Command<Commands::BuildRailStation>::Post(Line(x), RAILTYPE_RAIL, Axis::X, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Build station");
-	}
-	for (uint x = 7; x < 50; ++x) {
-		if ((x >= 10 && x <= 13) || (x >= 24 && x <= 40)) continue;
-		Require(Command<Commands::BuildRail>::Post(Line(x), RAILTYPE_RAIL, Track::X, false), "Build track");
-	}
-
-	/* Buy the coaches first so that the locomotive picks them up in the depot. */
-	for (uint16_t engine : {27, 27, 8}) {
-		Require(Command<Commands::BuildVehicle>::Post(Line(6), EngineID(engine), true, INVALID_CARGO, ClientID::Invalid), "Buy rolling stock");
-	}
-	const Train *train = Train::GetIfValid(VehicleID(2));
-	Require(train != nullptr && train->IsFrontEngine(), "Missing engine");
-	for (uint x : {10, 50}) {
-		Order order;
-		order.MakeGoToStation(GetStationIndex(Line(x)));
-		Require(Command<Commands::InsertOrder>::Post(train->tile, train->index, train->GetNumOrders(), order), "Insert order");
-	}
-	Require(Command<Commands::StartStopVehicle>::Post(train->tile, train->index, true), "Start train");
-
+	const Train *train = BuildService(32, 24, 40);
 	for (int tick = 1; tick <= 545; ++tick) {
 		StateGameLoop();
 		if (tick == 215) Require(train->current_order.IsType(OT_LOADING) && train->last_station_visited == StationID(0), "First stop changed");
@@ -162,6 +169,7 @@ static const Train *CheckEntry()
 /** Check every tick so a repeated entry, early release or extra exit also fails. */
 static void CheckPassage(const Train *train)
 {
+	CheckFollow(train, 16);
 	const Company *company = Company::Get(train->owner);
 	const auto balance = company->money;
 	Require(Command<Commands::LandscapeClear>::Do({}, Line(24)).Failed(), "Occupied tunnel is removable");
@@ -180,6 +188,7 @@ static void CheckPassage(const Train *train)
 		Require(HasTunnelBridgeReservation(Line(40)) == (tick >= 833 && tick < 865), "Exit reservation changed");
 		Require((train->last_station_visited == StationID(1)) == (tick == 1065), "Arrival time changed");
 	}
+	CheckSurfaceView();
 	Require(train->cur_speed == 0 && train->tile == Line(51) && company->money == 59866, "Arrival state changed");
 	Require(Command<Commands::LandscapeClear>::Post(Line(24)), "Clear empty tunnel");
 	Require(!IsTunnelTile(Line(24)) && !IsTunnelTile(Line(40)), "Portal left behind");
@@ -212,7 +221,9 @@ struct Probe {
 
 	void Run()
 	{
-		if (this->mode == "m11-create") {
+		if (this->mode == "m12-create" || this->mode == "m12-check") {
+			CheckPortalPassage(this->input, this->output);
+		} else if (this->mode == "m11-create") {
 			BuildUnderground(this->input, this->output, this->extended);
 		} else if (this->mode == "m11-check") {
 			CheckUnderground(this->input, this->output);
@@ -278,15 +289,15 @@ int main(int argc, char **argv)
 		probe.input = argv[2];
 		probe.output = argv[3];
 		if (argc == 5) probe.extended = argv[4];
-	} else if (mode == "m11-check" && argc == 4) {
+	} else if ((mode == "m11-check" || mode == "m12-create") && argc == 4) {
 		probe.input = argv[2];
 		probe.output = argv[3];
-	} else if (mode == "m11-reject" && argc == 3) {
+	} else if ((mode == "m11-reject" || mode == "m12-check") && argc == 3) {
 		probe.input = argv[2];
 	} else if (mode == "create" && argc == 3) {
 		probe.output = argv[2];
 	} else {
-		fmt::print(stderr, "Usage: openttd_m0 benchmark [FILE.sav] | check FILE.sav [COPY.sav] | create FILE.sav | m11-create BEFORE AFTER [EXTENDED] | m11-check AFTER CLASSIC | m11-reject FILE\n");
+		fmt::print(stderr, "Usage: openttd_m0 benchmark [FILE.sav] | check FILE.sav [COPY.sav] | create FILE.sav | m11-create BEFORE AFTER [EXTENDED] | m11-check AFTER CLASSIC | m11-reject FILE | m12-create AFTER PORTAL | m12-check PORTAL\n");
 		return 2;
 	}
 

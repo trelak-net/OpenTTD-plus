@@ -1,5 +1,5 @@
 # The probe uses the normal game objects and a separate, headless entry point.
-add_executable(openttd_m0 tunnel.cpp underground.cpp probe.h)
+add_executable(openttd_m0 tunnel.cpp underground.cpp portals.cpp probe.h)
 target_include_directories(openttd_m0 PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(openttd_m0 PRIVATE openttd_lib openttd::media openttd::basesets)
 set_target_properties(openttd_m0 PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
@@ -16,3 +16,9 @@ add_test(NAME m11_underground_rail
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
 )
 set_tests_properties(m11_underground_rail PROPERTIES TIMEOUT 90)
+
+add_test(NAME m12_portal_passage
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/portals.py" "$<TARGET_FILE:openttd_m0>"
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+)
+set_tests_properties(m12_portal_passage PROPERTIES TIMEOUT 90)

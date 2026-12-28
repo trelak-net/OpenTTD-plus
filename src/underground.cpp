@@ -13,7 +13,9 @@
 #include "company_base.h"
 #include "company_func.h"
 #include "gfx_func.h"
+#include "landscape_cmd.h"
 #include "rail.h"
+#include "tunnelbridge_map.h"
 #include "tile_map.h"
 #include "window_func.h"
 
@@ -61,16 +63,22 @@ CommandCost UndergroundRailMap::Check(const UndergroundSection &section, std::op
 		return CommandCost(STR_UNDERGROUND_LIMIT);
 	}
 
+	const bool allow_join = !mode || *mode == UndergroundMode::Join;
+	const bool allow_cross = !mode || *mode == UndergroundMode::Cross;
 	bool contact = false;
 	for (TileIndex tile = section.first; tile <= section.last; tile += section.Step()) {
 		if (!IsValidTile(tile)) return CMD_ERROR;
+		if (section.z16 > -2 * Z16_LEVEL && this->AtPortal(tile) != nullptr) {
+			if (obstacle != nullptr) *obstacle = tile;
+			return CommandCost(STR_UNDERGROUND_COLLISION);
+		}
 		for (uint32_t id : this->At(tile)) {
 			const auto &other = this->sections.at(id);
 			if (std::abs(section.z16 - other.z16) >= Z16_LEVEL) continue;
 			bool join = section.ConnectsTo(other);
 			bool cross = section.owner == other.owner && section.z16 == other.z16 && section.AlongX() != other.AlongX() &&
 					!section.IsEnd(tile) && !other.IsEnd(tile);
-			if ((join && (!mode || *mode == UndergroundMode::Join)) || (cross && (!mode || *mode == UndergroundMode::Cross))) {
+			if (!other.portals && ((join && allow_join) || (cross && allow_cross))) {
 				contact = true;
 				continue;
 			}
@@ -121,6 +129,63 @@ bool UndergroundRailMap::RestoreNextID(uint32_t id)
 	return true;
 }
 
+const UndergroundSection *UndergroundRailMap::AtPortal(TileIndex tile) const
+{
+	auto it = this->portals.find(tile);
+	return it == this->portals.end() ? nullptr : this->Get(it->second);
+}
+
+/** A ramp descends one level. Keep the whole block free of other contacts until junctions have routing support. */
+bool UndergroundRailMap::CanConnect(const UndergroundSection &section, bool loading) const
+{
+	if (section.portals || section.z16 != UNDERGROUND_MAX_Z) return false;
+	if (section.AlongX()) {
+		if (TileX(section.first) == 0 || TileX(section.last) >= Map::MaxX()) return false;
+	} else if (TileY(section.first) == 0 || TileY(section.last) >= Map::MaxY()) {
+		return false;
+	}
+	for (TileIndex tile = section.Entry(); tile <= section.Exit(); tile += section.Step()) {
+		if (!IsValidTile(tile) || this->AtPortal(tile) != nullptr) return false;
+		for (uint32_t id : this->At(tile)) {
+			if (id != section.id && this->Get(id)->z16 > -2 * Z16_LEVEL) return false;
+		}
+	}
+	for (TileIndex tile : {section.Entry(), section.Exit()}) {
+		if (GetTileZ(tile) != 0 || GetTileSlope(tile) != SLOPE_FLAT) return false;
+		if (loading) {
+			if (!IsTunnelTile(tile) || !HasBit(Tile(tile).m5(), UNDERGROUND_PORTAL_BIT) || GetTunnelBridgeTransportType(tile) != TransportType::Rail) return false;
+			if (GetRailType(tile) != RAILTYPE_RAIL || !IsTileOwner(tile, section.owner)) return false;
+			if (GetTunnelBridgeDirection(tile) != DiagdirBetweenTiles(tile, tile == section.Entry() ? section.first : section.last)) return false;
+		} else if (!IsTileType(tile, TileType::Clear) || IsBridgeAbove(tile)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/** Derive both portal references from a validated section. */
+bool UndergroundRailMap::Connect(uint32_t id)
+{
+	auto *section = this->Get(id);
+	if (section == nullptr || !this->CanConnect(*section, true)) return false;
+	this->sections.at(id).portals = true;
+	this->portals.emplace(section->Entry(), id);
+	this->portals.emplace(section->Exit(), id);
+	return true;
+}
+
+/** Called by normal tunnel removal once the occupancy check has passed. */
+void UndergroundRailMap::RemovePortalPair(TileIndex tile)
+{
+	const auto *section = this->AtPortal(tile);
+	if (section == nullptr) return;
+	this->portals.erase(section->Entry());
+	this->portals.erase(section->Exit());
+	this->Erase(section->id);
+	InvalidateWindowData(WindowClass::UndergroundRail, 0);
+	MarkWholeScreenDirty();
+}
+
 void UndergroundRailMap::ChangeOwner(Owner from, Owner to)
 {
 	for (auto it = this->sections.begin(); it != this->sections.end();) {
@@ -152,6 +217,8 @@ CommandCost CmdRemoveUndergroundRail(DoCommandFlags flags, TileIndex start, uint
 	if (section == nullptr || start != section->first) return CommandCost(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
 	CommandCost permission = CheckOwnership(section->owner);
 	if (permission.Failed()) return permission;
+
+	if (section->portals) return Command<Commands::LandscapeClear>::Do(flags, section->Entry());
 
 	CommandCost cost(ExpensesType::Construction, section->Length() * (_price[Price::ClearTunnel] + RailClearCost(RAILTYPE_RAIL)));
 	if (flags.Test(DoCommandFlag::Execute)) {

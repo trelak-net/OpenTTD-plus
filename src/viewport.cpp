@@ -1835,7 +1835,7 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 	_vd.dpi.dst_ptr = BlitterFactory::GetCurrentBlitter()->MoveTo(_cur_dpi->dst_ptr, x - _cur_dpi->left, y - _cur_dpi->top);
 	AutoRestoreBackup dpi_backup(_cur_dpi, &_vd.dpi);
 
-	UndergroundOverlay *underground = GetUndergroundOverlay();
+	UndergroundOverlay *underground = GetUndergroundOverlay(vp);
 	ViewportAddLandscape(underground);
 	ViewportAddVehicles(&_vd.dpi);
 
@@ -1874,7 +1874,7 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 		dp.left = UnScaleByZoom(_vd.dpi.left, zoom);
 		dp.top = UnScaleByZoom(_vd.dpi.top, zoom);
 		if (underground != nullptr) underground->Draw(zoom);
-		if (!_vd.string_sprites_to_draw.empty()) ViewportDrawStrings(zoom, &_vd.string_sprites_to_draw);
+		if (!_vd.string_sprites_to_draw.empty() && (underground == nullptr || underground->view != UndergroundView::Cutaway)) ViewportDrawStrings(zoom, &_vd.string_sprites_to_draw);
 	}
 
 	_vd.string_sprites_to_draw.clear();
@@ -1997,10 +1997,13 @@ static void ClampSmoothScroll(uint32_t delta_ms, int64_t delta_hi, int64_t delta
 void UpdateViewportPosition(Window *w, uint32_t delta_ms)
 {
 	ViewportData &vp = *w->viewport;
+	if (w->window_class == WindowClass::MainWindow) UpdateUndergroundFollow(vp);
 
 	if (vp.follow_vehicle != VehicleID::Invalid()) {
 		const Vehicle *veh = Vehicle::Get(vp.follow_vehicle)->GetMovingFront();
-		Point pt = MapXYZToViewport(vp, veh->x_pos, veh->y_pos, veh->z_pos);
+		/* The underground overlay uses the surface projection for picking and drawing. */
+		int z = vp.followed_tunnel != INVALID_TILE && veh->z_pos < 0 ? GetSlopePixelZ(veh->x_pos, veh->y_pos) : veh->z_pos;
+		Point pt = MapXYZToViewport(vp, veh->x_pos, veh->y_pos, z);
 
 		vp.scrollpos_x = pt.x;
 		vp.scrollpos_y = pt.y;

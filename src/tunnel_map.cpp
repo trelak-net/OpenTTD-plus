@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "tunnelbridge_map.h"
+#include "underground.h"
 
 #include "safeguards.h"
 
@@ -21,6 +22,10 @@
  */
 TileIndex GetOtherTunnelEnd(TileIndex tile)
 {
+	if (const auto *section = _underground_rail.AtPortal(tile)) {
+		return tile == section->Entry() ? section->Exit() : section->Entry();
+	}
+
 	DiagDirection dir = GetTunnelBridgeDirection(tile);
 	TileIndexDiff delta = TileOffsByDiagDir(dir);
 	int z = GetTileZ(tile);
@@ -29,10 +34,9 @@ TileIndex GetOtherTunnelEnd(TileIndex tile)
 	do {
 		tile += delta;
 	} while (
-		!IsTunnelTile(tile) ||
-		GetTunnelBridgeDirection(tile) != dir ||
-		GetTileZ(tile) != z
-	);
+			!IsTunnelTile(tile) || _underground_rail.AtPortal(tile) != nullptr ||
+			GetTunnelBridgeDirection(tile) != dir ||
+			GetTileZ(tile) != z);
 
 	return tile;
 }
@@ -56,7 +60,7 @@ bool IsTunnelInWayDir(TileIndex tile, int z, DiagDirection dir)
 		height = GetTileZ(tile);
 	} while (z < height);
 
-	return z == height && IsTunnelTile(tile) && GetTunnelBridgeDirection(tile) == dir;
+	return z == height && IsTunnelTile(tile) && _underground_rail.AtPortal(tile) == nullptr && GetTunnelBridgeDirection(tile) == dir;
 }
 
 /**

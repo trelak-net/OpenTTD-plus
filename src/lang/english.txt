@@ -6120,3 +6120,21 @@ STR_UNDERGROUND_CROSS_ERROR                                     :Cross the middl
 STR_UNDERGROUND_LIMIT                                           :Underground rail limit reached
 STR_UNDERGROUND_INACTIVE                                        :Select a tool to continue.
 STR_UNDERGROUND_REFUND                                          :Section #{NUM}   •   Refund {CURRENCY_LONG}
+STR_CONFIG_SETTING_FOLLOW_TRAIN_TUNNELS                         :Show tunnels when following a train: {STRING2}
+STR_CONFIG_SETTING_FOLLOW_TRAIN_TUNNELS_HELPTEXT                :Show the track and train inside a tunnel. Return to the surface when the front leaves the tunnel.
+STR_UNDERGROUND_PORTALS                                         :{BLACK}Portals
+STR_UNDERGROUND_PORTALS_TIP                                     :{BLACK}Add two portals to an isolated track at Z = -1. Leave a flat grass tile at sea level beyond each end.
+STR_UNDERGROUND_PORTALS_COST                                    :{BLACK}Portals {CURRENCY_LONG}
+STR_UNDERGROUND_PORTALS_ERROR                                   :Use an isolated track at Z = -1 and flat, clear land at sea level beyond both ends
+STR_UNDERGROUND_CONNECTED                                       :Section #{NUM} with portals
+STR_UNDERGROUND_OCCUPIED                                        :Section #{NUM} occupied by a train
+STR_UNDERGROUND_SURFACE                                         :{BLACK}Surface
+STR_UNDERGROUND_LAYER                                           :{BLACK}Tunnel
+STR_UNDERGROUND_CUT                                             :{BLACK}Cutaway
+STR_UNDERGROUND_XRAY                                            :{BLACK}X-ray
+STR_UNDERGROUND_FOLLOW                                          :{BLACK}Follow train
+STR_UNDERGROUND_FOLLOW_TIP                                      :{BLACK}Follow the train in this section or resume automatic level selection for the train in the main view
+STR_UNDERGROUND_AUTO                                            :{BLACK}Auto level
+STR_UNDERGROUND_AUTO_TIP                                        :{BLACK}Switch levels when the train enters and leaves a tunnel. Selecting a level pauses automatic switching.
+STR_UNDERGROUND_FOLLOWING                                       :Following train at Z = {RAW_STRING}
+STR_UNDERGROUND_SURFACE_HINT                                    :Select a view to work below ground.
