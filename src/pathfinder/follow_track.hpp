@@ -12,6 +12,7 @@
 
 #include "../bridge.h"
 #include "../alignment.h"
+#include "../urban_rail.h"
 #include "../pbs.h"
 #include "../roadveh.h"
 #include "../station_base.h"
@@ -268,6 +269,14 @@ protected:
 	 */
 	inline bool CanExitOldTile()
 	{
+		/* A split terminal has no through route between its portals. */
+		if (IsRailTT() && IsTileType(this->old_tile, TileType::TunnelBridge) && GetTunnelBridgeDirection(this->old_tile) == this->exitdir) {
+			if (const auto *hub = UrbanAtPortal(this->old_tile); hub != nullptr && hub->terminal) {
+				this->err = ErrorCode::NoWay;
+				return false;
+			}
+		}
+
 		/* road stop can be left at one direction only unless it's a drive-through stop */
 		if (IsRoadTT() && IsBayRoadStopTile(this->old_tile)) {
 			DiagDirection exitdir = GetBayRoadStopDir(this->old_tile);

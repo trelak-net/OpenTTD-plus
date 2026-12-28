@@ -575,6 +575,8 @@ add_files(
     tunnelbridge_map.h
     alignment.cpp
     alignment.h
+    urban_rail.cpp
+    urban_rail.h
     underground.cpp
     underground.h
     underground_gui.cpp

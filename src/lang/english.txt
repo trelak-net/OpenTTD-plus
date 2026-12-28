@@ -6178,3 +6178,37 @@ STR_ALIGNMENT_INNER                                             :{BLACK}Curved i
 STR_ALIGNMENT_OUTER                                             :{BLACK}Curved outer
 STR_ALIGNMENT_THREE_WAY                                         :{BLACK}Three-way
 STR_ALIGNMENT_SLIP                                              :{BLACK}Double slip
+STR_URBAN_BUILD                                                 :{BLACK}Station
+STR_URBAN_TOOLTIP                                               :{BLACK}Build a 12-tile station on level rail. Use portals for trains or a separate track for metro. Ctrl adds a three-way turnout.
+STR_URBAN_REMOVE                                                :{BLACK}Remove station
+STR_URBAN_ENTRY                                                 :{BLACK}Entrance
+STR_URBAN_ENTRY_TIP                                             :{BLACK}Click a tile near the station to add or remove an entrance.
+STR_URBAN_AUTO                                                  :{BLACK}Auto signals
+STR_URBAN_LINE                                                  :{BLACK}Metro {NUM}
+STR_URBAN_ADD                                                   :{BLACK}+ Line
+STR_URBAN_FLEET                                                 :{BLACK}Fleet {NUM}
+STR_URBAN_TURN                                                  :{BLACK}Short turn
+STR_URBAN_INTERVAL                                              :{BLACK}Every {NUM} ticks
+STR_URBAN_SHIFT                                                 :{BLACK}Move node
+STR_URBAN_HOLD                                                  :{BLACK}Hold departures
+STR_URBAN_HOLD_TIP                                              :{BLACK}Complete the current metro trip and hold both lines at the terminal. Click again to resume service.
+STR_URBAN_SELECTED                                              :{BLACK}{STATION}   •   Entrances on this level {NUM}
+STR_URBAN_PRIORITY                                              :{BLACK}Priority {NUM}
+STR_URBAN_GROUP                                                 :{BLACK}Group {RAW_STRING}
+STR_URBAN_VEHICLE                                               :{BLACK}Train {RAW_STRING}
+STR_URBAN_GROUP_TIP                                             :{BLACK}On a railway, select the train group allowed at the entry signal. An asterisk allows all groups. On a metro track, add a standard line or hold Ctrl to add an express line.
+STR_URBAN_SUMMARY                                               :{WHITE}Platform {NUM}   A {RAW_STRING}   B {RAW_STRING}   Entrances {NUM}
+STR_URBAN_BUSY                                                  :Station in use. Clear all routes before rebuilding.
+STR_URBAN_BAD                                                   :Select a clear level track with at least 17 tiles and room for both approaches
+STR_URBAN_ENTRY_ERR                                             :Choose a tile within five tiles of the station. Limit of four entrances per level.
+STR_URBAN_ERROR                                                 :Cannot change underground station
+STR_URBAN_DENIED                                                :Group not permitted
+STR_URBAN_LONG                                                  :Train too long
+STR_URBAN_WAIT                                                  :Waiting for train {NUM}
+STR_URBAN_CYCLE                                                 :Deadlock
+STR_URBAN_FREE                                                  :Clear
+STR_URBAN_SLOW                                                  :Approach
+STR_URBAN_STOP                                                  :Occupied
+STR_URBAN_RESERVED                                              :Reserved
+STR_URBAN_METRO                                                 :{WHITE}M{NUM}    {NUM} km/h    Trips {NUM}    Transfers {NUM}
+STR_URBAN_INCOMPATIBLE                                          :Incompatible rolling stock or invalid service limits

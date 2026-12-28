@@ -8,6 +8,7 @@
 /** @file alignment.cpp Deterministic horizontal geometry, height profiles and rail movement. */
 
 #include "stdafx.h"
+#include "urban_rail.h"
 #include "alignment.h"
 #include "command_func.h"
 #include "company_base.h"
@@ -339,6 +340,7 @@ CommandCost AlignmentMap::Plan(TrackAlignment &piece, bool loading) const
 		piece.spec.length = block->Length() - 1;
 		span = piece.spec.length * TILE;
 	}
+	if (!loading && s.block != 0 && UrbanAt(s.block) != nullptr) return CommandCost(STR_URBAN_BUSY);
 	if (!Generate(piece, start, span)) return CommandCost(STR_ALIGNMENT_SHORT);
 	if (piece.Samples() > MAX_SAMPLES - this->samples) return CommandCost(STR_UNDERGROUND_LIMIT);
 	piece.heights.clear();
@@ -468,6 +470,7 @@ CommandCost CmdRemoveAlignment(DoCommandFlags flags, TileIndex tile, uint32_t id
 	const auto *piece = _alignments.Get(id);
 	auto check = CheckAlignmentEdit(piece, tile);
 	if (check.Failed()) return check;
+	if (UrbanAt(piece->spec.block) != nullptr) return CommandCost(STR_URBAN_BUSY);
 	const auto spec = piece->spec;
 	const auto units = CeilDiv(piece->Samples() - static_cast<uint>(piece->paths.size()), TILE_SIZE);
 	const Money cost = _price[spec.way == AlignmentWay::Rail ? Price::ClearRail : Price::ClearRoad] * units;

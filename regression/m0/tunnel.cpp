@@ -221,7 +221,9 @@ struct Probe {
 
 	void Run()
 	{
-		if (this->mode.starts_with("m2-")) {
+		if (this->mode.starts_with("m3-")) {
+			CheckUrban(this->input, this->output);
+		} else if (this->mode.starts_with("m2-")) {
 			CheckGeometry(this->mode, this->input, this->output, this->extended);
 		} else if (this->mode == "m12-create" || this->mode == "m12-check") {
 			CheckPortalPassage(this->input, this->output);
@@ -291,15 +293,15 @@ int main(int argc, char **argv)
 		probe.input = argv[2];
 		probe.output = argv[3];
 		if (argc == 5) probe.extended = argv[4];
-	} else if ((mode == "m11-check" || mode == "m12-create" || mode == "m2-check") && argc == 4) {
+	} else if ((mode == "m11-check" || mode == "m12-create" || mode == "m2-check" || mode == "m3-create") && argc == 4) {
 		probe.input = argv[2];
 		probe.output = argv[3];
-	} else if ((mode == "m11-reject" || mode == "m12-check" || mode == "m2-routes") && argc == 3) {
+	} else if ((mode == "m11-reject" || mode == "m12-check" || mode == "m2-routes" || mode == "m3-check") && argc == 3) {
 		probe.input = argv[2];
 	} else if (mode == "create" && argc == 3) {
 		probe.output = argv[2];
 	} else {
-		fmt::print(stderr, "Usage: openttd_m0 benchmark [FILE.sav] | check FILE.sav [COPY.sav] | create FILE.sav | m11-create BEFORE AFTER [EXTENDED] | m11-check AFTER CLASSIC | m11-reject FILE | m12-create AFTER PORTAL | m12-check PORTAL | m2-create AFTER GRADES BRANCH | m2-check GRADES BRANCH | m2-routes AFTER\n");
+		fmt::print(stderr, "Usage: openttd_m0 benchmark [FILE.sav] | check FILE.sav [COPY.sav] | create FILE.sav | m11-create BEFORE AFTER [EXTENDED] | m11-check AFTER CLASSIC | m11-reject FILE | m12-create AFTER PORTAL | m12-check PORTAL | m2-create AFTER GRADES BRANCH | m2-check GRADES BRANCH | m2-routes AFTER | m3-create AFTER CITY | m3-check CITY\n");
 		return 2;
 	}
 

@@ -386,6 +386,7 @@ enum class Commands : uint8_t {
 	BuildAlignment, ///< Build a graded line, curve or junction.
 	RemoveAlignment, ///< Remove a geometry element.
 	SetAlignmentRoute, ///< Select the route before the block is reserved.
+	ManageUrbanRail, ///< Build a station or configure its signals and metro lines.
 
 	End, ///< @important Must ALWAYS be on the end of this list!! (period)
 };

@@ -827,6 +827,29 @@ uint StationCargoList::Truncate(uint max_move, StationCargoAmountMap *cargo_per_
 	return moved;
 }
 
+/** Move unassigned transfers from a station to its local metro service. Keep local and routed packets. */
+uint StationCargoList::BoardMetroTransfers(StationID station, uint capacity)
+{
+	uint boarded = 0;
+	for (Iterator it(this->packets.begin()); it != this->packets.end() && boarded < capacity;) {
+		CargoPacket *cp = *it;
+		if (it.GetKey() != StationID::Invalid() || cp->first_station == station) {
+			++it;
+			continue;
+		}
+		uint count = std::min<uint>(capacity - boarded, cp->count);
+		this->RemoveFromCache(cp, count);
+		boarded += count;
+		if (count < cp->count) {
+			cp->Reduce(count);
+			break;
+		}
+		it = this->packets.erase(it);
+		delete cp;
+	}
+	return boarded;
+}
+
 /**
  * Reserves cargo for loading onto the vehicle.
  * @param max_move Maximum amount of cargo to reserve.

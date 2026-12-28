@@ -20,6 +20,7 @@
 #include "core/pool_func.hpp"
 #include "order_backup.h"
 #include "group_cmd.h"
+#include "urban_rail.h"
 
 #include "table/strings.h"
 
@@ -427,6 +428,9 @@ CommandCost CmdDeleteGroup(DoCommandFlags flags, GroupID group_id)
 	if (flags.Test(DoCommandFlag::Execute)) {
 		/* Update backupped orders if needed */
 		OrderBackup::ClearGroup(g->index);
+		for (auto &[id, hub] : _urban_stations) {
+			if (hub.group == g->index.base()) hub.group = UINT32_MAX;
+		}
 
 		if (g->owner < MAX_COMPANIES) {
 			Company *c = Company::Get(g->owner);

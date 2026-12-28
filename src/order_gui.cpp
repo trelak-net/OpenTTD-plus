@@ -8,6 +8,7 @@
 /** @file order_gui.cpp GUI related to orders. */
 
 #include "stdafx.h"
+#include "urban_rail.h"
 #include "command_func.h"
 #include "viewport_func.h"
 #include "depot_map.h"
@@ -404,6 +405,17 @@ static Order GetOrderCmdFromTile(const Vehicle *v, TileIndex tile)
 	if (IsBuoyTile(tile) && v->type == VehicleType::Ship) {
 		order.MakeGoToWaypoint(GetStationIndex(tile));
 		return order;
+	}
+
+	/* A tunnel platform can share its surface tile with a road or a house. */
+	if (v->type == VehicleType::Train && !_urban_stations.empty() && !IsTileType(tile, TileType::Station)) {
+		for (auto block : _underground_rail.At(tile)) {
+			const auto *hub = UrbanAt(block);
+			if (hub == nullptr || !hub->Section().portals || hub->Section().owner != v->owner || DistanceMax(hub->Centre(), tile) > 6) continue;
+			order.MakeGoToStation(hub->station);
+			if (IsCtrlPressed()) order.SetLoadType(OrderLoadType::FullLoadAny);
+			return order;
+		}
 	}
 
 	/* check for station or industry with neutral station */

@@ -6619,3 +6619,37 @@ STR_ALIGNMENT_INNER                                             :{BLACK}Łukowy 
 STR_ALIGNMENT_OUTER                                             :{BLACK}Łukowy zewn.
 STR_ALIGNMENT_THREE_WAY                                         :{BLACK}Trójdrożny
 STR_ALIGNMENT_SLIP                                              :{BLACK}Angielski
+STR_URBAN_BUILD                                                 :{BLACK}Dworzec
+STR_URBAN_TOOLTIP                                               :{BLACK}Zbuduj dworzec na 12 polach poziomego toru. Kolej wymaga portali, metro oddzielnego toru. Ctrl dodaje rozjazd trójdrożny.
+STR_URBAN_REMOVE                                                :{BLACK}Usuń dworzec
+STR_URBAN_ENTRY                                                 :{BLACK}Wejście
+STR_URBAN_ENTRY_TIP                                             :{BLACK}Kliknij pole blisko dworca, aby dodać lub usunąć wejście.
+STR_URBAN_AUTO                                                  :{BLACK}Semafory auto
+STR_URBAN_LINE                                                  :{BLACK}Metro {NUM}
+STR_URBAN_ADD                                                   :{BLACK}+ Linia
+STR_URBAN_FLEET                                                 :{BLACK}Składy {NUM}
+STR_URBAN_TURN                                                  :{BLACK}Krótki kurs
+STR_URBAN_INTERVAL                                              :{BLACK}Co {NUM} kroków
+STR_URBAN_SHIFT                                                 :{BLACK}Przesuń węzeł
+STR_URBAN_HOLD                                                  :{BLACK}Wstrzymaj kursy
+STR_URBAN_HOLD_TIP                                              :{BLACK}Zakończ bieżący kurs metra i wstrzymaj odjazdy obu linii. Kliknij ponownie, aby wznowić ruch.
+STR_URBAN_SELECTED                                              :{BLACK}{STATION}   •   Wejścia na tym poziomie {NUM}
+STR_URBAN_PRIORITY                                              :{BLACK}Priorytet {NUM}
+STR_URBAN_GROUP                                                 :{BLACK}Grupa {STRING}
+STR_URBAN_VEHICLE                                               :{BLACK}Pociąg {STRING}
+STR_URBAN_GROUP_TIP                                             :{BLACK}Na kolei wybierz grupę pociągów uprawnioną do wjazdu. Gwiazdka zezwala na wjazd wszystkim grupom. Na torze metra dodaj linię standardową lub przytrzymaj Ctrl, aby dodać ekspresową.
+STR_URBAN_SUMMARY                                               :{WHITE}Peron {NUM}   A {STRING}   B {STRING}   Wejścia {NUM}
+STR_URBAN_BUSY                                                  :Dworzec zajęty. Zwolnij trasy przed przebudową.
+STR_URBAN_BAD                                                   :Wybierz wolny poziomy tor o długości co najmniej 17 pól z miejscem na wjazdy
+STR_URBAN_ENTRY_ERR                                             :Wybierz pole do pięciu pól od dworca. Limit czterech wejść na poziom.
+STR_URBAN_ERROR                                                 :Nie można zmienić stacji podziemnej
+STR_URBAN_DENIED                                                :Niedozwolona grupa
+STR_URBAN_LONG                                                  :Za długi skład
+STR_URBAN_WAIT                                                  :Czeka na pociąg {NUM}
+STR_URBAN_CYCLE                                                 :Zakleszczenie
+STR_URBAN_FREE                                                  :Wolny
+STR_URBAN_SLOW                                                  :Zwolnij
+STR_URBAN_STOP                                                  :Zajęty
+STR_URBAN_RESERVED                                              :Rezerwacja
+STR_URBAN_METRO                                                 :{WHITE}M{NUM}    {NUM} km/h    Kursy {NUM}    Przesiadki {NUM}
+STR_URBAN_INCOMPATIBLE                                          :Nieodpowiedni tabor lub błędny limit składów

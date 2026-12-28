@@ -8,6 +8,7 @@
 /** @file station_cmd.cpp Handling of station tiles. */
 
 #include "stdafx.h"
+#include "urban_rail.h"
 #include "core/flatset_type.hpp"
 #include "aircraft.h"
 #include "bridge.h"
@@ -719,6 +720,9 @@ static CommandCost BuildStationPart(Station **st, DoCommandFlags flags, bool reu
 			return CommandCost(CMD_ERROR);
 		}
 
+		for (const auto &[id, hub] : _urban_stations) {
+			if (hub.station == (*st)->index) return CommandCost(STR_URBAN_BUSY);
+		}
 		CommandCost ret = CheckStationSpread((*st)->spread, area);
 		if (ret.Failed()) return ret;
 	} else {
@@ -738,6 +742,19 @@ static CommandCost BuildStationPart(Station **st, DoCommandFlags flags, bool reu
 		}
 	}
 	return CommandCost();
+}
+
+/** Register a station at the platform centre. Keep the surface tile intact. */
+CommandCost CreateUrbanStation(DoCommandFlags flags, TileIndex centre, Station *&station)
+{
+	if (ClosestTownFromTile(centre, UINT_MAX) == nullptr) return CMD_ERROR;
+	auto cost = BuildStationPart(&station, flags, false, TileArea(centre, 1, 1), StationNaming::Rail);
+	if (cost.Succeeded() && flags.Test(DoCommandFlag::Execute)) {
+		station->AddFacility(StationFacility::Train, centre);
+		station->train_station = TileArea(centre, 1, 1);
+		station->spread.Add(centre);
+	}
+	return cost;
 }
 
 /**

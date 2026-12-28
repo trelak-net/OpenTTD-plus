@@ -38,6 +38,25 @@ DEF_CMD_TRAIT(Commands::BuildAlignment, CmdBuildAlignment, {}, CommandType::Land
 DEF_CMD_TRAIT(Commands::RemoveAlignment, CmdRemoveAlignment, {}, CommandType::LandscapeConstruction)
 DEF_CMD_TRAIT(Commands::SetAlignmentRoute, CmdSetAlignmentRoute, {}, CommandType::LandscapeConstruction)
 
+enum class UrbanAction : uint8_t {
+	Station,
+	Remove,
+	Entrance,
+	Signals,
+	Priority,
+	Group,
+	Line,
+	Fleet,
+	ShortTurn,
+	MoveNode,
+	Interval,
+	Vehicle,
+	Hold,
+};
+
+CommandCost CmdManageUrbanRail(DoCommandFlags flags, TileIndex tile, uint32_t block, uint8_t action, uint32_t value, uint32_t option);
+DEF_CMD_TRAIT(Commands::ManageUrbanRail, CmdManageUrbanRail, {}, CommandType::LandscapeConstruction)
+
 CommandCost CmdBuildBridge(DoCommandFlags flags, TileIndex tile_end, TileIndex tile_start, TransportType transport_type, BridgeType bridge_type, RailType railtype, RoadType roadtype);
 CommandCost CmdBuildTunnel(DoCommandFlags flags, TileIndex start_tile, TransportType transport_type, RailType railtype, RoadType roadtype);
 

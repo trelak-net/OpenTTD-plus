@@ -12,6 +12,7 @@
 
 
 #include "../../pbs.h"
+#include "../../urban_rail.h"
 #include "../../waypoint_base.h"
 #include "../follow_track.hpp"
 #include "../pathfinder_type.h"
@@ -465,6 +466,8 @@ no_entry_cost: // jump here at the beginning if the node has no parent (it is th
 				/* Waypoint is also a good reason to finish. */
 				end_segment_reason.Set(EndSegmentReason::Waypoint);
 
+			} else if (cur.tile_type == TileType::TunnelBridge && UrbanAtPortal(cur.tile) != nullptr) {
+				end_segment_reason.Set(EndSegmentReason::Station);
 			} else if (follower->is_station) {
 				/* Station penalties. */
 				uint platform_length = follower->tiles_skipped + 1;
@@ -617,7 +620,9 @@ no_entry_cost: // jump here at the beginning if the node has no parent (it is th
 			}
 
 			/* Station platform-length penalty. */
-			if (end_segment_reason.Test(EndSegmentReason::Station)) {
+			if (end_segment_reason.Test(EndSegmentReason::Station) && UrbanAtPortal(n.GetLastTile()) != nullptr) {
+				extra_cost += PlatformLengthPenalty(12);
+			} else if (end_segment_reason.Test(EndSegmentReason::Station)) {
 				const BaseStation *st = BaseStation::GetByTile(n.GetLastTile());
 				assert(st != nullptr);
 				uint platform_length = st->GetPlatformLength(n.GetLastTile(), ReverseDiagDir(TrackdirToExitdir(n.GetLastTrackdir())));

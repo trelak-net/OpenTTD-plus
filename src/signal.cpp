@@ -8,6 +8,7 @@
 /** @file signal.cpp Functions related to rail signals updating. */
 
 #include "stdafx.h"
+#include "urban_rail.h"
 #include "debug.h"
 #include "station_map.h"
 #include "tunnelbridge_map.h"
@@ -392,6 +393,8 @@ static SigFlags ExploreSegment(Owner owner)
 				} else { // NOT incoming from the wormhole!
 					if (ReverseDiagDir(enterdir) != dir) continue;
 					if (!flags.Test(SigFlag::Train) && HasVehicleOnTile(tile, IsTrainAndNotInDepot)) flags.Set(SigFlag::Train);
+					/* A split terminal has an independent approach on each side. */
+					if (const auto *hub = UrbanAtPortal(tile); hub != nullptr && hub->terminal) continue;
 					tile = GetOtherTunnelBridgeEnd(tile); // just skip to exit tile
 					enterdir = DiagDirection::Invalid;
 					exitdir = DiagDirection::Invalid;

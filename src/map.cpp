@@ -8,6 +8,7 @@
 /** @file map.cpp Base functions related to the map and distances on them. */
 
 #include "stdafx.h"
+#include "urban_rail.h"
 #include "alignment.h"
 #include "debug.h"
 #include "water_map.h"
@@ -50,6 +51,7 @@
 
 	_underground_rail = {};
 	_alignments = {};
+	_urban_stations.clear();
 
 	Map::log_x = FindFirstBit(size_x);
 	Map::log_y = FindFirstBit(size_y);

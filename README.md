@@ -2,21 +2,37 @@
 
 OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD). We want to keep the familiar isometric map and tile-based building tools while giving players more freedom to design transport networks above and below ground.
 
-**Project status: early development.** The features below describe our plans. The [development roadmap](docs/openttd-plus/01-Etapy.md) and [acceptance scenarios](docs/openttd-plus/08-Odbior.md) are written in Polish.
+**Early development.** You can run two trains into the same underground station and transfer their passengers to a metro line one level below. See the [development roadmap](docs/openttd-plus/01-Etapy.md) and [acceptance scenarios](docs/openttd-plus/08-Odbior.md) in Polish.
 
-## Our first goal
+## M3 · An interchange under the town
 
-Imagine a busy city street. One level below it, a regional train takes a turnout and stops at an underground platform. A metro train crosses beneath the station on a separate line. The street stays open, and the buildings above both lines remain in place.
+Two trains approach from opposite ends of the tunnel. Each stops in its own half of a 12-tile platform. The metro crosses below them. The streets and buildings above the station stay in place.
+
+| Before construction | Both levels in service |
+|---|---|
+| [![Two tracks crossing under the town](docs/openttd-plus/M3/before.png)](docs/openttd-plus/M3/before.png) | [![The railway and metro platforms below the same street](docs/openttd-plus/M3/crossing.png)](docs/openttd-plus/M3/crossing.png) |
+| **Z = −1** · Trains 2 and 5 at sectors A and B | **Z = −2** · 24 passengers transfer to the metro |
+| [![Two trains at the underground platform and both sectors occupied](docs/openttd-plus/M3/station.png)](docs/openttd-plus/M3/station.png) | [![Metro train at the interchange and the transfer counter at 24](docs/openttd-plus/M3/metro.png)](docs/openttd-plus/M3/metro.png) |
+
+[Build and run the M3 example](docs/openttd-plus/M3.md). Press **Shift+U** and select the upper track to see the reservations. Go down one level and select the metro track to see both services. Click the diagram to centre the map on the interchange.
+
+## Build your own line
 
 Press **Shift+U** to open the [underground rail tool](docs/openttd-plus/M1.1.md). Build a straight track at Z = −1 and leave one flat, clear tile at sea level beyond each end. Select the track and click **Portals**. Connect both ends to surface rail. You can now [follow a train under the town](docs/openttd-plus/M1.2.md) and watch it return to the surface.
 
 Select an empty track with portals and click **Geometry** to [add a grade and a turnout](docs/openttd-plus/M2.md). Select the route before the train reserves the track. The train slows down before the curve and keeps the speed limit until the last coach clears it.
 
+For a station, start with a level track at least 17 tiles long. Click **Station** and select **Short turn** to let trains return through their entry portals. Build a second track at Z = −2 with its midpoint below the first station. Leave this track without portals. Click **Station**, then **+ Line**. Add an **Entrance** for local passengers. Passengers can transfer between levels even when all entrances are closed.
+
+| M1.1 · Select a level | M1.2 · Follow a train | M2 · Select a turnout route |
+|---|---|---|
+| [![Track below the town](docs/openttd-plus/M1.1/z1.png)](docs/openttd-plus/M1.1/z1.png) | [![Train under the houses](docs/openttd-plus/M1.2/tunnel.png)](docs/openttd-plus/M1.2/tunnel.png) | [![Train on the diverging route](docs/openttd-plus/M2/turn.png)](docs/openttd-plus/M2/turn.png) |
+
 ## What we plan to build
 
-- **Underground railways.** Place signals, junctions, depots and stations inside tunnels. Run conventional trains underground or build a dedicated metro network.
+- **Underground railways.** Connect stations with junctions and depots. Extend signalling to the whole network.
 - **Smoother routes.** Choose wider curves and gentler gradients, build up to eight parallel tracks at once and keep classic tight corners where space is scarce.
-- **Multi-level interchanges.** Combine platforms, through tracks and surface entrances in one station. Carry several routes on shared bridge supports or build junctions on elevated roads.
+- **Multi-level interchanges.** Add through tracks and more platform layouts. Carry several routes on shared bridge supports or build junctions on elevated roads.
 - **Planning before construction.** Mark two points to propose a route, adjust its curves and elevation, then compare costs and estimated travel times. Plan while paused and build in stages as funds become available.
 - **Network management.** Name corridors, reuse construction templates, coordinate services and share infrastructure with other companies.
 

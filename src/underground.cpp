@@ -8,6 +8,7 @@
 /** @file underground.cpp Construction, validation and removal of underground rail. */
 
 #include "stdafx.h"
+#include "urban_rail.h"
 #include "alignment.h"
 #include "underground.h"
 #include "command_func.h"
@@ -139,7 +140,7 @@ const UndergroundSection *UndergroundRailMap::AtPortal(TileIndex tile) const
 /** A ramp descends one level. Keep the whole block free of other contacts until junctions have routing support. */
 bool UndergroundRailMap::CanConnect(const UndergroundSection &section, bool loading) const
 {
-	if (section.portals || section.z16 != UNDERGROUND_MAX_Z) return false;
+	if (section.portals || section.z16 != UNDERGROUND_MAX_Z || (!loading && UrbanAt(section.id) != nullptr)) return false;
 	if (section.AlongX()) {
 		if (TileX(section.first) == 0 || TileX(section.last) >= Map::MaxX()) return false;
 	} else if (TileY(section.first) == 0 || TileY(section.last) >= Map::MaxY()) {
@@ -220,6 +221,7 @@ CommandCost CmdRemoveUndergroundRail(DoCommandFlags flags, TileIndex start, uint
 	CommandCost permission = CheckOwnership(section->owner);
 	if (permission.Failed()) return permission;
 
+	if (UrbanAt(id) != nullptr) return CommandCost(STR_URBAN_BUSY);
 	if (section->portals) return Command<Commands::LandscapeClear>::Do(flags, section->Entry());
 
 	CommandCost cost(ExpensesType::Construction, section->Length() * (_price[Price::ClearTunnel] + RailClearCost(RAILTYPE_RAIL)));

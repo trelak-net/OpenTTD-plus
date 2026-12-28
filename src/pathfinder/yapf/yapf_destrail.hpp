@@ -11,6 +11,7 @@
 #define YAPF_DESTRAIL_HPP
 
 #include "../../train.h"
+#include "../../urban_rail.h"
 #include "../../waypoint_base.h"
 #include "../pathfinder_func.h"
 
@@ -170,6 +171,7 @@ public:
 	inline bool PfDetectDestination(TileIndex tile, Trackdir td)
 	{
 		if (this->dest_station_id != StationID::Invalid()) {
+			if (const auto *hub = UrbanAtPortal(tile); hub != nullptr && hub->station == this->dest_station_id) return true;
 			return HasStationTileRail(tile)
 				&& (GetStationIndex(tile) == this->dest_station_id)
 				&& (GetRailStationTrack(tile) == TrackdirToTrack(td));

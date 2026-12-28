@@ -101,7 +101,7 @@ public:
 		 */
 		iterator(const BitmapTileArea &bitmap) : bitmap(&bitmap), iter(bitmap.ta)
 		{
-			if (*this->iter != INVALID_TILE && !this->bitmap->Contains(*this->iter)) ++this->iter;
+			if (*this->iter != INVALID_TILE && !this->bitmap->Contains(*this->iter)) ++*this;
 		}
 
 		/**

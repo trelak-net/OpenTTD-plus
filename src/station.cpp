@@ -8,6 +8,7 @@
 /** @file station.cpp Implementation of the station base class. */
 
 #include "stdafx.h"
+#include "urban_rail.h"
 #include "core/flatset_type.hpp"
 #include "company_func.h"
 #include "roadveh.h"
@@ -485,6 +486,8 @@ void Station::RecomputeCatchment(bool no_clear_nearby_lists)
 		TileArea ta2 = TileArea(tile, 1, 1).Expand(r);
 		for (TileIndex tile2 : ta2) this->catchment_tiles.Add(tile2);
 	}
+
+	if (!_urban_stations.empty()) UpdateUrbanCatchment(*this);
 
 	/* Search catchment tiles for towns and industries */
 	for (TileIndex tile : this->catchment_tiles) {

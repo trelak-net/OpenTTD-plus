@@ -8,6 +8,7 @@
 /** @file train_cmd.cpp Handling of trains. */
 
 #include "stdafx.h"
+#include "urban_rail.h"
 #include "alignment.h"
 #include "error.h"
 #include "articulated_vehicles.h"
@@ -443,6 +444,7 @@ int Train::GetCurrentMaxSpeed() const
 		}
 	}
 
+	if (!_urban_stations.empty()) max_speed = std::min(max_speed, UrbanTrainSpeed(this));
 	max_speed = std::min<int>(max_speed, this->current_order.GetMaxSpeed());
 
 	/* If the train is going backwards, without a leading cab, restrict its speed. */
@@ -4112,6 +4114,11 @@ static bool TrainLocoHandler(Train *consist, bool mode)
 
 	if (consist->current_order.IsType(OT_LOADING)) return true;
 
+	if (!_urban_stations.empty() && UrbanTrainStop(consist)) return true;
+	if (!_urban_stations.empty() && TurnAtUrbanStation(consist)) {
+		ReverseTrainDirection(consist);
+		return true;
+	}
 	if (CheckTrainStayInDepot(consist)) return true;
 
 	if (!mode) consist->ShowVisualEffect();
