@@ -12,6 +12,8 @@
 #include "saveload.h"
 #include "saveload_error.hpp"
 #include "../underground.h"
+#include "../alignment.h"
+#include "../train.h"
 
 #include "../safeguards.h"
 
@@ -76,6 +78,88 @@ struct URAIChunkHandler : ChunkHandler {
 	}
 };
 
+/** Save the construction inputs and car distances. Rebuild the samples and index on load. */
+struct GEO2ChunkHandler : ChunkHandler {
+	GEO2ChunkHandler() : ChunkHandler("GEO2", ChunkType::Riff) {}
+
+	using Header = std::array<uint32_t, 4>;
+	using Record = std::array<uint32_t, 15>;
+	using Cursor = std::array<uint32_t, 2>;
+	static constexpr uint32_t VERSION = 1;
+
+	bool ShouldSave() const override
+	{
+		return !_alignments.Pieces().empty();
+	}
+
+	void Save() const override
+	{
+		std::vector<Cursor> cars;
+		for (const Train *part : Train::Iterate()) {
+			if (part->alignment_step != 0) cars.push_back({part->index.base(), part->alignment_step});
+		}
+		const auto &pieces = _alignments.Pieces();
+		Header header{VERSION, _alignments.NextID(), static_cast<uint32_t>(pieces.size()), static_cast<uint32_t>(cars.size())};
+		SlSetLength(static_cast<uint32_t>(sizeof(Header) + pieces.size() * sizeof(Record) + cars.size() * sizeof(Cursor)));
+		SlCopy<VarFileType::U32>(header);
+		for (const auto &[id, piece] : pieces) {
+			const auto &s = piece.spec;
+			Record record{id, piece.owner.base(), s.tile.base(), s.previous, s.block, std::bit_cast<uint32_t>(s.z16), s.heading,
+				to_underlying(s.shape), s.radius, s.length, std::bit_cast<uint32_t>(static_cast<int32_t>(s.grade)), to_underlying(s.way), s.left, s.platform, s.route};
+			SlCopy<VarFileType::U32>(record);
+		}
+		for (auto &car : cars) SlCopy<VarFileType::U32>(car);
+	}
+
+	void Load() const override
+	{
+		const auto length = SlGetFieldLength();
+		if (length < sizeof(Header) || this->ShouldSave()) SlErrorCorrupt("Invalid or duplicate GEO2 chunk");
+		Header header;
+		SlCopy<VarFileType::U32>(header);
+		const auto &[version, next, count, cars] = header;
+		if (version != VERSION || count == 0 || count > AlignmentMap::MAX_PIECES || cars > Vehicle::GetPoolSize()) SlErrorCorrupt("Invalid alignment header");
+		if (length != sizeof(Header) + count * sizeof(Record) + cars * sizeof(Cursor)) SlErrorCorrupt("Invalid alignment length");
+
+		AlignmentMap map;
+		for (uint32_t i = 0; i < count; ++i) {
+			Record record;
+			SlCopy<VarFileType::U32>(record);
+			const auto &[id, owner, tile, prev, block, z, heading, shape, radius, span, slope, way, left, platform, route] = record;
+			int32_t grade = std::bit_cast<int32_t>(slope);
+			if (owner >= MAX_COMPANIES || heading >= 8 || shape > to_underlying(AlignmentShape::Slip) || radius > 32 || span > 512) SlErrorCorrupt("Invalid alignment geometry");
+			if (grade < -16 || grade > 16 || way > to_underlying(AlignmentWay::Tram) || left > 1 || platform > 1 || route > 2) SlErrorCorrupt("Invalid alignment options");
+			AlignmentSpec spec{TileIndex(tile), prev, block, std::bit_cast<int32_t>(z), static_cast<uint8_t>(heading), static_cast<AlignmentShape>(shape), static_cast<uint8_t>(radius),
+				static_cast<uint16_t>(span), static_cast<int8_t>(grade), static_cast<AlignmentWay>(way), left != 0, platform != 0, static_cast<uint8_t>(route)};
+			TrackAlignment piece{spec, CompanyID(static_cast<uint8_t>(owner)), id};
+			if (map.Plan(piece, true).Failed()) SlErrorCorrupt("Invalid alignment");
+			map.Insert(std::move(piece));
+		}
+		if (!map.RestoreNextID(next)) SlErrorCorrupt("Invalid next alignment ID");
+		_alignments = std::move(map);
+		for (uint32_t i = 0; i < cars; ++i) {
+			Cursor cursor;
+			SlCopy<VarFileType::U32>(cursor);
+			Train *part = Train::GetIfValid(VehicleID(cursor[0]));
+			if (part == nullptr || part->alignment_step != 0 || part->track != Track::Wormhole || !part->vehstatus.Test(VehState::Hidden)) SlErrorCorrupt("Invalid car on alignment");
+			part->alignment_step = cursor[1];
+			const auto *p = TrainAlignmentPoint(part);
+			if (p == nullptr || p->X() != part->x_pos || p->Y() != part->y_pos || p->Z() != part->z_pos) SlErrorCorrupt("Invalid car distance");
+		}
+		/* Cars on the two ramps use ordinary movement. Between the endpoints every car needs a distance. */
+		for (const Train *part : Train::Iterate()) {
+			if (part->alignment_step != 0 || part->track != Track::Wormhole) continue;
+			const auto *block = _underground_rail.AtPortal(part->tile);
+			if (block == nullptr || _alignments.Block(block->id) == nullptr) continue;
+			const int pos = block->AlongX() ? part->x_pos : part->y_pos;
+			const int first = (block->AlongX() ? TileX(block->first) : TileY(block->first)) * TILE_SIZE + TILE_SIZE / 2;
+			const int last = first + (block->Length() - 1) * TILE_SIZE;
+			if (pos >= first && pos <= last) SlErrorCorrupt("Missing car distance");
+		}
+	}
+};
+
+static const GEO2ChunkHandler GEO2;
 static const URAIChunkHandler URAI;
-static const ChunkHandlerRef underground_chunk_handlers[] = {URAI};
+static const ChunkHandlerRef underground_chunk_handlers[] = {URAI, GEO2};
 extern const ChunkHandlerTable _underground_chunk_handlers(underground_chunk_handlers);

@@ -8,6 +8,7 @@
 /** @file economy.cpp Handling of the economy. */
 
 #include "stdafx.h"
+#include "alignment.h"
 #include <ranges>
 #include "company_base.h"
 #include "company_func.h"
@@ -470,6 +471,7 @@ void ChangeOwnershipOfCompanyItems(Owner old_owner, Owner new_owner)
 		}
 
 		_underground_rail.ChangeOwner(old_owner, new_owner);
+		_alignments.ChangeOwner(old_owner, new_owner);
 
 		if (new_owner != INVALID_OWNER) {
 			/* Update all signals because there can be new segment that was owned by two companies

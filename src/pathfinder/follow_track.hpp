@@ -11,6 +11,7 @@
 #define  FOLLOW_TRACK_HPP
 
 #include "../bridge.h"
+#include "../alignment.h"
 #include "../pbs.h"
 #include "../roadveh.h"
 #include "../station_base.h"
@@ -228,6 +229,7 @@ protected:
 					this->new_tile = GetOtherBridgeEnd(this->old_tile);
 				}
 				this->tiles_skipped = GetTunnelBridgeLength(this->new_tile, this->old_tile);
+				if (IsRailTT() && this->is_tunnel) this->tiles_skipped = AlignmentTunnelLength(this->old_tile, this->tiles_skipped);
 				return;
 			}
 			assert(ReverseDiagDir(enterdir) == this->exitdir);

@@ -6138,3 +6138,43 @@ STR_UNDERGROUND_AUTO                                            :{BLACK}Auto lev
 STR_UNDERGROUND_AUTO_TIP                                        :{BLACK}Switch levels when the train enters and leaves a tunnel. Selecting a level pauses automatic switching.
 STR_UNDERGROUND_FOLLOWING                                       :Following train at Z = {RAW_STRING}
 STR_UNDERGROUND_SURFACE_HINT                                    :Select a view to work below ground.
+STR_ALIGNMENT_LOCKED                                            :This block is occupied or reserved
+STR_ALIGNMENT_BOUNDS                                            :The track leaves the map or the height range
+STR_ALIGNMENT_PLATFORM_ERROR                                    :A platform needs level rail without a junction
+STR_ALIGNMENT_JOIN_ERROR                                        :The endpoint, height or heading does not match
+STR_ALIGNMENT_BLOCK_ERROR                                       :Select a level or descending profile and a turnout or straight track
+STR_ALIGNMENT_SHORT                                             :Increase the length or reduce the radius
+STR_ALIGNMENT_REMOVE_END                                        :Remove the continuation first
+STR_ALIGNMENT_TOOL                                              :{BLACK}Geometry
+STR_ALIGNMENT_TOOL_TIP                                          :{BLACK}Choose the start tile or select a portal block. Choose the shape and check the estimate before building.
+STR_ALIGNMENT_CONTINUE                                          :{BLACK}Continue
+STR_ALIGNMENT_FIT                                               :{BLACK}Fit radius
+STR_ALIGNMENT_FIT_TIP                                           :{BLACK}Find the largest radius that fits this plan, up to R32
+STR_ALIGNMENT_WAY_RAIL                                          :{BLACK}Rail
+STR_ALIGNMENT_WAY_ROAD                                          :{BLACK}Road
+STR_ALIGNMENT_WAY_TRAM                                          :{BLACK}Tram
+STR_ALIGNMENT_PLATFORM                                          :{BLACK}Platform
+STR_ALIGNMENT_LEFT                                              :{BLACK}Left
+STR_ALIGNMENT_RIGHT                                             :{BLACK}Right
+STR_ALIGNMENT_ROUTE                                             :{BLACK}Route {NUM}/{NUM}
+STR_ALIGNMENT_ROUTE_TIP                                         :{BLACK}Select the next route. The train locks the route until its last car clears the exit.
+STR_ALIGNMENT_LENGTH                                            :{BLACK}{NUM} tiles
+STR_ALIGNMENT_FLAT                                              :{BLACK}Level
+STR_ALIGNMENT_HINT                                              :Select a start tile or a track with portals.
+STR_ALIGNMENT_DETAILS                                           :Length {RAW_STRING}   •   Z {RAW_STRING} to {RAW_STRING}   •   Δ {RAW_STRING}
+STR_ALIGNMENT_DETAILS_EMPTY                                     :Choose the grade, direction, length and radius.
+STR_ALIGNMENT_LINE                                              :{BLACK}Straight
+STR_ALIGNMENT_ARC45                                             :{BLACK}Curve 45°
+STR_ALIGNMENT_ARC90                                             :{BLACK}Curve 90°
+STR_ALIGNMENT_ARC135                                            :{BLACK}Curve 135°
+STR_ALIGNMENT_ARC180                                            :{BLACK}Curve 180°
+STR_ALIGNMENT_S                                                 :{BLACK}S-curve
+STR_ALIGNMENT_CROSSING                                          :{BLACK}Crossing
+STR_ALIGNMENT_CLASSIC                                           :{BLACK}Classic turnout
+STR_ALIGNMENT_TURN_LEFT                                         :{BLACK}Left turnout
+STR_ALIGNMENT_TURN_RIGHT                                        :{BLACK}Right turnout
+STR_ALIGNMENT_Y                                                 :{BLACK}Symmetric Y
+STR_ALIGNMENT_INNER                                             :{BLACK}Curved inner
+STR_ALIGNMENT_OUTER                                             :{BLACK}Curved outer
+STR_ALIGNMENT_THREE_WAY                                         :{BLACK}Three-way
+STR_ALIGNMENT_SLIP                                              :{BLACK}Double slip

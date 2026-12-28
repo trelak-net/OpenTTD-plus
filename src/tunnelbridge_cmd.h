@@ -30,6 +30,14 @@ DEF_CMD_TRAIT(Commands::BuildUndergroundRail, CmdBuildUndergroundRail, {}, Comma
 DEF_CMD_TRAIT(Commands::RemoveUndergroundRail, CmdRemoveUndergroundRail, {}, CommandType::LandscapeConstruction)
 DEF_CMD_TRAIT(Commands::BuildUndergroundPortals, CmdBuildUndergroundPortals, {}, CommandType::LandscapeConstruction)
 
+CommandCost CmdBuildAlignment(DoCommandFlags flags, TileIndex tile, uint32_t previous, uint32_t block, int32_t z16, uint8_t heading, uint8_t shape, uint8_t radius, uint16_t length, int8_t grade, uint8_t way, bool left, bool platform, uint8_t route);
+CommandCost CmdRemoveAlignment(DoCommandFlags flags, TileIndex tile, uint32_t id);
+CommandCost CmdSetAlignmentRoute(DoCommandFlags flags, TileIndex tile, uint32_t id, uint8_t route);
+
+DEF_CMD_TRAIT(Commands::BuildAlignment, CmdBuildAlignment, {}, CommandType::LandscapeConstruction)
+DEF_CMD_TRAIT(Commands::RemoveAlignment, CmdRemoveAlignment, {}, CommandType::LandscapeConstruction)
+DEF_CMD_TRAIT(Commands::SetAlignmentRoute, CmdSetAlignmentRoute, {}, CommandType::LandscapeConstruction)
+
 CommandCost CmdBuildBridge(DoCommandFlags flags, TileIndex tile_end, TileIndex tile_start, TransportType transport_type, BridgeType bridge_type, RailType railtype, RoadType roadtype);
 CommandCost CmdBuildTunnel(DoCommandFlags flags, TileIndex start_tile, TransportType transport_type, RailType railtype, RoadType roadtype);
 

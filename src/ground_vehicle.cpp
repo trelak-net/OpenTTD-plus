@@ -8,6 +8,7 @@
 /** @file ground_vehicle.cpp Implementation of GroundVehicle. */
 
 #include "stdafx.h"
+#include "alignment.h"
 #include "train.h"
 #include "roadveh.h"
 #include "depot_map.h"
@@ -144,6 +145,9 @@ int GroundVehicle<T, Type>::GetAcceleration() const
 	resistance += static_cast<int64_t>(area) * this->gcache.cached_air_drag * speed * speed / 1000;
 
 	resistance += this->GetSlopeResistance();
+	if constexpr (Type == VehicleType::Train) {
+		if (!_alignments.Pieces().empty()) resistance += AlignmentResistance(v);
+	}
 
 	/* This value allows to know if the vehicle is accelerating or braking. */
 	AccelStatus mode = v->GetAccelerationStatus();

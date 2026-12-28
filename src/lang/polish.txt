@@ -6579,3 +6579,43 @@ STR_UNDERGROUND_AUTO                                            :{BLACK}Auto Z
 STR_UNDERGROUND_AUTO_TIP                                        :{BLACK}Zmień poziom przy wjeździe i wyjeździe z tunelu. Ręczny wybór poziomu wstrzymuje automatykę.
 STR_UNDERGROUND_FOLLOWING                                       :Śledzenie pociągu na Z = {STRING}
 STR_UNDERGROUND_SURFACE_HINT                                    :Wybierz widok, aby pracować pod ziemią.
+STR_ALIGNMENT_LOCKED                                            :Ten odcinek jest zajęty lub zarezerwowany
+STR_ALIGNMENT_BOUNDS                                            :Tor wykracza poza mapę lub zakres wysokości
+STR_ALIGNMENT_PLATFORM_ERROR                                    :Peron wymaga poziomego toru bez rozjazdu
+STR_ALIGNMENT_JOIN_ERROR                                        :Nie pasuje koniec toru, wysokość lub kierunek
+STR_ALIGNMENT_BLOCK_ERROR                                       :Wybierz poziom lub spadek oraz rozjazd albo prostą
+STR_ALIGNMENT_SHORT                                             :Zwiększ długość lub zmniejsz promień
+STR_ALIGNMENT_REMOVE_END                                        :Najpierw usuń dalszy odcinek
+STR_ALIGNMENT_TOOL                                              :{BLACK}Geometria
+STR_ALIGNMENT_TOOL_TIP                                          :{BLACK}Wskaż początek lub odcinek z portalami. Wybierz kształt i sprawdź koszt przed budową.
+STR_ALIGNMENT_CONTINUE                                          :{BLACK}Kontynuuj
+STR_ALIGNMENT_FIT                                               :{BLACK}Dopasuj R
+STR_ALIGNMENT_FIT_TIP                                           :{BLACK}Znajdź największy pasujący promień do R32
+STR_ALIGNMENT_WAY_RAIL                                          :{BLACK}Kolej
+STR_ALIGNMENT_WAY_ROAD                                          :{BLACK}Droga
+STR_ALIGNMENT_WAY_TRAM                                          :{BLACK}Tramwaj
+STR_ALIGNMENT_PLATFORM                                          :{BLACK}Peron
+STR_ALIGNMENT_LEFT                                              :{BLACK}Lewo
+STR_ALIGNMENT_RIGHT                                             :{BLACK}Prawo
+STR_ALIGNMENT_ROUTE                                             :{BLACK}Trasa {NUM}/{NUM}
+STR_ALIGNMENT_ROUTE_TIP                                         :{BLACK}Wybierz kolejną trasę. Rezerwacja obowiązuje do wyjazdu ostatniego wagonu.
+STR_ALIGNMENT_LENGTH                                            :{BLACK}{NUM} pól
+STR_ALIGNMENT_FLAT                                              :{BLACK}Poziomo
+STR_ALIGNMENT_HINT                                              :Wskaż początek lub odcinek z portalami.
+STR_ALIGNMENT_DETAILS                                           :Długość {STRING}   •   Z {STRING} do {STRING}   •   Δ {STRING}
+STR_ALIGNMENT_DETAILS_EMPTY                                     :Wybierz spadek, kierunek, długość i promień.
+STR_ALIGNMENT_LINE                                              :{BLACK}Prosta
+STR_ALIGNMENT_ARC45                                             :{BLACK}Łuk 45°
+STR_ALIGNMENT_ARC90                                             :{BLACK}Łuk 90°
+STR_ALIGNMENT_ARC135                                            :{BLACK}Łuk 135°
+STR_ALIGNMENT_ARC180                                            :{BLACK}Łuk 180°
+STR_ALIGNMENT_S                                                 :{BLACK}Eska
+STR_ALIGNMENT_CROSSING                                          :{BLACK}Skrzyżowanie
+STR_ALIGNMENT_CLASSIC                                           :{BLACK}Klasyczny
+STR_ALIGNMENT_TURN_LEFT                                         :{BLACK}Rozjazd lewy
+STR_ALIGNMENT_TURN_RIGHT                                        :{BLACK}Rozjazd prawy
+STR_ALIGNMENT_Y                                                 :{BLACK}Symetryczny Y
+STR_ALIGNMENT_INNER                                             :{BLACK}Łukowy wewn.
+STR_ALIGNMENT_OUTER                                             :{BLACK}Łukowy zewn.
+STR_ALIGNMENT_THREE_WAY                                         :{BLACK}Trójdrożny
+STR_ALIGNMENT_SLIP                                              :{BLACK}Angielski

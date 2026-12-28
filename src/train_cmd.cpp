@@ -8,6 +8,7 @@
 /** @file train_cmd.cpp Handling of trains. */
 
 #include "stdafx.h"
+#include "alignment.h"
 #include "error.h"
 #include "articulated_vehicles.h"
 #include "command_func.h"
@@ -93,8 +94,9 @@ void CheckTrainsLengths()
 		if (v->First() == v && !v->vehstatus.Test(VehState::Crashed)) {
 			for (const Train *u = v->GetMovingFront(), *w = v->GetMovingNext(); w != nullptr; u = w, w = w->GetMovingNext()) {
 				if (u->track != Track::Depot) {
-					if ((w->track != Track::Depot &&
-							std::max(abs(u->x_pos - w->x_pos), abs(u->y_pos - w->y_pos)) != u->CalcNextVehicleOffset()) ||
+					/* A curved path can have a shorter XY chord than the coupler distance. */
+					const int distance = u->alignment_step != 0 && w->alignment_step != 0 ? std::abs(static_cast<int>(u->alignment_step) - static_cast<int>(w->alignment_step)) : std::max(abs(u->x_pos - w->x_pos), abs(u->y_pos - w->y_pos));
+					if ((w->track != Track::Depot && distance != u->CalcNextVehicleOffset()) ||
 							(w->track == Track::Depot && TicksToLeaveDepot(u) <= 0)) {
 						ShowErrorMessage(GetEncodedString(STR_BROKEN_VEHICLE_LENGTH, v->index, v->owner), {}, WarningLevel::Critical);
 
@@ -432,6 +434,8 @@ int Train::GetCurrentMaxSpeed() const
 			max_speed = std::min(max_speed, DEPOT_SPEED_LIMIT);
 			break;
 		}
+
+		if (u->alignment_step != 0) max_speed = std::min(max_speed, AlignmentSpeed(u));
 
 		/* Vehicle is on the middle part of a bridge. */
 		if (u->track == Track::Wormhole && !u->vehstatus.Test(VehState::Hidden)) {
@@ -1702,6 +1706,7 @@ static void ReverseTrainSwapVeh(Train *v, int l, int r)
 			a->vehstatus.Set(VehState::Hidden, b_hidden);
 		}
 
+		std::swap(a->alignment_step, b->alignment_step);
 		std::swap(a->track, b->track);
 		std::swap(a->direction, b->direction);
 		std::swap(a->x_pos, b->x_pos);
@@ -3614,6 +3619,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 				}
 			}
 		} else {
+			if (v->vehstatus.Test(VehState::Hidden) && !_alignments.Pieces().empty() && AdvanceOnAlignment(v, gp.x, gp.y)) continue;
 			if (IsTileType(gp.new_tile, TileType::TunnelBridge) && VehicleEnterTile(v, gp.new_tile, gp.x, gp.y).Test(VehicleEnterTileState::EnteredWormhole)) {
 				leaving_ramp = _underground_rail.AtPortal(gp.new_tile) != nullptr;
 				/* Perform look-ahead on tunnel exit. */

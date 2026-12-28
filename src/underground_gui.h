@@ -13,6 +13,7 @@
 #include "tile_type.h"
 #include "zoom_type.h"
 
+struct TrackAlignment;
 struct Viewport;
 struct ViewportData;
 void ShowUndergroundRailWindow();
@@ -32,6 +33,8 @@ struct UndergroundOverlay {
 	TileIndex classic_entry = INVALID_TILE;
 	TileIndex classic_exit = INVALID_TILE;
 	uint32_t selected = 0;
+	uint32_t geometry = 0;
+	const TrackAlignment *preview = nullptr;
 	TileIndex start = INVALID_TILE;
 	TileIndex end = INVALID_TILE;
 	TileIndex obstacle = INVALID_TILE;

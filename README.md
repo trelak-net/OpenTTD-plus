@@ -10,6 +10,8 @@ Imagine a busy city street. One level below it, a regional train takes a turnout
 
 Press **Shift+U** to open the [underground rail tool](docs/openttd-plus/M1.1.md). Build a straight track at Z = −1 and leave one flat, clear tile at sea level beyond each end. Select the track and click **Portals**. Connect both ends to surface rail. You can now [follow a train under the town](docs/openttd-plus/M1.2.md) and watch it return to the surface.
 
+Select an empty track with portals and click **Geometry** to [add a grade and a turnout](docs/openttd-plus/M2.md). Select the route before the train reserves the track. The train slows down before the curve and keeps the speed limit until the last coach clears it.
+
 ## What we plan to build
 
 - **Underground railways.** Place signals, junctions, depots and stations inside tunnels. Run conventional trains underground or build a dedicated metro network.

@@ -573,6 +573,8 @@ add_files(
     tunnelbridge_cmd.cpp
     tunnelbridge_cmd.h
     tunnelbridge_map.h
+    alignment.cpp
+    alignment.h
     underground.cpp
     underground.h
     underground_gui.cpp

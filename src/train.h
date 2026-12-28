@@ -108,6 +108,7 @@ struct Train final : public GroundVehicle<Train, VehicleType::Train> {
 	RailTypes compatible_railtypes{}; ///< With which rail types the train is compatible.
 	RailTypes railtypes{}; ///< On which rail types the train can run.
 
+	uint32_t alignment_step = 0; ///< One-based distance index on a selected alignment, zero outside it.
 	TrackBits track{}; ///< On which track the train currently is.
 	TrainForceProceeding force_proceed{}; ///< How the train should behave when it encounters next obstacle.
 

@@ -14,6 +14,7 @@ struct Train;
 const Train *BuildService(uint y, uint entry, uint exit);
 void CheckFollow(const Train *train, int32_t z16);
 void CheckSurfaceView();
+void CheckGeometry(std::string_view mode, const std::string &input, const std::string &output, const std::string &extended);
 void CheckPortalPassage(const std::string &input, const std::string &output);
 void Require(bool ok, const char *message);
 void FlatWorld(uint8_t bits);

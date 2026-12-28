@@ -8,6 +8,7 @@
 /** @file map.cpp Base functions related to the map and distances on them. */
 
 #include "stdafx.h"
+#include "alignment.h"
 #include "debug.h"
 #include "water_map.h"
 #include "error_func.h"
@@ -48,6 +49,7 @@
 	Debug(Facility::Map, Severity::Error, "Allocating map of size {}x{}", size_x, size_y);
 
 	_underground_rail = {};
+	_alignments = {};
 
 	Map::log_x = FindFirstBit(size_x);
 	Map::log_y = FindFirstBit(size_y);

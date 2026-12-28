@@ -8,6 +8,7 @@
 /** @file underground_gui.cpp Absolute level selection and underground rail construction. */
 
 #include "stdafx.h"
+#include "alignment.h"
 
 #include <set>
 
@@ -51,7 +52,36 @@ enum UndergroundWidgets : WidgetID {
 	WID_UR_LAYER,
 	WID_UR_CUT,
 	WID_UR_XRAY,
+	WID_UR_GEOMETRY,
+	WID_UR_CONTINUE,
+	WID_UR_ROUTE,
+	WID_UR_PREV_SHAPE,
+	WID_UR_SHAPE,
+	WID_UR_NEXT_SHAPE,
+	WID_UR_HEADING,
+	WID_UR_SIDE,
+	WID_UR_WAY,
+	WID_UR_DEC_RADIUS,
+	WID_UR_RADIUS,
+	WID_UR_INC_RADIUS,
+	WID_UR_DEC_SPAN,
+	WID_UR_SPAN,
+	WID_UR_INC_SPAN,
+	WID_UR_DEC_GRADE,
+	WID_UR_GRADE,
+	WID_UR_INC_GRADE,
+	WID_UR_FIT,
+	WID_UR_PLATFORM,
+	WID_UR_SPEED,
+	WID_UR_DETAILS,
 };
+
+static int FollowHeight(TileIndex portal, const Train &front)
+{
+	if (const auto *point = TrainAlignmentPoint(&front)) return point->z16;
+	if (const auto *block = _underground_rail.AtPortal(portal)) return block->z16;
+	return GetTileZ(portal) * Z16_LEVEL;
+}
 
 struct UndergroundRailWindow : Window {
 	UndergroundOverlay overlay{};
@@ -59,6 +89,194 @@ struct UndergroundRailWindow : Window {
 	std::string status;
 	std::optional<Money> portal_cost;
 	VehicleID train = VehicleID::Invalid();
+
+	AlignmentSpec plan{};
+	std::optional<TrackAlignment> preview;
+	std::string details;
+	std::string speed;
+
+	static std::string Height(int z)
+	{
+		return fmt::format("{}", static_cast<double>(z) / Z16_LEVEL);
+	}
+
+	const AlignmentSpec &DisplayedPlan() const
+	{
+		if (const auto *selected = _alignments.Get(this->overlay.geometry)) return selected->spec;
+		if (const auto *section = _underground_rail.AtPortal(GetMainWindow()->viewport->followed_tunnel)) {
+			if (const auto *piece = _alignments.Block(section->id)) return piece->spec;
+		}
+		return this->plan;
+	}
+
+	void Describe(const TrackAlignment &piece)
+	{
+		const auto &path = piece.Active();
+		const auto length = fmt::format("{:.2f}", static_cast<double>(path.size() - 1) / TILE_SIZE);
+		const auto a = path.front().z16;
+		const auto b = path.back().z16;
+		this->details = GetString(STR_ALIGNMENT_DETAILS, length, Height(a), Height(b), Height(b - a));
+		const auto limit = std::ranges::min_element(path, {}, &AlignmentPoint::limit)->limit;
+		this->speed = limit == UINT16_MAX ? "—" : fmt::format("{} km/h", limit);
+	}
+
+	void UpdateGeometry()
+	{
+		auto &view = this->overlay;
+		view.preview = nullptr;
+		this->preview.reset();
+		this->details = GetString(STR_ALIGNMENT_DETAILS_EMPTY);
+		this->speed.clear();
+		const auto *chosen = _alignments.Get(view.geometry);
+		const bool edit = this->tool == WID_UR_GEOMETRY;
+		const auto &s = this->DisplayedPlan();
+		this->SetWidgetLoweredState(WID_UR_GEOMETRY, edit);
+		this->SetWidgetLoweredState(WID_UR_PLATFORM, s.platform);
+		this->SetWidgetDisabledState(WID_UR_CONTINUE, chosen == nullptr || s.block != 0);
+		this->SetWidgetDisabledState(WID_UR_ROUTE, AlignmentRouteCount(s.shape) < 2 || (!edit && chosen == nullptr));
+		for (WidgetID widget = WID_UR_PREV_SHAPE; widget <= WID_UR_PLATFORM; ++widget) this->SetWidgetDisabledState(widget, !edit);
+		this->SetWidgetDisabledState(WID_UR_HEADING, !edit || s.block != 0 || s.previous != 0);
+		this->SetWidgetDisabledState(WID_UR_WAY, !edit || s.block != 0 || s.previous != 0);
+		this->SetWidgetDisabledState(WID_UR_DEC_SPAN, !edit || s.block != 0 || s.length <= 1);
+		this->SetWidgetDisabledState(WID_UR_INC_SPAN, !edit || s.block != 0 || s.length >= 512);
+		this->SetWidgetDisabledState(WID_UR_PLATFORM, !edit || s.block != 0 || s.way != AlignmentWay::Rail);
+		this->SetWidgetDisabledState(WID_UR_FIT, !edit || view.start == INVALID_TILE || s.shape == AlignmentShape::Line || s.shape == AlignmentShape::Classic || s.shape == AlignmentShape::Crossing);
+		if (chosen != nullptr) {
+			this->Describe(*chosen);
+			const auto removal = Command<Commands::RemoveAlignment>::Do({}, s.tile, chosen->id);
+			this->SetWidgetDisabledState(WID_UR_REMOVE, removal.Failed());
+			this->SetWidgetDisabledState(WID_UR_ROUTE, removal.Failed() || AlignmentRouteCount(s.shape) < 2);
+			if (removal.Succeeded()) {
+				const Money cost = removal.GetCost();
+				this->status = cost < 0 ? GetString(STR_UNDERGROUND_REFUND, chosen->id, -cost) : GetString(STR_UNDERGROUND_SELECTED, chosen->id, cost);
+			} else {
+				this->status = GetString(s.block == 0 ? STR_ALIGNMENT_REMOVE_END : STR_ALIGNMENT_LOCKED);
+			}
+			return;
+		}
+		if (const auto *section = _underground_rail.AtPortal(GetMainWindow()->viewport->followed_tunnel)) {
+			if (const auto *piece = _alignments.Block(section->id)) this->Describe(*piece);
+			return;
+		}
+		if (!edit || view.view == UndergroundView::Surface || GetMainWindow()->viewport->followed_tunnel != INVALID_TILE) return;
+		this->status = GetString(STR_ALIGNMENT_HINT);
+		if (view.start == INVALID_TILE) return;
+		this->plan.tile = view.start;
+		this->plan.z16 = view.z16;
+		this->preview.emplace(TrackAlignment{this->plan, _local_company, _alignments.NextID()});
+		const auto quote = _alignments.Plan(*this->preview);
+		view.valid = quote.Succeeded();
+		if (view.valid) {
+			view.preview = &*this->preview;
+			this->Describe(*this->preview);
+			this->status = GetString(STR_UNDERGROUND_COST, quote.GetCost());
+		} else {
+			const auto error = quote.GetErrorMessage();
+			this->status = GetString(error == INVALID_STRING_ID ? STR_ALIGNMENT_JOIN_ERROR : error);
+		}
+	}
+
+	void ChooseBlock(const UndergroundSection &block)
+	{
+		auto &s = this->plan;
+		s.block = block.id;
+		s.previous = 0;
+		s.heading = block.AlongX() ? 0 : 2;
+		s.length = block.Length() - 1;
+		s.platform = false;
+		s.way = AlignmentWay::Rail;
+		if (s.shape < AlignmentShape::Classic) s.shape = AlignmentShape::Right;
+		s.grade = std::min<int8_t>(s.grade, 0);
+		this->overlay.z16 = block.z16;
+		this->overlay.start = block.first;
+	}
+
+	void BeginGeometry(bool extend)
+	{
+		const auto *section = _underground_rail.Get(this->overlay.selected);
+		const auto *piece = _alignments.Get(this->overlay.geometry);
+		this->ManualView(UndergroundView::Layer);
+		this->Activate(WID_UR_GEOMETRY);
+		if (extend && piece != nullptr) {
+			const auto &end = piece->Active().back();
+			this->plan = piece->spec;
+			this->plan.previous = piece->id;
+			this->plan.heading = end.angle / 128;
+			this->overlay.start = end.Tile();
+			this->overlay.z16 = end.z16;
+		} else if (section != nullptr && section->portals && _alignments.Block(section->id) == nullptr) {
+			this->ChooseBlock(*section);
+		}
+		this->Refresh();
+	}
+
+	void EditGeometry(WidgetID widget)
+	{
+		auto &s = this->plan;
+		switch (widget) {
+			case WID_UR_GEOMETRY:
+			case WID_UR_CONTINUE:
+				this->BeginGeometry(widget == WID_UR_CONTINUE);
+				return;
+			case WID_UR_ROUTE:
+				if (const auto *piece = _alignments.Get(this->overlay.geometry)) {
+					const auto &spec = piece->spec;
+					Command<Commands::SetAlignmentRoute>::Post(STR_ALIGNMENT_LOCKED, spec.tile, piece->id, (spec.route + 1) % AlignmentRouteCount(spec.shape));
+				} else {
+					s.route = (s.route + 1) % AlignmentRouteCount(s.shape);
+				}
+				break;
+			case WID_UR_PREV_SHAPE:
+			case WID_UR_SHAPE:
+			case WID_UR_NEXT_SHAPE: {
+				const int count = to_underlying(AlignmentShape::Slip) + 1;
+				do {
+					s.shape = static_cast<AlignmentShape>((to_underlying(s.shape) + (widget == WID_UR_PREV_SHAPE ? count - 1 : 1)) % count);
+				} while (s.block != 0 && s.shape > AlignmentShape::Line && s.shape < AlignmentShape::Classic);
+				s.route = 0;
+				break;
+			}
+			case WID_UR_SIDE:
+				s.left = !s.left;
+				break;
+			case WID_UR_PLATFORM:
+				s.platform = !s.platform;
+				break;
+			case WID_UR_HEADING:
+				s.heading = (s.heading + 1) % 8;
+				break;
+			case WID_UR_WAY:
+				s.way = static_cast<AlignmentWay>((to_underlying(s.way) + 1) % 3);
+				s.platform = false;
+				break;
+			case WID_UR_INC_RADIUS:
+			case WID_UR_DEC_RADIUS:
+				s.radius = std::clamp(s.radius + (widget == WID_UR_INC_RADIUS ? 1 : -1), 2, 32);
+				break;
+			case WID_UR_INC_SPAN:
+			case WID_UR_DEC_SPAN:
+				s.length = std::clamp(s.length + (widget == WID_UR_INC_SPAN ? 1 : -1) * (IsCtrlPressed() ? 10 : 1), 1, 512);
+				break;
+			case WID_UR_DEC_GRADE:
+			case WID_UR_INC_GRADE: {
+				static constexpr std::array<int8_t, 11> grades{-1, -2, -4, -8, -16, 0, 16, 8, 4, 2, 1};
+				auto i = std::ranges::find(grades, s.grade) - grades.begin();
+				s.grade = grades[std::clamp<int>(i + (widget == WID_UR_INC_GRADE ? 1 : -1), 0, s.block != 0 ? 5 : 10)];
+				break;
+			}
+			case WID_UR_FIT:
+				for (int r = 32; r >= 2; --r) {
+					TrackAlignment candidate{s, _local_company, _alignments.NextID()};
+					candidate.spec.radius = r;
+					if (_alignments.Plan(candidate).Succeeded()) {
+						s.radius = r;
+						break;
+					}
+				}
+				break;
+		}
+		this->Refresh();
+	}
 
 	UndergroundRailWindow(WindowDesc &desc, WindowNumber number) : Window(desc)
 	{
@@ -100,8 +318,7 @@ struct UndergroundRailWindow : Window {
 			view.z16 = UNDERGROUND_MAX_Z;
 		} else {
 			view.view = UndergroundView::Layer;
-			const auto *section = _underground_rail.AtPortal(portal);
-			view.z16 = section == nullptr ? GetTileZ(portal) * Z16_LEVEL : section->z16;
+			view.z16 = FollowHeight(portal, *Train::Get(GetMainWindow()->viewport->follow_vehicle)->GetMovingFront());
 		}
 		this->ClearSelection();
 	}
@@ -112,7 +329,6 @@ struct UndergroundRailWindow : Window {
 		vp.suspend_tunnel_follow = vp.follow_vehicle != VehicleID::Invalid();
 		UpdateUndergroundFollow(vp);
 		this->overlay.view = mode;
-		this->overlay.z16 = std::min(this->overlay.z16, UNDERGROUND_MAX_Z);
 		this->ClearSelection();
 	}
 
@@ -128,6 +344,15 @@ struct UndergroundRailWindow : Window {
 
 	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
 	{
+		const auto &s = this->DisplayedPlan();
+		if (widget == WID_UR_SHAPE) return GetString(STR_ALIGNMENT_LINE + to_underlying(s.shape));
+		if (widget == WID_UR_HEADING) {
+			static constexpr std::array<const char *, 8> dir{"+X", "+X +Y", "+Y", "−X +Y", "−X", "−X −Y", "−Y", "+X −Y"};
+			return dir[s.heading];
+		}
+		if (widget == WID_UR_SIDE) return GetString(s.left ? STR_ALIGNMENT_LEFT : STR_ALIGNMENT_RIGHT);
+		if (widget == WID_UR_WAY) return GetString(STR_ALIGNMENT_WAY_RAIL + to_underlying(s.way));
+		if (widget == WID_UR_ROUTE) return GetString(STR_ALIGNMENT_ROUTE, s.route + 1, AlignmentRouteCount(s.shape));
 		if (widget == WID_UR_PORTALS && this->portal_cost.has_value()) return GetString(STR_UNDERGROUND_PORTALS_COST, *this->portal_cost);
 		return this->Window::GetWidgetString(widget, stringid);
 	}
@@ -149,7 +374,7 @@ struct UndergroundRailWindow : Window {
 		this->SetWidgetLoweredState(WID_UR_FOLLOW, vp.followed_tunnel != INVALID_TILE);
 		for (WidgetID widget = WID_UR_SURFACE; widget <= WID_UR_XRAY; ++widget) this->SetWidgetLoweredState(widget, widget - WID_UR_SURFACE == to_underlying(view.view));
 		this->SetWidgetDisabledState(WID_UR_DOWN, view.z16 == UNDERGROUND_MIN_Z);
-		this->SetWidgetDisabledState(WID_UR_UP, view.z16 == UNDERGROUND_MAX_Z);
+		this->SetWidgetDisabledState(WID_UR_UP, view.z16 >= _settings_game.construction.map_height_limit * Z16_LEVEL);
 		for (WidgetID widget = WID_UR_PICK; widget <= WID_UR_CROSS; ++widget) this->SetWidgetLoweredState(widget, widget == this->tool);
 
 		if (surface) {
@@ -202,6 +427,7 @@ struct UndergroundRailWindow : Window {
 					break;
 			}
 		}
+		this->UpdateGeometry();
 		this->SetWidgetDisabledState(WID_UR_BUILD, !view.valid);
 		this->SetDirty();
 		MarkWholeScreenDirty();
@@ -210,7 +436,8 @@ struct UndergroundRailWindow : Window {
 	void ClearSelection()
 	{
 		this->overlay.start = this->overlay.end = INVALID_TILE;
-		this->overlay.selected = 0;
+		this->overlay.selected = this->overlay.geometry = 0;
+		this->plan.previous = this->plan.block = 0;
 		this->Refresh();
 	}
 
@@ -237,7 +464,30 @@ struct UndergroundRailWindow : Window {
 		auto &view = this->overlay;
 		if (view.view == UndergroundView::Surface) return;
 		if (GetMainWindow()->viewport->followed_tunnel != INVALID_TILE) this->ManualView(UndergroundView::Layer);
-		if (this->tool == WID_UR_PICK) {
+		if (this->tool == WID_UR_GEOMETRY) {
+			view.start = tile;
+			this->plan.previous = this->plan.block = 0;
+			for (uint32_t id : _underground_rail.At(tile)) {
+				const auto *block = _underground_rail.Get(id);
+				if (block != nullptr && block->portals && block->z16 == view.z16 && block->owner == _local_company && _alignments.Block(id) == nullptr) this->ChooseBlock(*block);
+			}
+		} else if (this->tool == WID_UR_PICK) {
+			const uint32_t previous = view.geometry;
+			view.geometry = 0;
+			for (uint32_t id : _alignments.At(tile)) {
+				const auto *piece = _alignments.Get(id);
+				if (piece == nullptr || piece->owner != _local_company || !piece->InLevel(view.z16)) continue;
+				if (view.geometry == 0) view.geometry = id;
+				if (id > previous) {
+					view.geometry = id;
+					break;
+				}
+			}
+			if (const auto *piece = _alignments.Get(view.geometry)) {
+				view.selected = piece->spec.block;
+				this->Refresh();
+				return;
+			}
 			/* IDs in the tile index are in creation order. Wrap at the last match. */
 			uint32_t first = 0;
 			for (uint32_t id : _underground_rail.At(tile)) {
@@ -264,6 +514,10 @@ struct UndergroundRailWindow : Window {
 	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
 	{
 		auto &view = this->overlay;
+		if (widget >= WID_UR_GEOMETRY && widget <= WID_UR_PLATFORM) {
+			this->EditGeometry(widget);
+			return;
+		}
 		switch (widget) {
 			case WID_UR_SURFACE:
 			case WID_UR_LAYER:
@@ -305,16 +559,27 @@ struct UndergroundRailWindow : Window {
 			case WID_UR_UP: {
 				this->ManualView(view.view == UndergroundView::Surface ? UndergroundView::Layer : view.view);
 				int step = IsCtrlPressed() ? 1 : Z16_LEVEL;
-				view.z16 = std::clamp(view.z16 + (widget == WID_UR_DOWN ? -step : step), UNDERGROUND_MIN_Z, UNDERGROUND_MAX_Z);
+				view.z16 = std::clamp(view.z16 + (widget == WID_UR_DOWN ? -step : step), UNDERGROUND_MIN_Z, _settings_game.construction.map_height_limit * Z16_LEVEL);
 				this->ClearSelection();
 				break;
 			}
 			case WID_UR_BUILD:
+				if (this->tool == WID_UR_GEOMETRY) {
+					const auto s = this->plan;
+					if (view.valid && Command<Commands::BuildAlignment>::Post(STR_ERROR_CAN_T_BUILD_RAILROAD_TRACK, s.tile, s.previous, s.block, s.z16, s.heading, to_underlying(s.shape), s.radius, s.length, s.grade, to_underlying(s.way), s.left, s.platform, s.route)) {
+						this->Activate(WID_UR_PICK);
+					}
+					break;
+				}
 				if (view.valid && Command<Commands::BuildUndergroundRail>::Post(STR_ERROR_CAN_T_BUILD_RAILROAD_TRACK, view.start, view.end, view.z16, this->Mode())) {
 					this->ClearSelection();
 				}
 				break;
 			case WID_UR_REMOVE: {
+				if (const auto *piece = _alignments.Get(view.geometry)) {
+					if (Command<Commands::RemoveAlignment>::Post(STR_ERROR_CAN_T_REMOVE_RAILROAD_TRACK, piece->spec.tile, piece->id)) this->ClearSelection();
+					break;
+				}
 				const auto *section = _underground_rail.Get(view.selected);
 				if (section != nullptr && section->z16 == view.z16 && Command<Commands::RemoveUndergroundRail>::Post(STR_ERROR_CAN_T_REMOVE_RAILROAD_TRACK, section->first, section->id)) {
 					this->ClearSelection();
@@ -326,7 +591,17 @@ struct UndergroundRailWindow : Window {
 
 	void DrawWidget(const Rect &r, WidgetID widget) const override
 	{
-		if (widget == WID_UR_LEVEL) {
+		const auto &s = this->DisplayedPlan();
+		if (widget == WID_UR_RADIUS) {
+			DrawString(r, fmt::format("R{}", s.radius), TextColour::Black, {AlignmentH::Centre, AlignmentV::Middle});
+		} else if (widget == WID_UR_SPAN) {
+			DrawString(r, GetString(STR_ALIGNMENT_LENGTH, s.length), TextColour::Black, {AlignmentH::Centre, AlignmentV::Middle});
+		} else if (widget == WID_UR_GRADE) {
+			const auto grade = s.grade == 0 ? GetString(STR_ALIGNMENT_FLAT) : fmt::format("{}1:{}", s.grade < 0 ? "−" : "+", std::abs(s.grade));
+			DrawString(r, grade, TextColour::Black, {AlignmentH::Centre, AlignmentV::Middle});
+		} else if (widget == WID_UR_SPEED || widget == WID_UR_DETAILS) {
+			DrawString(r, widget == WID_UR_SPEED ? this->speed : this->details, TextColour::Black, {AlignmentH::Centre, AlignmentV::Middle});
+		} else if (widget == WID_UR_LEVEL) {
 			const auto z = this->overlay.z16;
 			DrawString(r, GetString(STR_UNDERGROUND_LEVEL, fmt::format("{}", static_cast<double>(z) / Z16_LEVEL), z), TextColour::Black, {AlignmentH::Centre, AlignmentV::Middle});
 		} else if (widget == WID_UR_STATUS) {
@@ -370,6 +645,42 @@ static constexpr NWidgetPart _nested_underground_widgets[] = {
 				NWidget(WWT_TEXTBTN, Colours::Grey, WID_UR_FOLLOW), SetFill(1, 1), SetStringTip(STR_UNDERGROUND_FOLLOW, STR_UNDERGROUND_FOLLOW_TIP),
 				NWidget(WWT_TEXTBTN, Colours::Grey, WID_UR_AUTO), SetFill(1, 1), SetStringTip(STR_UNDERGROUND_AUTO, STR_UNDERGROUND_AUTO_TIP),
 			EndContainer(),
+			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
+				NWidget(WWT_TEXTBTN, Colours::LightBlue, WID_UR_GEOMETRY), SetFill(1, 1), SetStringTip(STR_ALIGNMENT_TOOL, STR_ALIGNMENT_TOOL_TIP),
+				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_UR_CONTINUE), SetFill(1, 1), SetStringTip(STR_ALIGNMENT_CONTINUE),
+				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_UR_ROUTE), SetFill(1, 1), SetStringTip(STR_ALIGNMENT_ROUTE, STR_ALIGNMENT_ROUTE_TIP),
+			EndContainer(),
+			NWidget(NWID_HORIZONTAL),
+				NWidget(WWT_PUSHIMGBTN, Colours::Grey, WID_UR_PREV_SHAPE), SetMinimalSize(22, 16), SetSpriteTip(SPR_ARROW_LEFT),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_UR_SHAPE), SetMinimalSize(112, 16), SetFill(1, 1), SetStringTip(STR_ALIGNMENT_LINE),
+				NWidget(WWT_PUSHIMGBTN, Colours::Grey, WID_UR_NEXT_SHAPE), SetMinimalSize(22, 16), SetSpriteTip(SPR_ARROW_RIGHT),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_UR_HEADING), SetMinimalSize(55, 16), SetStringTip(STR_ALIGNMENT_LINE),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_UR_SIDE), SetMinimalSize(57, 16), SetStringTip(STR_ALIGNMENT_RIGHT),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_UR_WAY), SetMinimalSize(72, 16), SetStringTip(STR_ALIGNMENT_WAY_RAIL),
+			EndContainer(),
+			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
+				NWidget(NWID_HORIZONTAL),
+					NWidget(WWT_PUSHIMGBTN, Colours::Grey, WID_UR_DEC_RADIUS), SetMinimalSize(20, 16), SetSpriteTip(SPR_ARROW_LEFT),
+					NWidget(WWT_EMPTY, Colours::Invalid, WID_UR_RADIUS), SetMinimalSize(65, 16), SetFill(1, 1),
+					NWidget(WWT_PUSHIMGBTN, Colours::Grey, WID_UR_INC_RADIUS), SetMinimalSize(20, 16), SetSpriteTip(SPR_ARROW_RIGHT),
+				EndContainer(),
+				NWidget(NWID_HORIZONTAL),
+					NWidget(WWT_PUSHIMGBTN, Colours::Grey, WID_UR_DEC_SPAN), SetMinimalSize(20, 16), SetSpriteTip(SPR_ARROW_LEFT),
+					NWidget(WWT_EMPTY, Colours::Invalid, WID_UR_SPAN), SetMinimalSize(65, 16), SetFill(1, 1),
+					NWidget(WWT_PUSHIMGBTN, Colours::Grey, WID_UR_INC_SPAN), SetMinimalSize(20, 16), SetSpriteTip(SPR_ARROW_RIGHT),
+				EndContainer(),
+				NWidget(NWID_HORIZONTAL),
+					NWidget(WWT_PUSHIMGBTN, Colours::Grey, WID_UR_DEC_GRADE), SetMinimalSize(20, 16), SetSpriteTip(SPR_ARROW_LEFT),
+					NWidget(WWT_EMPTY, Colours::Invalid, WID_UR_GRADE), SetMinimalSize(65, 16), SetFill(1, 1),
+					NWidget(WWT_PUSHIMGBTN, Colours::Grey, WID_UR_INC_GRADE), SetMinimalSize(20, 16), SetSpriteTip(SPR_ARROW_RIGHT),
+				EndContainer(),
+			EndContainer(),
+			NWidget(NWID_HORIZONTAL),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_UR_FIT), SetMinimalSize(80, 16), SetFill(1, 1), SetStringTip(STR_ALIGNMENT_FIT, STR_ALIGNMENT_FIT_TIP),
+				NWidget(WWT_TEXTBTN, Colours::Grey, WID_UR_PLATFORM), SetMinimalSize(80, 16), SetFill(1, 1), SetStringTip(STR_ALIGNMENT_PLATFORM),
+				NWidget(WWT_EMPTY, Colours::Invalid, WID_UR_SPEED), SetMinimalSize(130, 16), SetFill(1, 1),
+			EndContainer(),
+			NWidget(WWT_EMPTY, Colours::Invalid, WID_UR_DETAILS), SetMinimalSize(352, 16), SetFill(1, 1),
 		EndContainer(),
 	EndContainer(),
 };
@@ -419,7 +730,16 @@ void UpdateUndergroundFollow(ViewportData &vp)
 			if (part->tile == portal) MarkTileDirtyByTile(TileVirtXY(part->x_pos, part->y_pos), 0, GetTileZ(portal));
 		}
 	}
-	if (portal == vp.followed_tunnel) return;
+	if (portal == vp.followed_tunnel) {
+		if (auto *w = GetRailWindow(); w != nullptr && portal != INVALID_TILE) {
+			const int z16 = FollowHeight(portal, *Train::Get(vp.follow_vehicle)->GetMovingFront());
+			if (w->overlay.z16 != z16) {
+				w->overlay.z16 = z16;
+				w->Refresh();
+			}
+		}
+		return;
+	}
 	vp.followed_tunnel = portal;
 	if (auto *w = GetRailWindow(); w != nullptr && !vp.suspend_tunnel_follow) {
 		w->SetFollowView(portal);
@@ -438,16 +758,17 @@ UndergroundOverlay *GetUndergroundOverlay(const Viewport &vp)
 	auto &view = w == nullptr ? automatic : w->overlay;
 	view.classic_entry = view.classic_exit = INVALID_TILE;
 	const TileIndex portal = main->viewport->followed_tunnel;
-	if (portal != INVALID_TILE && IsTunnelTile(portal)) {
-		if (const auto *section = _underground_rail.AtPortal(portal)) {
-			view.z16 = section->z16;
-		} else {
-			view.z16 = GetTileZ(portal) * Z16_LEVEL;
+	if (portal != INVALID_TILE && IsTunnelTile(portal) && Train::GetIfValid(main->viewport->follow_vehicle) != nullptr) {
+		view.view = UndergroundView::Layer;
+		/* The construction window updates the level and the status text together before drawing. */
+		if (w == nullptr) view.z16 = FollowHeight(portal, *Train::Get(main->viewport->follow_vehicle)->GetMovingFront());
+		if (_underground_rail.AtPortal(portal) == nullptr) {
 			view.classic_entry = portal;
 			view.classic_exit = GetOtherTunnelEnd(portal);
 		}
 	} else if (w == nullptr || view.view == UndergroundView::Surface) {
-		return nullptr;
+		if (_alignments.Pieces().empty()) return nullptr;
+		view.view = UndergroundView::Surface;
 	}
 	return &view;
 }
@@ -464,7 +785,7 @@ bool UndergroundOverlay::InPlan(TileIndex tile) const
 void UndergroundOverlay::Collect(TileIndex tile)
 {
 	if (!IsValidTile(tile)) return;
-	if (this->view == UndergroundView::Cutaway || !_underground_rail.At(tile).empty() || _underground_rail.AtPortal(tile) != nullptr || tile == this->start || tile == this->end || this->InPlan(tile)) {
+	if (this->view == UndergroundView::Cutaway || !_alignments.At(tile).empty() || !_underground_rail.At(tile).empty() || _underground_rail.AtPortal(tile) != nullptr || tile == this->start || tile == this->end || this->InPlan(tile)) {
 		this->visible.push_back(tile);
 	}
 }
@@ -473,11 +794,13 @@ void UndergroundOverlay::Collect(TileIndex tile)
 void UndergroundOverlay::Draw(ZoomLevel zoom)
 {
 	const bool cut = this->view == UndergroundView::Cutaway;
+	const bool surface = this->view == UndergroundView::Surface;
+	std::set<uint32_t> geometry_ids;
 	const auto &dpi = *_cur_dpi;
 	const Rect rect{dpi.left, dpi.top, dpi.left + dpi.width - 1, dpi.top + dpi.height - 1};
 	if (cut) {
 		GfxFillRect(rect, PC_VERY_DARK_BLUE);
-	} else {
+	} else if (!surface) {
 		GfxFillRect(rect, PALETTE_TO_TRANSPARENT, FillRectMode::Recolour);
 	}
 
@@ -511,6 +834,8 @@ void UndergroundOverlay::Draw(ZoomLevel zoom)
 		mouths.insert({this->classic_entry, this->classic_exit});
 	}
 	for (TileIndex tile : this->visible) {
+		for (auto id : _alignments.At(tile)) geometry_ids.insert(id);
+		if (surface) continue;
 		const int x = TileX(tile) * TILE_SIZE + TILE_SIZE / 2;
 		const int y = TileY(tile) * TILE_SIZE + TILE_SIZE / 2;
 		const Point centre = project(x, y);
@@ -529,6 +854,17 @@ void UndergroundOverlay::Draw(ZoomLevel zoom)
 		};
 
 		auto draw_section = [&](const UndergroundSection &section) {
+			if (const auto *piece = _alignments.Block(section.id)) {
+				geometry_ids.insert(piece->id);
+				if (!piece->InLevel(this->z16) && this->view != UndergroundView::XRay) return;
+				if (tile == section.Entry() || tile == section.Exit()) {
+					const auto end = tile == section.Entry() ? section.first : section.last;
+					const auto next = project(TileX(end) * TILE_SIZE + 8, TileY(end) * TILE_SIZE + 8);
+					rails(centre, next, PC_LIGHT_BLUE);
+					marker(PC_LIGHT_BLUE);
+				}
+				return;
+			}
 			const bool active = section.z16 == this->z16;
 			if (!active && this->view != UndergroundView::XRay) return;
 			PixelColour colour = section.id == this->selected ? PC_YELLOW : PC_LIGHT_BLUE;
@@ -548,6 +884,63 @@ void UndergroundOverlay::Draw(ZoomLevel zoom)
 		if (tile == this->start || tile == this->end) marker(this->end == INVALID_TILE || this->valid ? PC_GREEN : PC_RED);
 		if (tile == this->obstacle) marker(PC_ORANGE);
 	}
+	/* Draw complete paths from the sparse tile index. Draw the selected route last where branches overlap. */
+	auto draw_geometry = [&](const TrackAlignment &piece, bool preview) {
+		const auto &s = piece.spec;
+		const bool active = piece.InLevel(this->z16);
+		if (!preview && !active && !surface && this->view != UndergroundView::XRay) return;
+		if (const auto *block = _underground_rail.Get(s.block); block != nullptr && !surface) mouths.insert({block->Entry(), block->Exit()});
+		auto screen = [&](const AlignmentPoint &p) {
+			if (!surface) return project(p.X(), p.Y());
+			const auto xy = RemapCoords(p.X(), p.Y(), p.Z());
+			return Point{UnScaleByZoom(xy.x, zoom), UnScaleByZoom(xy.y, zoom)};
+		};
+		auto draw_path = [&](const AlignmentPath &path, bool enabled) {
+			PixelColour colour = enabled ? PC_LIGHT_BLUE : PC_GREY;
+			if (enabled && !active) colour = path.front().z16 < this->z16 ? PC_ORANGE : PC_GREEN;
+			if (enabled && piece.id == this->geometry) colour = PC_YELLOW;
+			if (enabled && preview) colour = PC_GREEN;
+			if (surface) colour = enabled ? PC_WHITE : PC_GREY;
+			const bool road = s.way == AlignmentWay::Road;
+			const int weight = road ? width * 2 : width;
+			auto shown = [&](const AlignmentPoint &p) { return !surface || p.z16 >= GetTileZ(p.Tile()) * Z16_LEVEL; };
+			/* Separate passes keep the ballast, sleepers and rails continuous across the short chords. */
+			for (int pass = 0; pass < 3; ++pass) {
+				for (size_t i = 0; i + 1 < path.size(); i += 3) {
+					const auto &p = path[i];
+					if (!shown(p)) continue;
+					const auto &q = path[std::min(i + 3, path.size() - 1)];
+					const auto a = screen(p);
+					const auto b = screen(q);
+					if (pass == 0) {
+						if (surface && i % 12 == 0) {
+							auto base = project(p.X(), p.Y());
+							GfxDrawLine(base.x, base.y, a.x, a.y, PC_DARK_GREY, width);
+						}
+						if (s.platform) GfxDrawLine(a.x, a.y, b.x, b.y, PC_LIGHT_YELLOW, 3 * weight);
+						GfxDrawLine(a.x, a.y, b.x, b.y, PC_BLACK, weight + 2);
+					} else if (pass == 1) {
+						GfxDrawLine(a.x, a.y, b.x, b.y, road ? PC_DARK_GREY : colour, weight);
+					} else if (road) {
+						if (i % 6 == 0) GfxDrawLine(a.x, a.y, b.x, b.y, colour, 1);
+					} else if (weight >= 3) {
+						GfxDrawLine(a.x, a.y, b.x, b.y, s.way == AlignmentWay::Tram ? PC_WHITE : PC_BLACK, weight / 2);
+					}
+				}
+			}
+			for (const auto *p : {&path.front(), &path.back()}) {
+				if (!shown(*p)) continue;
+				const Point a = screen(*p);
+				GfxFillRect(a.x - width, a.y - width, a.x + width, a.y + width, colour);
+			}
+		};
+		for (size_t i = 0; i < piece.paths.size(); ++i) {
+			if (i != s.route) draw_path(piece.paths[i], s.shape == AlignmentShape::Crossing);
+		}
+		draw_path(piece.Active(), true);
+	};
+	for (uint32_t id : geometry_ids) draw_geometry(*_alignments.Get(id), false);
+	if (this->preview != nullptr && !surface) draw_geometry(*this->preview, true);
 	this->visible.clear();
 
 	/* A hidden car stays indexed at its entrance. Its XY advances every movement step. */
@@ -560,7 +953,7 @@ void UndergroundOverlay::Draw(ZoomLevel zoom)
 				p = {UnScaleByZoom(pos.x, zoom), UnScaleByZoom(pos.y, zoom)};
 			}
 			VehicleSpriteSeq seq{};
-			v->GetImage(v->direction, EngineImageType::OnMap, &seq);
+			v->GetImage(AlignmentDirection(Train::From(v)), EngineImageType::OnMap, &seq);
 			PaletteID pal = v->vehstatus.Test(VehState::DefaultPalette) ? GetVehiclePalette(v) : PAL_NONE;
 			for (uint i = 0; i < seq.count; ++i) {
 				const auto &sprite = seq.seq[i];

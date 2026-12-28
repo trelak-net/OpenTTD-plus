@@ -8,6 +8,7 @@
 /** @file underground.cpp Construction, validation and removal of underground rail. */
 
 #include "stdafx.h"
+#include "alignment.h"
 #include "underground.h"
 #include "command_func.h"
 #include "company_base.h"
@@ -68,7 +69,7 @@ CommandCost UndergroundRailMap::Check(const UndergroundSection &section, std::op
 	bool contact = false;
 	for (TileIndex tile = section.first; tile <= section.last; tile += section.Step()) {
 		if (!IsValidTile(tile)) return CMD_ERROR;
-		if (section.z16 > -2 * Z16_LEVEL && this->AtPortal(tile) != nullptr) {
+		if ((section.z16 > -2 * Z16_LEVEL && this->AtPortal(tile) != nullptr) || (mode && _alignments.Obstructs(tile, section.z16))) {
 			if (obstacle != nullptr) *obstacle = tile;
 			return CommandCost(STR_UNDERGROUND_COLLISION);
 		}
@@ -156,7 +157,7 @@ bool UndergroundRailMap::CanConnect(const UndergroundSection &section, bool load
 			if (!IsTunnelTile(tile) || !HasBit(Tile(tile).m5(), UNDERGROUND_PORTAL_BIT) || GetTunnelBridgeTransportType(tile) != TransportType::Rail) return false;
 			if (GetRailType(tile) != RAILTYPE_RAIL || !IsTileOwner(tile, section.owner)) return false;
 			if (GetTunnelBridgeDirection(tile) != DiagdirBetweenTiles(tile, tile == section.Entry() ? section.first : section.last)) return false;
-		} else if (!IsTileType(tile, TileType::Clear) || IsBridgeAbove(tile)) {
+		} else if (!IsTileType(tile, TileType::Clear) || IsBridgeAbove(tile) || _alignments.Obstructs(tile, 0) || _alignments.Obstructs(tile, -Z16_LEVEL)) {
 			return false;
 		}
 	}
@@ -179,6 +180,7 @@ void UndergroundRailMap::RemovePortalPair(TileIndex tile)
 {
 	const auto *section = this->AtPortal(tile);
 	if (section == nullptr) return;
+	_alignments.RemoveBlock(section->id);
 	this->portals.erase(section->Entry());
 	this->portals.erase(section->Exit());
 	this->Erase(section->id);
