@@ -1,0 +1,11 @@
+# The probe uses the normal game objects and a separate, headless entry point.
+add_executable(openttd_m0 tunnel.cpp)
+target_include_directories(openttd_m0 PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(openttd_m0 PRIVATE openttd_lib openttd::media openttd::basesets)
+set_target_properties(openttd_m0 PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME m0_classic_tunnel
+    COMMAND openttd_m0 check "${CMAKE_CURRENT_SOURCE_DIR}/tunnel.sav"
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+)
+set_tests_properties(m0_classic_tunnel PROPERTIES TIMEOUT 60)

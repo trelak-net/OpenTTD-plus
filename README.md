@@ -23,6 +23,7 @@ Longer-term plans include private traffic, walking and cycling, city growth shap
 ## Project guide
 
 - [OpenTTD++ design documents and implementation plan](docs/openttd-plus/README.md) (Polish)
+- [M0 classic tunnel baseline and regression test](docs/openttd-plus/M0.md) (English)
 - [Build instructions](COMPILING.md) (English)
 - [Original OpenTTD README](README-original.md) (English)
 

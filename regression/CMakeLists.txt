@@ -24,3 +24,8 @@
     add_subdirectory(stationlist)
     add_subdirectory(gs)
     add_subdirectory(gs_compat)
+
+    option(OPTION_M0 "Build the OpenTTD++ tunnel regression and simulation benchmark" OFF)
+    if(OPTION_M0)
+        add_subdirectory(m0)
+    endif()
