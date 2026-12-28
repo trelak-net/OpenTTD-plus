@@ -749,6 +749,8 @@ enum class WindowClass : uint16_t {
 	 */
 	Help,
 
+	UndergroundRail, ///< Underground rail construction and inspection.
+
 	Invalid = 0xFFFF, ///< Invalid window.
 };
 

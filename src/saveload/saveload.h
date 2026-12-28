@@ -471,6 +471,9 @@ struct ChunkHandler {
 	/** Ensure the destructor of the sub classes are called as well. */
 	virtual ~ChunkHandler() = default;
 
+	/** Check whether this game needs the chunk. */
+	virtual bool ShouldSave() const { return true; }
+
 	/**
 	 * Save the chunk.
 	 * Must be overridden, unless Chunk type is ChunkType::ReadOnly.

@@ -72,6 +72,7 @@
 #include "signs_func.h"
 #include "vehicle_base.h"
 #include "vehicle_gui.h"
+#include "underground_gui.h"
 #include "blitter/factory.hpp"
 #include "spritecache.h"
 #include "strings_func.h"
@@ -1207,7 +1208,7 @@ static int GetViewportY(Point tile)
 /**
  * Add the landscape to the viewport, i.e. all ground tiles and buildings.
  */
-static void ViewportAddLandscape()
+static void ViewportAddLandscape(UndergroundOverlay *underground)
 {
 	assert(_vd.dpi.top <= _vd.dpi.top + _vd.dpi.height);
 	assert(_vd.dpi.left <= _vd.dpi.left + _vd.dpi.width);
@@ -1313,7 +1314,10 @@ static void ViewportAddLandscape()
 				_vd.last_foundation_child[FoundationPart::Halftile] = LAST_CHILD_NONE;
 
 				_tile_type_procs[tile_type]->draw_tile_proc(&_cur_ti);
-				if (_cur_ti.tile != INVALID_TILE) DrawTileSelection(&_cur_ti);
+				if (_cur_ti.tile != INVALID_TILE) {
+					DrawTileSelection(&_cur_ti);
+					if (underground != nullptr) underground->Collect(_cur_ti.tile);
+				}
 			}
 		}
 	}
@@ -1831,7 +1835,8 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 	_vd.dpi.dst_ptr = BlitterFactory::GetCurrentBlitter()->MoveTo(_cur_dpi->dst_ptr, x - _cur_dpi->left, y - _cur_dpi->top);
 	AutoRestoreBackup dpi_backup(_cur_dpi, &_vd.dpi);
 
-	ViewportAddLandscape();
+	UndergroundOverlay *underground = GetUndergroundOverlay();
+	ViewportAddLandscape(underground);
 	ViewportAddVehicles(&_vd.dpi);
 
 	ViewportAddKdtreeSigns(&_vd.dpi);
@@ -1864,11 +1869,12 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 		vp.overlay->Draw(&dp);
 	}
 
-	if (!_vd.string_sprites_to_draw.empty()) {
+	if (underground != nullptr || !_vd.string_sprites_to_draw.empty()) {
 		/* translate to world coordinates */
 		dp.left = UnScaleByZoom(_vd.dpi.left, zoom);
 		dp.top = UnScaleByZoom(_vd.dpi.top, zoom);
-		ViewportDrawStrings(zoom, &_vd.string_sprites_to_draw);
+		if (underground != nullptr) underground->Draw(zoom);
+		if (!_vd.string_sprites_to_draw.empty()) ViewportDrawStrings(zoom, &_vd.string_sprites_to_draw);
 	}
 
 	_vd.string_sprites_to_draw.clear();

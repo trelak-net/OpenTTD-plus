@@ -12,6 +12,7 @@
 #include "water_map.h"
 #include "error_func.h"
 #include "pathfinder/water_regions.h"
+#include "underground.h"
 
 #include "safeguards.h"
 
@@ -45,6 +46,8 @@
 	}
 
 	Debug(Facility::Map, Severity::Error, "Allocating map of size {}x{}", size_x, size_y);
+
+	_underground_rail = {};
 
 	Map::log_x = FindFirstBit(size_x);
 	Map::log_y = FindFirstBit(size_y);

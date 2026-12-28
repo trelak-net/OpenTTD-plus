@@ -257,6 +257,7 @@ static const std::vector<ChunkHandlerRef> &ChunkHandlers()
 	extern const ChunkHandlerTable _object_chunk_handlers;
 	extern const ChunkHandlerTable _persistent_storage_chunk_handlers;
 	extern const ChunkHandlerTable _water_region_chunk_handlers;
+	extern const ChunkHandlerTable _underground_chunk_handlers;
 	extern const ChunkHandlerTable _randomizer_chunk_handlers;
 
 	/** List of all chunks in a savegame. */
@@ -296,6 +297,7 @@ static const std::vector<ChunkHandlerRef> &ChunkHandlers()
 		_object_chunk_handlers,
 		_persistent_storage_chunk_handlers,
 		_water_region_chunk_handlers,
+		_underground_chunk_handlers,
 		_randomizer_chunk_handlers,
 	};
 
@@ -2300,7 +2302,7 @@ static void SlLoadCheckChunk(const ChunkHandler &ch)
  */
 static void SlSaveChunk(const ChunkHandler &ch)
 {
-	if (ch.type == ChunkType::ReadOnly) return;
+	if (ch.type == ChunkType::ReadOnly || !ch.ShouldSave()) return;
 
 	for (uint8_t b : ch.id) SlWriteByte(b);
 	Debug(Facility::Sl, Severity::Warning, "Saving chunk {}", ch.GetName());

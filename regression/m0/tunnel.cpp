@@ -11,6 +11,7 @@
 
 #include <filesystem>
 
+#include "probe.h"
 #include "command_func.h"
 #include "company_base.h"
 #include "core/random_func.hpp"
@@ -40,7 +41,7 @@
 extern void MakeNewgameSettingsLive();
 extern Company *DoStartupNewCompany(bool is_ai, CompanyID company);
 
-static void Require(bool ok, const char *message)
+void Require(bool ok, const char *message)
 {
 	if (!ok) throw std::runtime_error(fmt::format("Tick {}. {}", TimerGameTick::counter, message));
 }
@@ -50,7 +51,7 @@ static TileIndex Line(uint x)
 	return TileXY(x, 32);
 }
 
-static void FlatWorld(uint8_t bits)
+void FlatWorld(uint8_t bits)
 {
 	auto &creation = _settings_newgame.game_creation;
 	creation.map_x = creation.map_y = bits;
@@ -106,15 +107,18 @@ static void BuildLine()
 	ScrollMainWindowToTile(Line(30), true);
 }
 
-static void LoadGame(const std::string &filename)
+void LoadGame(const std::string &filename)
 {
 	_file_to_saveload.SetMode(FIOS_TYPE_FILE);
 	_file_to_saveload.name = filename;
+	const auto start = std::chrono::steady_clock::now();
 	SwitchToMode(SwitchMode::LoadGame);
-	Require(_game_mode == GameMode::Normal && Map::SizeX() == 64 && Map::SizeY() == 64, "Expected the M0 game");
+	const auto elapsed = std::chrono::steady_clock::now() - start;
+	fmt::print("Loaded {} in {:.3f} ms\n", filename, std::chrono::duration<double, std::milli>(elapsed).count());
+	Require(_game_mode == GameMode::Normal && Map::SizeX() == 64 && Map::SizeY() == 64, "Expected a 64 by 64 game");
 }
 
-static void SaveCopy(const std::string &filename)
+void SaveCopy(const std::string &filename)
 {
 	Require(!std::filesystem::exists(filename), "Output already exists");
 	Require(SaveOrLoad(filename, SaveLoadOperation::Save, DetailedFileType::GameFile, Subdirectory::None, false) == SaveLoadResult::Ok, "Save failed");
@@ -200,14 +204,22 @@ static void Benchmark()
 }
 
 struct Probe {
+	std::string_view mode;
 	std::string input;
 	std::string output;
-	bool benchmark = false;
+	std::string extended;
 	bool passed = false;
 
 	void Run()
 	{
-		if (this->benchmark && this->input.empty()) {
+		if (this->mode == "m11-create") {
+			BuildUnderground(this->input, this->output, this->extended);
+		} else if (this->mode == "m11-check") {
+			CheckUnderground(this->input, this->output);
+			CheckPassage(CheckEntry());
+		} else if (this->mode == "m11-reject") {
+			Require(SaveOrLoad(this->input, SaveLoadOperation::Load, DetailedFileType::GameFile, Subdirectory::None, false) == SaveLoadResult::ReInit, "Accepted a corrupt game");
+		} else if (this->mode == "benchmark" && this->input.empty()) {
 			FlatWorld(11);
 			_game_mode = GameMode::Normal;
 		} else {
@@ -218,9 +230,9 @@ struct Probe {
 			}
 			const Train *train = CheckEntry();
 			if (!this->output.empty()) SaveCopy(this->output);
-			if (!this->benchmark) CheckPassage(train);
+			if (this->mode != "benchmark") CheckPassage(train);
 		}
-		if (this->benchmark) Benchmark();
+		if (this->mode == "benchmark") Benchmark();
 		this->passed = true;
 	}
 };
@@ -237,7 +249,7 @@ struct M0Driver : VideoDriver_Null {
 		try {
 			this->probe.Run();
 		} catch (const std::exception &error) {
-			fmt::print(stderr, "M0: {}\n", error.what());
+			fmt::print(stderr, "{} failed. {}\n", this->probe.mode, error.what());
 		}
 	}
 };
@@ -255,23 +267,32 @@ int main(int argc, char **argv)
 	for (int i = 2; i < argc; ++i) {
 		if (argv[i][0] == '\0') return 2;
 	}
-	std::string_view mode = argc > 1 ? argv[1] : "";
+	const std::string_view mode = argc > 1 ? argv[1] : "";
+	probe.mode = mode;
 	if (mode == "benchmark" && (argc == 2 || argc == 3)) {
-		probe.benchmark = true;
 		if (argc == 3) probe.input = argv[2];
 	} else if (mode == "check" && (argc == 3 || argc == 4)) {
 		probe.input = argv[2];
 		if (argc == 4) probe.output = argv[3];
+	} else if (mode == "m11-create" && (argc == 4 || argc == 5)) {
+		probe.input = argv[2];
+		probe.output = argv[3];
+		if (argc == 5) probe.extended = argv[4];
+	} else if (mode == "m11-check" && argc == 4) {
+		probe.input = argv[2];
+		probe.output = argv[3];
+	} else if (mode == "m11-reject" && argc == 3) {
+		probe.input = argv[2];
 	} else if (mode == "create" && argc == 3) {
 		probe.output = argv[2];
 	} else {
-		fmt::print(stderr, "Usage: openttd_m0 benchmark [FILE.sav] | check FILE.sav [COPY.sav] | create FILE.sav\n");
+		fmt::print(stderr, "Usage: openttd_m0 benchmark [FILE.sav] | check FILE.sav [COPY.sav] | create FILE.sav | m11-create BEFORE AFTER [EXTENDED] | m11-check AFTER CLASSIC | m11-reject FILE\n");
 		return 2;
 	}
 
 	M0Factory factory(probe);
 	SetRandomSeed(42);
 	std::string_view args[] = {argv[0], "-X", "-x", "-c", "m0/openttd.cfg", "-v", "m0", "-s", "null", "-m", "null",
-			"-r", "1440x900", "-I", "OpenGFX", "-t", "1950"};
+		"-r", "1440x900", "-I", "OpenGFX", "-t", "1950"};
 	return openttd_main(args) == 0 && probe.passed ? 0 : 1;
 }

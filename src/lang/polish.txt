@@ -6534,3 +6534,30 @@ STR_BADGE_CONFIG_FILTERS                                        :{WHITE}Filtry Z
 STR_BADGE_CONFIG_PREVIEW                                        :Podgląd Obrazka
 STR_BADGE_CONFIG_NAME                                           :Nazwa
 STR_BADGE_FILTER_ANY_LABEL                                      :Wszystkie {STRING}
+
+# Underground rail
+STR_UNDERGROUND_BUTTON                                          :{BLACK}Z-
+STR_UNDERGROUND_TITLE                                           :{WHITE}Kolej podziemna
+STR_UNDERGROUND_TIP                                             :{BLACK}Sprawdź lub zbuduj tor poniżej poziomu morza (Shift+U)
+STR_UNDERGROUND_LEVEL                                           :{BLACK}Z = {STRING}   ( {NUM} / 16 )
+STR_UNDERGROUND_DEPTH                                           :{BLACK}Zmień wysokość o jeden poziom. Przytrzymaj Ctrl, aby zmienić ją o 1/16
+STR_UNDERGROUND_PICK                                            :{BLACK}Wybierz
+STR_UNDERGROUND_LINE                                            :{BLACK}Tor
+STR_UNDERGROUND_JOIN                                            :{BLACK}Przedłuż
+STR_UNDERGROUND_CROSS                                           :{BLACK}Skrzyżuj
+STR_UNDERGROUND_BUILD                                           :{BLACK}Buduj
+STR_UNDERGROUND_REMOVE                                          :{BLACK}Usuń
+STR_UNDERGROUND_PICK_HINT                                       :Kliknij tor. Kliknij ponownie, aby zmienić odcinek.
+STR_UNDERGROUND_LINE_HINT                                       :Wskaż początek toru.
+STR_UNDERGROUND_JOIN_HINT                                       :Przedłuż tor w linii prostej od jego końca.
+STR_UNDERGROUND_CROSS_HINT                                      :Przetnij tor na tej samej wysokości bez łączenia.
+STR_UNDERGROUND_END_HINT                                        :Wskaż koniec toru.
+STR_UNDERGROUND_SELECTED                                        :Odcinek nr {NUM}   •   Usunięcie {CURRENCY_LONG}
+STR_UNDERGROUND_COST                                            :Budowa {CURRENCY_LONG}
+STR_UNDERGROUND_COLLISION                                       :Tor zajęty lub odstęp mniejszy niż jeden poziom
+STR_UNDERGROUND_GEOMETRY                                        :Wskaż dwa różne pola na jednej osi
+STR_UNDERGROUND_JOIN_ERROR                                      :Wskaż koniec toru na tej wysokości
+STR_UNDERGROUND_CROSS_ERROR                                     :Przetnij wnętrze toru na tej wysokości
+STR_UNDERGROUND_LIMIT                                           :Osiągnięto limit torów podziemnych
+STR_UNDERGROUND_INACTIVE                                        :Wybierz narzędzie, aby kontynuować.
+STR_UNDERGROUND_REFUND                                          :Odcinek nr {NUM}   •   Zwrot {CURRENCY_LONG}

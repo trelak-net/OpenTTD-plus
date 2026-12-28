@@ -60,6 +60,7 @@
 #include "timer/timer.h"
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
+#include "underground.h"
 
 #include "table/strings.h"
 #include "table/pricebase.h"
@@ -349,6 +350,8 @@ void ChangeOwnershipOfCompanyItems(Owner old_owner, Owner new_owner)
 		}
 	}
 	if (new_owner == INVALID_OWNER) RebuildSubsidisedSourceAndDestinationCache();
+
+	_underground_rail.ChangeOwner(old_owner, new_owner);
 
 	/* Take care of rating and transport rights in towns */
 	for (Town *t : Town::Iterate()) {

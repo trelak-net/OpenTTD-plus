@@ -6093,3 +6093,30 @@ STR_BADGE_CONFIG_FILTERS                                        :{WHITE}Badge Fi
 STR_BADGE_CONFIG_PREVIEW                                        :Preview Image
 STR_BADGE_CONFIG_NAME                                           :Name
 STR_BADGE_FILTER_ANY_LABEL                                      :Any {STRING}
+
+# Underground rail
+STR_UNDERGROUND_BUTTON                                          :{BLACK}Z-
+STR_UNDERGROUND_TITLE                                           :{WHITE}Underground rail
+STR_UNDERGROUND_TIP                                             :{BLACK}Inspect or build track below sea level (Shift+U)
+STR_UNDERGROUND_LEVEL                                           :{BLACK}Z = {RAW_STRING}   ( {NUM} / 16 )
+STR_UNDERGROUND_DEPTH                                           :{BLACK}Change height by one level. Hold Ctrl for steps of 1/16
+STR_UNDERGROUND_PICK                                            :{BLACK}Select
+STR_UNDERGROUND_LINE                                            :{BLACK}Track
+STR_UNDERGROUND_JOIN                                            :{BLACK}Extend
+STR_UNDERGROUND_CROSS                                           :{BLACK}Cross
+STR_UNDERGROUND_BUILD                                           :{BLACK}Build
+STR_UNDERGROUND_REMOVE                                          :{BLACK}Remove
+STR_UNDERGROUND_PICK_HINT                                       :Click a track. Click again to cycle sections.
+STR_UNDERGROUND_LINE_HINT                                       :Select the first tile of the track.
+STR_UNDERGROUND_JOIN_HINT                                       :Extend a track from its end in a straight line.
+STR_UNDERGROUND_CROSS_HINT                                      :Cross a track at the same height without joining it.
+STR_UNDERGROUND_END_HINT                                        :Select the last tile of the track.
+STR_UNDERGROUND_SELECTED                                        :Section #{NUM}   •   Removal {CURRENCY_LONG}
+STR_UNDERGROUND_COST                                            :Construction {CURRENCY_LONG}
+STR_UNDERGROUND_COLLISION                                       :Track occupied or less than one level apart
+STR_UNDERGROUND_GEOMETRY                                        :Select two different tiles on one axis
+STR_UNDERGROUND_JOIN_ERROR                                      :Select the end of a track at this height
+STR_UNDERGROUND_CROSS_ERROR                                     :Cross the middle of a track at this height
+STR_UNDERGROUND_LIMIT                                           :Underground rail limit reached
+STR_UNDERGROUND_INACTIVE                                        :Select a tool to continue.
+STR_UNDERGROUND_REFUND                                          :Section #{NUM}   •   Refund {CURRENCY_LONG}
