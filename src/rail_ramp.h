@@ -21,6 +21,8 @@ struct Viewport;
  * Keep heights as ratios until the last step. Rounding a height up before
  * the clearance check can expose a tile inside the embankment. */
 struct RailRamp {
+	static constexpr int MAX_LENGTH = 8; ///< Incline tiles between the two level ends.
+
 	TileIndex north, south;
 	Axis axis;
 	int length; ///< Number of tiles between the two heads.
@@ -37,7 +39,7 @@ struct RailRamp {
 void AddRailRampTile(const RailRamp &ramp, TileIndex tile, RailType type, bool preview = false);
 void DrawRailRampTile(const RailRamp &ramp, TileIndex tile, RailType type, bool preview, ZoomLevel zoom);
 TileIndex PickRailRamp(TileIndex tile, Point fraction);
-void UpdateRailRampTargets(TileIndex start, RailType type, const Viewport &vp);
+void UpdateRailRampTargets(TileIndex start, RailType type);
 bool IsRailRampHighlighted(TileIndex tile);
 bool SetRailRampPreview(TileIndex start, TileIndex end, RailType type);
 void ClearRailRampPreview();

@@ -6542,9 +6542,10 @@ STR_ERROR_RAIL_CURVE_CLEARANCE                                  :za mały odstę
 
 # Straight railway ramps
 STR_RAIL_RAMP                                                   :Rampa kolejowa
-STR_RAIL_TOOLBAR_TOOLTIP_RAMP                                   :{BLACK}Przeciągnij do niebieskiej kratki na innej wysokości. Przy dostatecznym prześwicie rampa biegnie nad drogami, torami i kanałami. Usuń dowolny fragment, aby usunąć całą rampę.
+STR_RAIL_TOOLBAR_TOOLTIP_RAMP                                   :{BLACK}Przeciągnij do niebieskiej kratki na innej wysokości. Zostaw od 2 do 8 kratek między końcami. Przy dostatecznym prześwicie rampa biegnie nad drogami, torami i kanałami. Usuń dowolny fragment, aby usunąć całą rampę.
 STR_ERROR_RAIL_RAMP_END                                         :wybierz różne wysokości w jednej linii
 STR_ERROR_RAIL_RAMP_STEEP                                       :zostaw co najmniej dwie kratki na każdy poziom pomiędzy końcami
+STR_ERROR_RAIL_RAMP_TOO_LONG                                    :między końcami rampy może być najwyżej 8 kratek
 STR_ERROR_RAIL_RAMP_GROUND                                      :rampa przecinałaby teren
 STR_ERROR_RAIL_RAMP_FILL                                        :ta kratka jest potrzebna na nasyp
 STR_MEASURE_RAIL_RAMP                                           :{BLACK}Nachylenie na {NUM} polach: {NUM}:{NUM}{}Z poziomu {NUM} na {NUM}

@@ -852,7 +852,7 @@ struct BuildRailToolbarWindow : Window {
 					if (head != INVALID_TILE) Command<Commands::LandscapeClear>::Post(STR_ERROR_CAN_T_REMOVE_RAILROAD_TRACK, CcPlaySound_CONSTRUCTION_RAIL, head);
 				} else {
 					VpStartPlaceSizing(tile, VPM_X_OR_Y, DDSP_BUILD_RAIL_RAMP);
-					UpdateRailRampTargets(tile, this->railtype, *GetMainWindow()->viewport);
+					UpdateRailRampTargets(tile, this->railtype);
 				}
 				break;
 
@@ -912,7 +912,6 @@ struct BuildRailToolbarWindow : Window {
 	{
 		if (select_proc == DDSP_BUILD_RAIL_RAMP) {
 			const auto start = TileVirtXY(_thd.selstart.x, _thd.selstart.y);
-			UpdateRailRampTargets(start, this->railtype, *GetMainWindow()->viewport);
 			VpSelectTilesWithMethod(pt.x, pt.y, select_method);
 			const auto end = pt.x == -1 ? INVALID_TILE : TileVirtXY(_thd.selend.x, _thd.selend.y);
 			const bool valid = SetRailRampPreview(start, end, this->railtype);

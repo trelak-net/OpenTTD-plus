@@ -728,11 +728,32 @@ void DrawRailRampTile(const RailRamp &ramp, TileIndex tile, RailType type, bool 
 	const double dz = head ? 0 : grade;
 	const Point normal = sign < 0 ? Point{0, UNIT} : Point{-UNIT, 0};
 	const Surface surface(type, {}, normal, normal);
+	const bool steel = type == RAILTYPE_RAIL || type == RAILTYPE_ELECTRIC;
 	/* Only the entry head may be reserved while the train is on the incline. */
 	const bool reserved = !preview && _settings_client.gui.show_track_reservation && (HasTunnelBridgeReservation(ramp.north) || HasTunnelBridgeReservation(ramp.south));
 	const auto *remap = reserved ? GetNonSprite(PALETTE_CRASH, SpriteType::Recolour) + 1 : nullptr;
 	auto paint = [&](int x, int y, PixelColour colour) {
 		if (!transparent || ((x + y) & 1) == 0) painter.Pixel(top.x + x, top.y + y, colour);
+	};
+
+	/* Project each steel rail separately. Compressing the whole sprite can
+	 * skip its one-pixel highlight. Sample the profile at screen resolution
+	 * in a narrow strip around the rail, including its shaded edges. */
+	auto paint_rail = [&](int x, int y, int row, double rail) {
+		const int scale = painter.scale;
+		for (int i = 0; i < scale; ++i) {
+			const double column = sign * (x + (i + 0.5) / scale - 1);
+			const double distance = offset + column / 2 + TILE / 2 - sign * rail;
+			const double rise = grade * std::clamp(distance, 0.0, static_cast<double>(ramp.length * TILE)) / TILE;
+			const double centre = column / 2 + TILE - 0.75 - (ramp.start * TILE_HEIGHT + rise - z);
+			for (int j = 0; j < scale; ++j) {
+				const double d = sign * (centre - y - (j + 0.5) / scale + 0.5) / 2;
+				const auto shade = surface.Sample(x, row, d);
+				if (shade == 0) continue;
+				const int px = (top.x + x) * scale + i, py = (top.y + y) * scale + j;
+				GfxFillRect(px, py, px, py, PixelColour{remap ? remap[shade] : shade});
+			}
+		}
 	};
 
 	/* Invert the isometric projection at pixel centres. Each column ends
@@ -750,6 +771,8 @@ void DrawRailRampTile(const RailRamp &ramp, TileIndex tile, RailType type, bool 
 			const bool rim = std::abs(lateral) >= 4.25;
 			if (preview && rim) {
 				paint(x, y, PC_LIGHT_YELLOW);
+			} else if (steel && painter.step == 1 && !transparent && std::abs(std::abs(lateral) - surface.gauge) <= 0.75) {
+				paint_rail(x, y, row, std::copysign(surface.gauge, lateral));
 			} else if (std::abs(lateral) <= 3.65) {
 				const auto shade = surface.Sample(x, row, lateral);
 				if (shade != 0) paint(x, y, PixelColour{remap ? remap[shade] : shade});

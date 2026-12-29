@@ -6101,9 +6101,10 @@ STR_ERROR_RAIL_CURVE_CLEARANCE                                  :too close to an
 
 # Straight railway ramps
 STR_RAIL_RAMP                                                   :Rail ramp
-STR_RAIL_TOOLBAR_TOOLTIP_RAMP                                   :{BLACK}Drag to a blue tile at a different height. The ramp crosses roads, tracks and canals where there is room. Remove any part to remove the ramp.
+STR_RAIL_TOOLBAR_TOOLTIP_RAMP                                   :{BLACK}Drag to a blue tile at a different height. Allow 2 to 8 tiles between the ends. The ramp crosses roads, tracks and canals where there is room. Remove any part to remove the ramp.
 STR_ERROR_RAIL_RAMP_END                                         :choose two different heights on the same axis
 STR_ERROR_RAIL_RAMP_STEEP                                       :allow at least two tiles per level between the ends
+STR_ERROR_RAIL_RAMP_TOO_LONG                                    :allow at most 8 tiles between the ramp ends
 STR_ERROR_RAIL_RAMP_GROUND                                      :the ramp would cut into the ground
 STR_ERROR_RAIL_RAMP_FILL                                        :the embankment needs this tile
 STR_MEASURE_RAIL_RAMP                                           :{BLACK}Incline: {NUM} tiles at {NUM}:{NUM}{}Level {NUM} to {NUM}

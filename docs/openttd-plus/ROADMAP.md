@@ -24,9 +24,20 @@ Build each route with the tools on the railway toolbar. Check the preview on the
 
 ## Stage 5.1 · Straight rail ramps
 
-[![Downhill preview with blue destination tiles above a road, a railway and a canal](ramps/downhill.png)](ramps/downhill.png)
+[![Downhill preview of an eight-tile incline above a road, a railway and a canal](ramps/downhill.png)](ramps/downhill.png)
 
-Use the [valley map](ramps/valley.sav) and the [construction instructions](../../README.md#build-a-straight-rail-ramp). Reverse the drag to see the downhill preview shown above. The two end tiles carry level track. The incline between them can have any length within the bridge length limit, with at least two tiles for each level of height change. The ground must stay at or below the track. The ramp follows one map axis.
+Use the [valley map](ramps/valley.sav) and the [construction instructions](../../README.md#build-a-straight-rail-ramp). Reverse the drag to see the downhill preview shown above. The ramp follows one map axis. The ground must stay at or below the track.
+
+The two end tiles carry level track. Allow at least two incline tiles per level of height change. The game limits new inclines to eight tiles or the bridge length limit, whichever is lower. Trains can still use longer ramps in older saved games.
+
+| Height change in levels | Incline length in tiles | Total length in tiles |
+|---|---|---|
+| 1 | 2–8 | 4–10 |
+| 2 | 4–8 | 6–10 |
+| 3 | 6–8 | 8–10 |
+| 4 | 8 | 10 |
+
+Follow two trains on the [four directions map](ramps/directions.sav). Compare [all seven lengths](ramps/lengths.sav) at a rise of one level. The regression test checks both rails for gaps in each screen column at 1×, 2× and 4× zoom. It covers all 16 combinations of height and length in all four directions.
 
 Check the clearance from the lower edge of the deck to the highest corner of each tile. A gap of one full level allows a track, road or canal below. The game uses an embankment on the lower sections. Demolition removes the whole ramp and preserves the routes below it.
 

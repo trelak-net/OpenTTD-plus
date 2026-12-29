@@ -7,18 +7,24 @@ OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD
 ## Build a straight rail ramp
 
 1. Load the [valley before construction](docs/openttd-plus/ramps/valley.sav). Open **Railroad Construction** and select the sloping track just to the right of the curve list.
-2. Hold the left mouse button on tile `(17, 22)` and drag along the same map axis to `(34, 22)`. Blue outlines show the available end tiles. The yellow edges show the proposed ramp.
+2. Hold the left mouse button on tile `(25, 22)` and drag along the same map axis to `(34, 22)`. Blue outlines show the available end tiles. The yellow edges show the proposed ramp.
 3. Check the grade and the two levels beside the pointer. Release to build or press **Esc** to cancel. You can also [drag downhill](docs/openttd-plus/ramps/downhill.png).
 
-[![Preview of a 16-tile incline from level 1 to level 3](docs/openttd-plus/images/straight-gradients.png)](docs/openttd-plus/images/straight-gradients.png)
+[![Preview of an 8-tile incline from level 1 to level 3](docs/openttd-plus/images/straight-gradients.png)](docs/openttd-plus/images/straight-gradients.png)
 
-Each end takes one tile and connects to ordinary track at a whole level. The game calculates the grade from the tiles between the ends. Allow at least two tiles per level. In this example the track rises two levels in 16 tiles, which gives a grade of **1:8**.
+The incline takes **2 to 8 tiles**. Add one level tile at each end for a total of 4 to 10 tiles. Allow at least two incline tiles per level of height change. In this example the track rises two levels in eight tiles, which gives a grade of **1:4**.
+
+| [Four directions](docs/openttd-plus/ramps/directions.sav) | [All seven lengths](docs/openttd-plus/ramps/lengths.sav) |
+|---|---|
+| [![Two trains climb to separate curves on the plateau and descend on the other side](docs/openttd-plus/ramps/directions.png)](docs/openttd-plus/ramps/directions.png) | [![Seven parallel ramps rise one level at grades from 1:2 to 1:8](docs/openttd-plus/ramps/lengths.png)](docs/openttd-plus/ramps/lengths.png) |
+
+Load **Four directions** to follow the trains up and down both map axes. In **All seven lengths**, each ramp rises one level. [Zoom in to 4×](docs/openttd-plus/ramps/detail.png) to see where the rails meet the level track.
 
 The embankment becomes a viaduct where the entire tile has at least one level of clearance. You can build a road, track or canal below the deck before or after you build the ramp. To remove the ramp, select **Demolish** and click any part of it. The routes below stay in place.
 
 | [Two trains at the crossing](docs/openttd-plus/ramps/crossing.sav) | [All four rail types](docs/openttd-plus/ramps/rail-types.sav) |
 |---|---|
-| [![Electric train above a canal and a second train on the lower track](docs/openttd-plus/ramps/crossing.png)](docs/openttd-plus/ramps/crossing.png) | [![Rail, electric rail, monorail and maglev on parallel ramps](docs/openttd-plus/ramps/rail-types.png)](docs/openttd-plus/ramps/rail-types.png) |
+| [![Electric train above the road and a second train on the lower track](docs/openttd-plus/ramps/crossing.png)](docs/openttd-plus/ramps/crossing.png) | [![Rail, electric rail, monorail and maglev on parallel ramps](docs/openttd-plus/ramps/rail-types.png)](docs/openttd-plus/ramps/rail-types.png) |
 
 ### Follow a train downhill
 

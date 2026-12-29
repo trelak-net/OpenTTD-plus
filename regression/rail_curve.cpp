@@ -662,8 +662,8 @@ static void CheckService(const std::string &filename)
 	CheckTrips(modern, filename + ".modern.sav", ZoomLevel::Normal, 850);
 }
 
-/** Form a plateau with two full-width steps and a flat approach on each side. */
-static void RampTerrain(bool along_y, bool reverse)
+/** Form a plateau with full-width steps and a flat approach on each side. */
+static void RampTerrain(bool along_y, bool reverse, int levels = 2)
 {
 	FlatWorld(2024);
 	_settings_game.vehicle.never_expire_vehicles = true;
@@ -672,7 +672,7 @@ static void RampTerrain(bool along_y, bool reverse)
 		for (int x = 4; x <= 54; ++x) {
 			const auto tile = along_y ? TileXY(y, x) : TileXY(x, y);
 			const int distance = reverse ? 52 - x : x;
-			const int rise = std::clamp(std::min({distance - 33, 54 - x, x - 4, y - 4, 38 - y}), 0, 2);
+			const int rise = std::clamp(std::min({distance - (35 - levels), 54 - x, x - 4, y - 4, 38 - y}), 0, levels);
 			SetTileHeight(tile, 1 + rise);
 		}
 	}
@@ -687,8 +687,8 @@ static void CheckRampConstruction()
 				if (reverse) x = 51 - x;
 				return along_y ? TileXY(20, x) : TileXY(x, 20);
 			};
-			const auto a = at(17), b = at(34);
-			const auto fill = at(25), span = at(26);
+			const auto a = at(25), b = at(34);
+			const auto fill = at(29), span = at(30);
 			const auto track = along_y ? Track::X : Track::Y;
 			auto rail = [&](TileIndex t) { return Command<Commands::BuildRail>::Post(t, RAILTYPE_RAIL, track, false); };
 			auto road = [&](TileIndex t) { return Command<Commands::BuildRoad>::Post(t, along_y ? ROAD_X : ROAD_Y, ROADTYPE_ROAD, {}, TownID::Invalid()); };
@@ -698,41 +698,101 @@ static void CheckRampConstruction()
 
 			/* The original bridge stays level. Its middle does not select a ramp. */
 			Require(Command<Commands::BuildBridge>::Post(at(21), a, TransportType::Rail, 0, RAILTYPE_RAIL, INVALID_ROADTYPE), "Build normal bridge");
-			Require(GetRailRampHead(at(19)) == INVALID_TILE && GetBridgeHeightAbove(at(19)) == 2, "Changed normal bridge");
+			Require(GetRailRampHead(at(23)) == INVALID_TILE && GetBridgeHeightAbove(at(23)) == 2, "Changed normal bridge");
 			Require(clear(a), "Remove normal bridge");
 			Require(!build(a, a) && !build(a, span) && !build(at(31), b), "Invalid ramp geometry");
-			Require(build(at(25), at(35)) && clear(at(35)), "Flat upper approach");
+			Require(build(at(26), at(35)) && clear(at(35)), "Flat upper approach");
 			Require(build(at(29), b) && clear(b), "Steepest allowed grade");
-			Require(build(at(18), b) && GetBridgeHeightAbove(at(26)) == 1 && GetBridgeHeightAbove(at(27)) == 2 && clear(at(28)), "Fractional clearance rounded up");
+			Require(build(at(26), b) && GetBridgeHeightAbove(at(30)) == 1 && GetBridgeHeightAbove(at(31)) == 2 && clear(at(28)), "Fractional clearance rounded up");
 			Require(!build(a, b + TileDiffXY(1, 1)), "Off-axis ramp");
 			Require(rail(fill) && !build(a, b) && !IsBridgeTile(a) && IsPlainRailTile(fill), "Ramp through track");
 			Require(clear(fill), "Clear blocked ramp");
 			const auto before = Company::Get(_current_company)->money;
-			Viewport vp{};
-			vp.virtual_left = -4096;
-			vp.virtual_width = 8192;
-			UpdateRailRampTargets(a, RAILTYPE_RAIL, vp);
+			UpdateRailRampTargets(a, RAILTYPE_RAIL);
 			Require(IsRailRampHighlighted(b) && !IsRailRampHighlighted(span), "Ramp guides");
+			Require(!IsRailRampHighlighted(at(35)) && !SetRailRampPreview(a, at(35), RAILTYPE_RAIL), "Long ramp offered");
+			Require(!build(a, at(35)) && !build(at(35), a), "Built a nine-tile incline");
 			Require(SetRailRampPreview(a, b, RAILTYPE_RAIL), "Valid ramp preview");
 			ClearRailRampPreview();
 			Require(!IsRailRampHighlighted(b) && Company::Get(_current_company)->money == before && !IsBridgeTile(a), "Ramp preview side effects");
 			Require(build(b, a), "Build downhill");
 			Require(IsRailRampHead(a) && IsRailRampHead(b) && GetOtherBridgeEnd(a) == b, "Ramp heads");
 			Require(GetBridgeHeightAbove(fill) == 1 && GetBridgeHeightAbove(span) == 2, "Wrong clearance");
-			const auto upper = at(30);
+			const auto upper = at(31);
 			const int x = TileX(upper) * TILE_SIZE + 8, y = TileY(upper) * TILE_SIZE + 8;
 			const int shift = (RailRamp(a, b).VehicleZ(x, y) - 8) / 2;
 			const auto cursor = TileVirtXY(x - shift, y - shift);
 			Require(PickRailRamp(cursor, {8 - shift, 8 - shift}) == upper, "Missed elevated deck");
 			Require(!Command<Commands::TerraformLand>::Post(fill, SLOPE_N, true), "Raised land inside ramp");
 			Require(!rail(fill) && !road(fill) && !canal(fill), "Built inside embankment");
-			Require(rail(span) && road(at(28)) && canal(at(30)), "Build below deck");
-			Require(clear(span) && IsPlainRailTile(span) && IsNormalRoadTile(at(28)) && IsCanal(at(30)), "Demolition damaged lower route");
+			Require(rail(span) && road(at(31)) && canal(at(32)), "Build below deck");
+			Require(clear(span) && IsPlainRailTile(span) && IsNormalRoadTile(at(31)) && IsCanal(at(32)), "Demolition damaged lower route");
 			Require(!IsBridgeAbove(fill) && !IsBridgeTile(b) && !IsBridgeTile(a), "Incomplete removal");
 			const auto original = Company::Get(_current_company)->infrastructure.rail;
-			Require(build(a, b) && Command<Commands::ClearArea>::Post(at(30), fill, false), "Drag across lower routes");
+			Require(build(a, b) && Command<Commands::ClearArea>::Post(at(32), fill, false), "Drag across lower routes");
 			Require(build(a, b) && clear(fill), "Build uphill over existing routes");
-			Require(Company::Get(_current_company)->infrastructure.rail == original && IsPlainRailTile(span) && IsNormalRoadTile(at(28)) && IsCanal(at(30)), "Ramp accounting");
+			Require(Company::Get(_current_company)->infrastructure.rail == original && IsPlainRailTile(span) && IsNormalRoadTile(at(31)) && IsCanal(at(32)), "Ramp accounting");
+		}
+	}
+}
+
+/** Check both OpenGFX rail heads in every screen column, across tile
+ * boundaries and onto the level approaches. A gap exposes a sleeper. */
+static void CheckRampRails(const RailRamp &ramp, RailType type, ZoomLevel zoom)
+{
+	const int scale = UnScaleByZoom(ZOOM_BASE, zoom);
+	const int sign = ramp.axis == Axis::X ? -1 : 1;
+	const int width = (ramp.length + 4) * 32, height = width / 2 + 32;
+	const int x0 = sign < 0 ? width - 32 : 32;
+	const int stride = width * scale;
+	const auto origin = RemapCoords(TileX(ramp.north) * TILE_SIZE, TileY(ramp.north) * TILE_SIZE, ramp.start * TILE_HEIGHT);
+	std::vector<uint8_t> pixels(static_cast<size_t>(stride) * height * scale);
+	AutoRestoreBackup pitch(_screen.pitch, stride);
+	constexpr int base = ZOOM_BASE;
+	DrawPixelInfo dpi{pixels.data(), origin.x - x0 * base, origin.y, width * base, height * base, stride, zoom};
+	AutoRestoreBackup current(_cur_dpi, &dpi);
+	for (auto tile = ramp.north;; tile += TileOffsByAxis(ramp.axis)) {
+		DrawRailRampTile(ramp, tile, type, false, zoom);
+		if (tile == ramp.south) break;
+	}
+
+	/* The diagonal sprites have 11 quarter units between rail centres. */
+	const int run = ramp.length * TILE_SIZE;
+	for (int x = 0; x < (ramp.length + 1) * 32 * scale; ++x) {
+		const double dx = sign * ((sign * x + 0.5) / scale - 1);
+		for (double across : {8 - 1.375, 8 + 1.375}) {
+			const double along = dx / 2 + across;
+			const double fraction = std::clamp((along - TILE_SIZE) / run, 0.0, 1.0);
+			const double centre = (along + across - 0.25 - fraction * ramp.rise * TILE_HEIGHT) * scale;
+			int hits = 0;
+			for (int y = static_cast<int>(centre) - scale; y <= static_cast<int>(centre) + scale; ++y) {
+				if (std::abs(y + 0.5 - centre) > scale / 2.0 + 1e-6) continue;
+				const auto shade = pixels[y * stride + x0 * scale + sign * x];
+				if (shade >= (ramp.axis == Axis::X ? 6 : 5) && shade <= 7) ++hits;
+			}
+			Require(hits >= scale, "Gap in a ramp rail");
+		}
+	}
+}
+
+static void CheckRampLengths()
+{
+	for (bool along_y : {false, true}) {
+		for (bool reverse : {false, true}) {
+			for (int levels = 1; levels <= 4; ++levels) {
+				RampTerrain(along_y, reverse, levels);
+				auto at = [&](int i) {
+					if (reverse) i = 51 - i;
+					return along_y ? TileXY(20, i) : TileXY(i, 20);
+				};
+				const auto type = reverse ? RAILTYPE_ELECTRIC : RAILTYPE_RAIL;
+				for (int length = 2 * levels; length <= 8; ++length) {
+					const RailRamp ramp(at(33 - length), at(34));
+					Require(Command<Commands::BuildRailRamp>::Post(ramp.south, ramp.north, type), "Valid incline length");
+					for (auto zoom : {ZoomLevel::Normal, ZoomLevel::In2x, ZoomLevel::In4x}) CheckRampRails(ramp, type, zoom);
+					Require(Command<Commands::ClearArea>::Post(ramp.north, ramp.north, false), "Clear test ramp");
+				}
+			}
 		}
 	}
 }
@@ -741,26 +801,27 @@ static void CheckRampConstruction()
  * on a descending ramp. Draw the same track in both sorting orders. */
 static void CheckRampPixels()
 {
-	RampTerrain(true, true);
 	GfxClearSpriteCache();
 	Require(BlitterFactory::SelectBlitter("8bpp-simple") != nullptr, "Ramp palette blitter");
-	constexpr int width = 640, height = 352, base = ZOOM_BASE;
+	CheckRampLengths();
+	RampTerrain(true, true);
+	constexpr int width = 384, height = 208, base = ZOOM_BASE;
 	AutoRestoreBackup pitch(_screen.pitch, width);
 	AutoRestoreBackup reservations(_settings_client.gui.show_track_reservation, true);
 	for (auto type : {RAILTYPE_RAIL, RAILTYPE_ELECTRIC, RAILTYPE_MONO, RAILTYPE_MAGLEV}) {
 		const int x = 18 + 4 * type;
-		const RailRamp ramp(TileXY(x, 17), TileXY(x, 34));
+		const RailRamp ramp(TileXY(x, 17), TileXY(x, 26));
 		Require(Command<Commands::BuildRailRamp>::Post(ramp.south, ramp.north, type), "Descending ramp");
 		const auto origin = RemapCoords(x * TILE_SIZE, 17 * TILE_SIZE, 3 * TILE_HEIGHT);
 		auto paint = [&](bool reverse) {
 			std::vector<uint8_t> pixels(width * height);
 			DrawPixelInfo dpi{pixels.data(), origin.x - 32 * base, origin.y, width * base, height * base, width, ZoomLevel::Normal};
 			AutoRestoreBackup current(_cur_dpi, &dpi);
-			for (int i = 0; i < 18; ++i) DrawRailRampTile(ramp, TileXY(x, reverse ? 34 - i : 17 + i), type, false, ZoomLevel::Normal);
+			for (int i = 0; i < 10; ++i) DrawRailRampTile(ramp, TileXY(x, reverse ? 26 - i : 17 + i), type, false, ZoomLevel::Normal);
 			return pixels;
 		};
 		const auto reference = paint(false);
-		Require(std::ranges::count_if(reference, [](uint8_t pixel) { return pixel != 0; }) > 5000, "Empty ramp image");
+		Require(std::ranges::count_if(reference, [](uint8_t pixel) { return pixel != 0; }) > 3000, "Empty ramp image");
 		Require(reference == paint(true), "Ramp wall overlaps adjacent track");
 
 		/* A train can reserve just its entry head until it reaches the exit. */
@@ -784,10 +845,12 @@ static void CheckRampPixels()
 static VehicleID BuildRampService(int y, RailType type)
 {
 	const auto depot = TileXY(5, y), a = TileXY(9, y), b = TileXY(39, y);
-	Require(Command<Commands::BuildRailRamp>::Post(TileXY(34, y), TileXY(17, y), type), "Build 1 in 8 ramp");
+	Require(Command<Commands::BuildRailRamp>::Post(TileXY(34, y), TileXY(25, y), type), "Build 1 in 4 ramp");
 	Require(Command<Commands::BuildRailDepot>::Post(depot, type, DiagDirection::SW), "Ramp depot");
 	for (auto station : {a, b}) Require(Command<Commands::BuildRailStation>::Post(station, type, Axis::X, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Ramp station");
-	for (int x : {6, 7, 8, 13, 14, 15, 16, 35, 36, 37, 38}) Require(Command<Commands::BuildRail>::Post(TileXY(x, y), type, Track::X, false), "Ramp approach");
+	for (int x = 6; x < 39; ++x) {
+		if (x < 9 || (x >= 13 && x < 25) || x >= 35) Require(Command<Commands::BuildRail>::Post(TileXY(x, y), type, Track::X, false), "Ramp approach");
+	}
 	return BuyTrain(depot, a, b, type);
 }
 
@@ -826,12 +889,12 @@ static void CheckRampTrips(const std::string &filename)
 			const auto *train = Train::Get(trains[i]);
 			for (auto *v = train; v != nullptr; v = v->Next()) {
 				if (v->track != Track::Wormhole) continue;
-				const int height = 8 + (v->x_pos - 18 * 16 + 8) / 16;
+				const int distance = std::clamp(v->x_pos - 26 * 16, 0, 8 * 16);
+				const int height = 8 + (distance + 4) / 8;
 				Require(v->z_pos == height && IsRailRampHead(v->tile), "Vehicle left the ramp surface");
-				/* On this grade the height changes by one pixel every 16 movement steps.
+				/* On this grade the height changes by one pixel every 8 movement steps.
 				 * At 4x zoom the sprite and camera must follow each quarter pixel. */
-				const int distance = std::clamp(v->x_pos - 18 * 16, 0, 16 * 16);
-				const int expected = 8 * ZOOM_BASE + (distance * ZOOM_BASE + 8) / 16;
+				const int expected = 8 * ZOOM_BASE + (distance * ZOOM_BASE + 4) / 8;
 				const auto offset = RailVehicleOffset(*v, true);
 				Require(offset.x == 0 && height * static_cast<int>(ZOOM_BASE) - offset.y == expected, "Uneven ramp movement");
 				Require(RailVehicleOffset(*v).y == offset.y, "Ramp camera drift");
@@ -841,13 +904,13 @@ static void CheckRampTrips(const std::string &filename)
 			}
 		}
 		if (!saved && trips[0] == 1) {
-			const auto middle = TileXY(26, 10);
+			const auto middle = TileXY(30, 10);
 			Require(!Command<Commands::ClearArea>::Post(middle, middle, false), "Removed occupied ramp");
 			Require(SaveOrLoad(filename, SaveLoadOperation::Save, DetailedFileType::GameFile, Subdirectory::None, false) == SaveLoadResult::Ok, "Save ramp");
 			_file_to_saveload.SetMode(FIOS_TYPE_FILE);
 			_file_to_saveload.name = filename;
 			SwitchToMode(SwitchMode::LoadGame);
-			Require(IsRailRampHead(TileXY(17, 10)) && GetBridgeHeightAbove(middle) == 2 && Train::Get(trains[0])->z_pos == 16, "Reload ramp train");
+			Require(IsRailRampHead(TileXY(25, 10)) && GetBridgeHeightAbove(middle) == 2 && Train::Get(trains[0])->z_pos == 16, "Reload ramp train");
 			saved = true;
 		}
 		if (passed_below.back() && std::ranges::all_of(trips, [](int n) { return n >= 2; })) break;

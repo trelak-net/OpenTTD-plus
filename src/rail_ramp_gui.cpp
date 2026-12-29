@@ -17,7 +17,6 @@
 #include "elrail_func.h"
 #include "landscape.h"
 #include "rail_cmd.h"
-#include "settings_type.h"
 #include "transparency.h"
 #include "tunnelbridge.h"
 #include "viewport_func.h"
@@ -29,7 +28,6 @@
 static std::optional<RailRamp> _ramp_preview;
 static RailType _ramp_type = INVALID_RAILTYPE;
 static std::unordered_set<TileIndex> _ramp_targets;
-static std::array<int, 4> _ramp_checked{};
 
 /** The cursor normally selects the ground. Follow the projection up
  * towards the camera to find an elevated deck over a different tile. */
@@ -54,26 +52,17 @@ TileIndex PickRailRamp(TileIndex tile, Point fraction)
 	return result;
 }
 
-/** Use the same command for the guides and for construction. Limit the
- * work on large maps by extending the search on subsequent drag events. */
-void UpdateRailRampTargets(TileIndex start, RailType type, const Viewport &vp)
+/** Check all possible end tiles once when the drag starts. */
+void UpdateRailRampTargets(TileIndex start, RailType type)
 {
-	if (_ramp_targets.insert(start).second) MarkTileDirtyByTile(start);
-	const auto origin = RemapCoords(TileX(start) * TILE_SIZE, TileY(start) * TILE_SIZE, 0);
-	const int x = origin.x - vp.virtual_left;
-	const int limit = (std::max(x, vp.virtual_width - x) / (32 * ZOOM_BASE)) + 2;
+	ClearRailRampPreview();
+	_ramp_targets.insert(start);
+	MarkTileDirtyByTile(start);
 	for (auto dir : {DiagDirection::NE, DiagDirection::SE, DiagDirection::SW, DiagDirection::NW}) {
-		auto &run = _ramp_checked[to_underlying(dir)];
 		const auto delta = TileIndexDiffCByDiagDir(dir);
-		for (int budget = 1024; budget > 0 && run < limit && run <= _settings_game.construction.max_bridge_length;) {
-			++run;
-			const auto end = TileAddWrap(start, delta.x * run, delta.y * run);
-			if (end == INVALID_TILE || !IsValidTile(end)) {
-				run = INT_MAX;
-				break;
-			}
-			if (run < 3 || GetTileMaxZ(start) == GetTileMaxZ(end)) continue;
-			budget -= run;
+		for (int length = 2; length <= RailRamp::MAX_LENGTH; ++length) {
+			const auto end = TileAddWrap(start, delta.x * (length + 1), delta.y * (length + 1));
+			if (end == INVALID_TILE || !IsValidTile(end)) break;
 			if (Command<Commands::BuildRailRamp>::Do(DoCommandFlag::Auto, end, start, type).Succeeded()) {
 				_ramp_targets.insert(end);
 				MarkTileDirtyByTile(end);
@@ -113,7 +102,6 @@ void ClearRailRampPreview()
 	if (_ramp_targets.empty()) return;
 	for (auto tile : _ramp_targets) MarkTileDirtyByTile(tile);
 	_ramp_targets.clear();
-	_ramp_checked.fill(0);
 }
 
 void QueueRailRampPreview(const Viewport &vp)

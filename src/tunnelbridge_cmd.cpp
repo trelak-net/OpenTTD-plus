@@ -312,6 +312,7 @@ CommandCost CmdBuildRailRamp(DoCommandFlags flags, TileIndex end, TileIndex star
 	if (GetTunnelBridgeLength(start, end) == 0) return CommandCost(STR_ERROR_RAIL_RAMP_STEEP);
 
 	const RailRamp ramp(start, end);
+	if (ramp.length > RailRamp::MAX_LENGTH) return CommandCost(STR_ERROR_RAIL_RAMP_TOO_LONG);
 	if (ramp.length < 2 * std::abs(ramp.rise)) return CommandCost(STR_ERROR_RAIL_RAMP_STEEP);
 	if (ramp.length > _settings_game.construction.max_bridge_length) return CommandCost(STR_ERROR_BRIDGE_TOO_LONG);
 	const auto dir = AxisToDiagDir(ramp.axis);
