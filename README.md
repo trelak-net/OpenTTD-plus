@@ -6,6 +6,8 @@ OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD
 
 ## M6.1 · Main lines and level crossings
 
+[Read the M6.1 verification report and connection graph decision](docs/openttd-plus/M6.1-report.md).
+
 A road can cross an unsignalled straight section of a surface main line. The railway stays in the main line register. You can reload the game and complete the next stage. These two saves show the same double track at terrain level 3. The second stage is still reserved.
 
 | First stage on the plateau | Same stage after road construction and reload |
