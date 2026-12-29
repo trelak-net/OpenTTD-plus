@@ -85,3 +85,40 @@ sample=$(mktemp -d "$PWD/surface.XXXXXX")
 ```
 
 The `m6_design` test checks the fence on both sides of the conventional track before saving and after loading. It also checks that the original track and ground type stay intact. The Debug and Release runs each passed all 108 tests. The same map area matched pixel for pixel in both builds at four zoom levels.
+
+## PT-009 · Match the rail pixels at both ends of a curve
+
+At maximum zoom, the [joins between the curve and the straight sections](Playtest/curve-join.png) are still visible. The rails change width and shade at the joins. The fence also has uneven gaps along the bend.
+
+- [ ] Inspect both joins pixel by pixel. Match the rail edges, spacing and shading to the straight track. Check the sleeper spacing and the ballast edges.
+- [ ] Check the posts and wires on both sides of the curve at maximum zoom and at normal zoom.
+
+## PT-010 · Prevent conventional track from overlapping a built curve
+
+Build a surface curve in **Rail Design**. Then use **Railroad Construction** to lay a conventional track at 45° across the curve at the same height. The game accepts the track. In the [resulting layout](Playtest/curve-overlap.png), the rails overlap and a fence crosses the lower branch.
+
+- [ ] Check both construction orders. Test a single tile and a drag across several tiles. Reject the conflicting section and leave the existing track intact. Check that the cost covers only the sections built.
+- [ ] Check that a straight can still meet the end of a curve and that tracks with sufficient vertical clearance can pass above or below each other.
+- [ ] Inspect the fences at both ends of the curve. Keep posts and wires clear of all rails.
+
+## PT-011 · Bring the active window in front of Rail Design
+
+Move **Rail Design** over part of **Railroad Construction**. Click the visible part of **Railroad Construction**. The toolbar becomes active, but **Rail Design** still covers its controls.
+
+- [ ] Bring the active toolbar to the front and check that its controls respond to clicks in the area that was covered.
+- [ ] Click **Rail Design** to bring it back to the front. Repeat with another overlapping window.
+
+## PT-012 · Run trains over a surface curve built in Rail Design
+
+The [train near Brindworth Falls South](Playtest/train-curve.png) reports “Cannot reach Fort Marhill Valley”. The main map shows a curve between the two station approaches. This layout also contains the overlapping track from PT-010.
+
+- [ ] Connect two stations with conventional approaches and a single surface curve. Keep the curve as the only route between the stations. Repeat the test with the layout from PT-010.
+- [ ] Give the train orders for both stations. Check that it finds the route, that the locomotive and all wagons follow the curve, and that the train arrives at each station.
+- [ ] Save and reload the game. Check the return trip.
+
+## PT-013 · Show the built curve in the train window
+
+In the [same view](Playtest/train-curve.png), the main map on the right shows the curve. The train window on the left shows grass between the conventional tracks.
+
+- [ ] Compare the same section in both views with **Rail Design** open and closed. Check the rails, sleepers and fences at both zoom levels shown in the screenshot.
+- [ ] Follow the train through the curve. Check that the track stays visible under the train as the view scrolls.
