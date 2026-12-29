@@ -38,6 +38,14 @@ The old button showed only the current shape. The [**Straight / Curves** menu](P
 - [x] Start a new design, click a clear tile and select a curve. Check the preview on the plan and the map before construction.
 - [x] Build a [45° curve](Playtest/built.png) with the Polish controls and a [90° curve](Playtest/preview.png) with the English controls.
 
-## Regression checks
+## Regression checks for PT-001 to PT-005
 
 CTest passed all 108 tests in Debug and all 108 tests in Release. The interface checks used separate game configurations, virtual displays and copies of the test map.
+
+## PT-006 · Show the built track on the map
+
+Reproduced on `98d3e076eb` with a straight section and a 45° curve on level ground. After **Build**, the game charged the construction cost and changed the button to **Upgrade**. The [yellow design line](Playtest/built.png) still covered the track. Closing the editor revealed a [thin black and white line with square endpoints](Playtest/closed.png).
+
+- [ ] Keep the yellow preview for planned geometry. After a successful build, show the finished track while the editor is still open.
+- [ ] Draw rails, sleepers and ballast along straight sections and curves. Check that the track remains visible after closing the editor and changing the map zoom.
+- [ ] Build a straight section, a 45° curve and a 90° curve. Check each section before and after **Build**, then save and reload the game.
