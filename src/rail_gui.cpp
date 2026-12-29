@@ -445,6 +445,8 @@ static void HandleAutoSignalPlacement()
 
 /** Rail toolbar management class. */
 struct BuildRailToolbarWindow : Window {
+	static constexpr std::array curve_labels{"90°", "45°", "135°", "180°", "S"};
+	RailCurveShape shape = RailCurveShape::Arc90;
 	RailType railtype = INVALID_RAILTYPE; ///< Rail type to build.
 	WidgetID last_user_action = INVALID_WIDGET; ///< Last started user action.
 
@@ -497,7 +499,9 @@ struct BuildRailToolbarWindow : Window {
 
 		bool can_build = CanBuildVehicleInfrastructure(VehicleType::Train);
 		for (const WidgetID widget : can_build_widgets) this->SetWidgetDisabledState(widget, !can_build);
-		this->SetWidgetDisabledState(WID_RAT_CURVE, !can_build || (this->railtype != RAILTYPE_RAIL && this->railtype != RAILTYPE_ELECTRIC));
+		const bool disable_curves = !can_build || (this->railtype != RAILTYPE_RAIL && this->railtype != RAILTYPE_ELECTRIC);
+		this->SetWidgetDisabledState(WID_RAT_CURVE, disable_curves);
+		this->SetWidgetDisabledState(WID_RAT_CURVE_SHAPE, disable_curves);
 		if (!can_build) {
 			CloseWindowById(WindowClass::BuildSignal, TransportType::Rail);
 			CloseWindowById(WindowClass::BuildStation, TransportType::Rail);
@@ -573,8 +577,30 @@ struct BuildRailToolbarWindow : Window {
 		}
 	}
 
+	void UpdateWidgetSize(WidgetID widget, Dimension &size, const Dimension &padding, Dimension &, Dimension &) override
+	{
+		if (widget != WID_RAT_CURVE_SHAPE) return;
+		size = {};
+		for (const auto *label : curve_labels) size = maxdim(size, GetStringBoundingBox(label));
+		size.width += padding.width;
+		size.height += padding.height;
+	}
+
+	void OnDropdownSelect(WidgetID widget, int index, int) override
+	{
+		if (widget != WID_RAT_CURVE_SHAPE) return;
+		this->shape = static_cast<RailCurveShape>(index);
+		this->SetWidgetDirty(widget);
+		if (!this->IsWidgetLowered(WID_RAT_CURVE)) {
+			this->OnClick({}, WID_RAT_CURVE, 1);
+		} else if (_remove_button_clicked) {
+			ToggleRailButton_Remove(this);
+		}
+	}
+
 	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
 	{
+		if (widget == WID_RAT_CURVE_SHAPE) return curve_labels[to_underlying(this->shape)];
 		if (widget == WID_RAT_CAPTION) {
 			const RailTypeInfo *rti = GetRailTypeInfo(this->railtype);
 			if (rti->max_speed > 0) {
@@ -677,6 +703,14 @@ struct BuildRailToolbarWindow : Window {
 	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
 	{
 		if (widget < WID_RAT_BUILD_NS) return;
+		if (widget == WID_RAT_CURVE_SHAPE) {
+			DropDownList list;
+			for (auto item : {RailCurveShape::Arc45, RailCurveShape::Arc90, RailCurveShape::Arc135, RailCurveShape::Arc180, RailCurveShape::S}) {
+				list.push_back(MakeDropDownListStringItem(std::string(curve_labels[to_underlying(item)]), item));
+			}
+			ShowDropDownList(this, std::move(list), to_underlying(this->shape), widget);
+			return;
+		}
 
 		_remove_button_clicked = false;
 
@@ -753,7 +787,7 @@ struct BuildRailToolbarWindow : Window {
 					}
 				} else {
 					VpStartPlaceSizing(tile, VPM_X_AND_Y, DDSP_BUILD_RAIL_CURVE);
-					UpdateRailCurveTargets(tile, this->railtype, *GetMainWindow()->viewport);
+					UpdateRailCurveTargets(tile, this->railtype, *GetMainWindow()->viewport, this->shape);
 				}
 				break;
 
@@ -801,7 +835,7 @@ struct BuildRailToolbarWindow : Window {
 	{
 		if (select_proc == DDSP_BUILD_RAIL_CURVE) {
 			const auto start = TileVirtXY(_thd.selstart.x, _thd.selstart.y);
-			UpdateRailCurveTargets(start, this->railtype, *GetMainWindow()->viewport);
+			UpdateRailCurveTargets(start, this->railtype, *GetMainWindow()->viewport, this->shape);
 			const auto end = pt.x == -1 ? INVALID_TILE : TileVirtXY(pt.x, pt.y);
 			const auto previous = _thd.selend;
 			_thd.selend = pt;
@@ -809,10 +843,10 @@ struct BuildRailToolbarWindow : Window {
 				SetRailCurvePreview(nullptr, false);
 				return;
 			}
-			const bool side = CurveStartsAlongX(start, end, pt);
-			if (previous.x != -1 && TileVirtXY(previous.x, previous.y) == end && side == CurveStartsAlongX(start, end, previous)) return;
-			auto curve = MakeRailCurve(start, end, side);
-			const bool valid = curve && Command<Commands::BuildRailCurve>::Do(DoCommandFlag::Auto, end, start, this->railtype, side).Succeeded();
+			const bool side = RailCurveSide(start, end, pt);
+			if (previous.x != -1 && TileVirtXY(previous.x, previous.y) == end && side == RailCurveSide(start, end, previous)) return;
+			auto curve = MakeRailCurve(start, end, side, this->shape);
+			const bool valid = curve && Command<Commands::BuildRailCurve>::Do(DoCommandFlag::Auto, end, start, this->railtype, side, this->shape).Succeeded();
 			SetSelectionRed(start != end && !valid);
 			SetRailCurvePreview(curve ? &*curve : nullptr, valid);
 			return;
@@ -836,7 +870,7 @@ struct BuildRailToolbarWindow : Window {
 			SetSelectionRed(false);
 			if (pt.x != -1 && start_tile != end_tile) {
 				Command<Commands::BuildRailCurve>::Post(STR_ERROR_CAN_T_BUILD_RAILROAD_TRACK, CcPlaySound_CONSTRUCTION_RAIL,
-						end_tile, start_tile, this->railtype, CurveStartsAlongX(start_tile, end_tile, pt));
+						end_tile, start_tile, this->railtype, RailCurveSide(start_tile, end_tile, pt), this->shape);
 			}
 			return;
 		}
@@ -1014,6 +1048,8 @@ static constexpr std::initializer_list<NWidgetPart> _nested_build_rail_widgets =
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_IMG_RAIL_NW, STR_RAIL_TOOLBAR_TOOLTIP_BUILD_RAILROAD_TRACK),
 		NWidget(WWT_PANEL, Colours::DarkGreen, WID_RAT_CURVE),
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetToolTip(STR_RAIL_TOOLBAR_TOOLTIP_CURVE), EndContainer(),
+		NWidget(WWT_DROPDOWN, Colours::DarkGreen, WID_RAT_CURVE_SHAPE),
+						SetFill(0, 1), SetToolTip(STR_RAIL_TOOLBAR_TOOLTIP_CURVE),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_AUTORAIL),
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_IMG_AUTORAIL, STR_RAIL_TOOLBAR_TOOLTIP_BUILD_AUTORAIL),
 

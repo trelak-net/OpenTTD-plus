@@ -380,7 +380,7 @@ enum class Commands : uint8_t {
 	UpdateLeagueTableElementScore, ///< update the score of a league table element
 	RemoveLeagueTableElement, ///< remove a league table element
 
-	BuildRailCurve, ///< Build one level quarter turn.
+	BuildRailCurve, ///< Build one level railway curve.
 
 	End, ///< @important Must ALWAYS be on the end of this list!! (period)
 };

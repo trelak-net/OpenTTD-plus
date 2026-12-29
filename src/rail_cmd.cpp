@@ -611,10 +611,10 @@ CommandCost CmdBuildSingleRail(DoCommandFlags flags, TileIndex tile, RailType ra
 
 /** Build every tile with the normal rail command. The quote checks the
  * entire route before execution, including the cost of clearing trees. */
-CommandCost CmdBuildRailCurve(DoCommandFlags flags, TileIndex end, TileIndex start, RailType type, bool x_first)
+CommandCost CmdBuildRailCurve(DoCommandFlags flags, TileIndex end, TileIndex start, RailType type, bool side, RailCurveShape shape)
 {
 	if (!ValParamRailType(type) || (type != RAILTYPE_RAIL && type != RAILTYPE_ELECTRIC)) return CommandCost(STR_ERROR_INCOMPATIBLE_RAIL_TYPES);
-	auto curve = MakeRailCurve(start, end, x_first);
+	auto curve = MakeRailCurve(start, end, side, shape);
 	if (!curve) return CommandCost(STR_ERROR_RAIL_CURVE_END);
 
 	CommandCost cost(ExpensesType::Construction);

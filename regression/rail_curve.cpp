@@ -34,6 +34,7 @@
 #include "video/null_v.h"
 #include "viewport_func.h"
 #include "window_func.h"
+#include "zoom_func.h"
 
 #include "safeguards.h"
 
@@ -76,7 +77,7 @@ static void CheckCurveGuides()
 	vp.virtual_width = 2048;
 	vp.virtual_height = 1024;
 	const auto money = Company::Get(_current_company)->money;
-	UpdateRailCurveTargets(b, RAILTYPE_ELECTRIC, vp);
+	UpdateRailCurveTargets(b, RAILTYPE_ELECTRIC, vp, RailCurveShape::Arc90);
 	for (auto end : {a, TileXY(1, 5), TileXY(5, 1), TileXY(5, 5)}) {
 		Require(IsRailCurveHighlighted(end), "Missing curve destination");
 	}
@@ -84,37 +85,98 @@ static void CheckCurveGuides()
 	const auto far = TileXY(10, 10);
 	Require(!IsRailCurveHighlighted(far), "Searched beyond the viewport");
 	vp.virtual_top += 512;
-	UpdateRailCurveTargets(b, RAILTYPE_ELECTRIC, vp);
+	UpdateRailCurveTargets(b, RAILTYPE_ELECTRIC, vp, RailCurveShape::Arc90);
 	Require(IsRailCurveHighlighted(far), "Missing destination after scrolling");
 	ClearRailCurvePreview();
 	Require(!IsRailCurveHighlighted(a) && !IsRailCurveHighlighted(b) && !IsRailCurveHighlighted(far), "Stale guides");
 	Require(Company::Get(_current_company)->money == money && _rail_curves.empty(), "Preview built a curve");
 
 	SetTileHeight(b, 2);
-	UpdateRailCurveTargets(a, RAILTYPE_RAIL, vp);
+	UpdateRailCurveTargets(a, RAILTYPE_RAIL, vp, RailCurveShape::Arc90);
 	Require(!IsRailCurveHighlighted(b), "Highlighted a slope");
 	ClearRailCurvePreview();
 	SetTileHeight(b, 1);
 
 	for (const auto tile : {TileXY(1, 2), TileXY(2, 1)}) {
 		Require(Command<Commands::BuildRail>::Post(tile, RAILTYPE_RAIL, Track::X, false), "Block one side");
-		UpdateRailCurveTargets(a, RAILTYPE_RAIL, vp);
+		UpdateRailCurveTargets(a, RAILTYPE_RAIL, vp, RailCurveShape::Arc90);
 		Require(IsRailCurveHighlighted(b) == (tile == TileXY(1, 2)), "Check both sides of the curve");
 		ClearRailCurvePreview();
 	}
 	Require(Command<Commands::ClearArea>::Post(TileXY(1, 1), TileXY(2, 2), false), "Clear obstacles");
 }
 
+static void CheckTangents(TileIndex start, TileIndex end, RailCurveShape shape, int angle)
+{
+	constexpr int half = CurvePoint::TILE / 2;
+	for (bool side : {false, true}) {
+		const auto curve = MakeRailCurve(start, end, side, shape);
+		const auto reverse = MakeRailCurve(end, start, side, shape);
+		Require(curve && reverse && curve->start == reverse->start && curve->end == reverse->end, "Reversed drag");
+		const auto &a = curve->path.front(), &b = curve->path.back();
+		const int turn = std::abs(a.angle - b.angle);
+		Require(std::min(turn, 1024 - turn) == angle, "Wrong tangent angle");
+		for (const auto *p : {&a, &b}) {
+			Require(p->x % (2 * half) + p->y % (2 * half) == half && p->x % half == 0, "Missed edge midpoint");
+		}
+		std::set<TileIndex> tiles;
+		for (const auto &step : curve->steps) Require(tiles.insert(step.tile).second, "Repeated curve tile");
+		Require(IsDiagonalTrack(curve->steps.front().track), "Entry track");
+		Require(IsDiagonalTrack(curve->steps.back().track) == (angle % 256 == 0), "Exit track");
+	}
+}
+
+static void CheckBends()
+{
+	using Shape = RailCurveShape;
+	const auto start = TileXY(30, 30);
+	Require(!MakeRailCurve(start, TileXY(32, 31), false, static_cast<Shape>(255)), "Invalid curve shape");
+	Require(!MakeRailCurve(TileXY(1, 1), TileXY(9, 1), false, Shape::Arc180), "Bend outside map");
+	constexpr std::pair<Shape, int> angles[] = {{Shape::Arc45, 128}, {Shape::Arc135, 384}, {Shape::Arc180, 512}, {Shape::S, 0}};
+	for (const auto &[shape, angle] : angles) {
+		const auto target = TileXY(37, shape == Shape::Arc180 ? 30 : 33);
+		Viewport vp{};
+		vp.virtual_left = -1024;
+		vp.virtual_top = 3000;
+		vp.virtual_width = vp.virtual_height = 2048;
+		UpdateRailCurveTargets(start, RAILTYPE_RAIL, vp, shape);
+		Require(IsRailCurveHighlighted(target) && !IsRailCurveHighlighted(TileXY(37, 37)), "Shape-specific guides");
+		ClearRailCurvePreview();
+
+		for (int run = 2; run <= 20; ++run) {
+			const int offset = RailCurveOffset(shape, run);
+			for (int dx : {-run, run}) {
+				for (int dy : {-offset, offset}) {
+					CheckTangents(start, TileAddWrap(start, dx, dy), shape, angle);
+					CheckTangents(start, TileAddWrap(start, dy, dx), shape, angle);
+				}
+			}
+		}
+
+		for (bool side : {false, true}) {
+			Require(Command<Commands::BuildRailCurve>::Post(target, start, RAILTYPE_ELECTRIC, side, shape), "Build electric bend");
+			const auto *curve = GetRailCurve(start);
+			Require(curve && curve->shape == shape && curve->supports.size() > 1, "Missing curve or supports");
+			const auto middle = curve->steps[curve->steps.size() / 2].tile;
+			Require(Command<Commands::ClearArea>::Post(middle, middle, false) && _rail_curves.empty(), "Clear bend");
+		}
+	}
+}
+
 static void CheckConstruction()
 {
 	const auto a = TileXY(1, 1), b = TileXY(3, 3);
 	auto build = [](TileIndex from, TileIndex to, bool side) {
-		return Command<Commands::BuildRailCurve>::Post(to, from, RAILTYPE_RAIL, side);
+		return Command<Commands::BuildRailCurve>::Post(to, from, RAILTYPE_RAIL, side, RailCurveShape::Arc90);
 	};
 	Require(!build(a, a, false) && !build(a, TileXY(3, 2), true), "Invalid endpoints");
-	Require(CurveStartsAlongX(a, b, {12, 4}) && !CurveStartsAlongX(a, b, {4, 12}), "Left and right");
-	Require(CurveStartsAlongX(b, a, {12, 4}), "Reverse drag");
-	Require(CurveStartsAlongX(TileXY(1, 3), TileXY(3, 1), {12, 12}) && !CurveStartsAlongX(TileXY(3, 1), TileXY(1, 3), {4, 4}), "Top and bottom");
+	/* This same drag gives the shortest 45 degree curve near the map edge. */
+	CheckTangents(a, TileXY(3, 2), RailCurveShape::Arc45, 128);
+	Require(RailCurveSide(a, TileXY(9, 1), {8, 12}) && !RailCurveSide(a, TileXY(9, 1), {8, 4}), "Half turn along X");
+	Require(RailCurveSide(a, TileXY(1, 9), {12, 8}) && !RailCurveSide(a, TileXY(1, 9), {4, 8}), "Half turn along Y");
+	Require(RailCurveSide(a, b, {12, 4}) && !RailCurveSide(a, b, {4, 12}), "Left and right");
+	Require(RailCurveSide(b, a, {12, 4}), "Reverse drag");
+	Require(RailCurveSide(TileXY(1, 3), TileXY(3, 1), {12, 12}) && !RailCurveSide(TileXY(3, 1), TileXY(1, 3), {4, 4}), "Top and bottom");
 	SetTileHeight(b, 2);
 	Require(!build(a, b, true) && IsTileType(a, TileType::Clear), "Built on a slope");
 	SetTileHeight(b, 1);
@@ -146,20 +208,8 @@ static void CheckConstruction()
 	Require(Company::Get(_current_company)->infrastructure.rail == original && _rail_curves.empty(), "Infrastructure after demolition");
 }
 
-/** Give each train one route between two stations. Both approaches end at the curve. */
-static VehicleID BuildService(uint radius)
+static VehicleID BuyTrain(TileIndex depot, TileIndex a, TileIndex b, RailType type)
 {
-	const uint c = 18, d = c + radius;
-	const auto depot = TileXY(5, d), a = TileXY(9, d), b = TileXY(d, 9);
-	const auto type = radius == 6 ? RAILTYPE_RAIL : RAILTYPE_ELECTRIC;
-	Require(Command<Commands::BuildRailCurve>::Post(TileXY(d, c), TileXY(c, d), type, true), "Curve");
-	Require(Command<Commands::BuildRailDepot>::Post(depot, type, DiagDirection::SW), "Depot");
-	Require(Command<Commands::BuildRailStation>::Post(a, type, Axis::X, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Station A");
-	Require(Command<Commands::BuildRailStation>::Post(b, type, Axis::Y, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Station B");
-	for (uint y = 13; y < c; ++y) Require(Command<Commands::BuildRail>::Post(TileXY(d, y), type, Track::Y, false), "Approach Y");
-	for (uint x = 6; x < c; ++x) {
-		if (x < 9 || x > 12) Require(Command<Commands::BuildRail>::Post(TileXY(x, d), type, Track::X, false), "Approach X");
-	}
 	for (uint16_t engine : {27, 27, type == RAILTYPE_ELECTRIC ? 23 : 15}) {
 		Require(Command<Commands::BuildVehicle>::Post(depot, EngineID(engine), true, INVALID_CARGO, ClientID::Invalid), "Buy rolling stock");
 	}
@@ -177,14 +227,63 @@ static VehicleID BuildService(uint radius)
 	return id;
 }
 
-static void CheckService(const std::string &filename)
+/** Give each train one route between two stations. Both approaches end at the curve. */
+static VehicleID BuildService(uint radius)
 {
-	FlatWorld();
-	CheckCurveGuides();
-	CheckConstruction();
-	const std::array trains{BuildService(3), BuildService(6), BuildService(9)};
-	std::array<int, 3> stops{};
-	std::array<StationID, 3> visited{StationID::Invalid(), StationID::Invalid(), StationID::Invalid()};
+	const uint c = 18, d = c + radius;
+	const auto depot = TileXY(5, d), a = TileXY(9, d), b = TileXY(d, 9);
+	const auto type = radius == 6 ? RAILTYPE_RAIL : RAILTYPE_ELECTRIC;
+	Require(Command<Commands::BuildRailCurve>::Post(TileXY(d, c), TileXY(c, d), type, true, RailCurveShape::Arc90), "Curve");
+	Require(Command<Commands::BuildRailDepot>::Post(depot, type, DiagDirection::SW), "Depot");
+	Require(Command<Commands::BuildRailStation>::Post(a, type, Axis::X, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Station A");
+	Require(Command<Commands::BuildRailStation>::Post(b, type, Axis::Y, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Station B");
+	for (uint y = 13; y < c; ++y) Require(Command<Commands::BuildRail>::Post(TileXY(d, y), type, Track::Y, false), "Approach Y");
+	for (uint x = 6; x < c; ++x) {
+		if (x < 9 || x > 12) Require(Command<Commands::BuildRail>::Post(TileXY(x, d), type, Track::X, false), "Approach X");
+	}
+	return BuyTrain(depot, a, b, type);
+}
+
+/** Continue both half tracks with standard pieces before the station approach. */
+static VehicleID BuildBendService(TileIndex start, RailCurveShape shape, RailType type)
+{
+	const bool along_y = shape == RailCurveShape::Arc135 || shape == RailCurveShape::Arc180;
+	const auto end = TileAddWrap(start, 7, shape == RailCurveShape::Arc180 ? 0 : 3);
+	Require(Command<Commands::BuildRailCurve>::Post(end, start, type, shape != RailCurveShape::Arc135, shape), "Bend service");
+	const auto *curve = GetRailCurve(start);
+	Require(curve && curve->start == start, "Bend direction");
+	const auto approach = along_y ? DiagDirection::SE : DiagDirection::SW;
+	const auto depot = TileAddWrap(start, along_y ? 0 : -10, along_y ? -10 : 0);
+	Require(Command<Commands::BuildRailDepot>::Post(depot, type, approach), "Bend depot");
+	auto station = [&](TileIndex tile, Axis axis) {
+		Require(Command<Commands::BuildRailStation>::Post(tile, type, axis, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Bend station");
+	};
+	const auto a = TileAddWrap(depot, along_y ? 0 : 3, along_y ? 3 : 0);
+	station(a, along_y ? Axis::Y : Axis::X);
+	for (int i : {1, 2, 7, 8, 9}) {
+		Require(Command<Commands::BuildRail>::Post(TileAddWrap(depot, along_y ? 0 : i, along_y ? i : 0), type, along_y ? Track::Y : Track::X, false), "Bend entry");
+	}
+	const auto &last = curve->steps.back();
+	auto td = TrackEnterdirToTrackdir(last.track, last.entry);
+	auto tile = end;
+	for (int i = 0; i < 4; ++i) {
+		tile = TileAddByDiagDir(tile, TrackdirToExitdir(td));
+		td = NextTrackdir(td);
+		Require(Command<Commands::BuildRail>::Post(tile, type, TrackdirToTrack(td), false), "Continue bend");
+	}
+	const auto exit = TrackdirToExitdir(td);
+	const auto b = exit == DiagDirection::NW ? TileAddWrap(tile, 0, -4) : TileAddByDiagDir(tile, exit);
+	station(b, DiagDirToAxis(exit));
+	return BuyTrain(depot, a, b, type);
+}
+
+template <size_t N>
+static void CheckTrips(const std::array<VehicleID, N> &trains, const std::string &filename, ZoomLevel zoom, int centre)
+{
+	std::array<int, N> stops{};
+	std::array<StationID, N> visited;
+	visited.fill(StationID::Invalid());
+	std::array<bool, N> crossed{};
 	bool saved = false;
 	for (int tick = 0; tick < 3000; ++tick) {
 		for (size_t i = 0; i < trains.size(); ++i) {
@@ -194,7 +293,10 @@ static void CheckService(const std::string &filename)
 		uint on_curve = 0;
 		for (size_t i = 0; i < trains.size(); ++i) {
 			const auto *v = Train::Get(trains[i]);
-			if (CurveTrainPoint(*v)) ++on_curve;
+			if (CurveTrainPoint(*v)) {
+				++on_curve;
+				crossed[i] = true;
+			}
 			if (v->current_order.IsType(OT_LOADING) && v->last_station_visited != visited[i]) {
 				visited[i] = v->last_station_visited;
 				++stops[i];
@@ -206,19 +308,39 @@ static void CheckService(const std::string &filename)
 			const auto end = GetRailCurve(tile)->end;
 			Require(!Command<Commands::ClearArea>::Post(end, end, false), "Removed an occupied curve");
 			auto &vp = *GetMainWindow()->viewport;
-			vp.zoom = ZoomLevel::In2x;
-			vp.scrollpos_x = vp.dest_scrollpos_x = -1280;
-			vp.scrollpos_y = vp.dest_scrollpos_y = 684 * 4 - 800;
+			vp.zoom = zoom;
+			vp.scrollpos_x = vp.dest_scrollpos_x = -ScaleByZoom(640, zoom);
+			vp.scrollpos_y = vp.dest_scrollpos_y = centre * 4 - ScaleByZoom(400, zoom);
 			Require(SaveOrLoad(filename, SaveLoadOperation::Save, DetailedFileType::GameFile, Subdirectory::None, false) == SaveLoadResult::Ok, "Save");
 			_file_to_saveload.SetMode(FIOS_TYPE_FILE);
 			_file_to_saveload.name = filename;
 			SwitchToMode(SwitchMode::LoadGame);
-			Require(_rail_curves.size() == 3 && CurveTrainPoint(*Train::Get(trains.front())), "Restore train on curve");
+			Require(_rail_curves.size() == N && CurveTrainPoint(*Train::Get(trains.front())), "Restore train on curve");
 			saved = true;
 		}
 		if (std::ranges::all_of(stops, [](int n) { return n >= 3; })) break;
 	}
+	Require(std::ranges::all_of(crossed, [](bool hit) { return hit; }), "Train missed bend");
 	Require(saved && std::ranges::all_of(stops, [](int n) { return n >= 3; }), "Return trip");
+}
+
+static void CheckService(const std::string &filename)
+{
+	FlatWorld();
+	CheckCurveGuides();
+	CheckConstruction();
+	CheckBends();
+	const std::array trains{BuildService(3), BuildService(6), BuildService(9)};
+	CheckTrips(trains, filename, ZoomLevel::In2x, 684);
+
+	FlatWorld();
+	const std::array bends{
+		BuildBendService(TileXY(16, 18), RailCurveShape::Arc45, RAILTYPE_RAIL),
+		BuildBendService(TileXY(19, 32), RailCurveShape::Arc135, RAILTYPE_ELECTRIC),
+		BuildBendService(TileXY(30, 21), RailCurveShape::Arc180, RAILTYPE_RAIL),
+		BuildBendService(TileXY(34, 31), RailCurveShape::S, RAILTYPE_ELECTRIC),
+	};
+	CheckTrips(bends, filename + ".bends.sav", ZoomLevel::Normal, 865);
 }
 
 struct CurveDriver : VideoDriver_Null {

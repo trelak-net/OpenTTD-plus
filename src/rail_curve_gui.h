@@ -17,6 +17,7 @@
 
 enum class RailFenceOffset : uint8_t;
 enum RailType : uint8_t;
+enum class RailCurveShape : uint8_t;
 struct CurvePoint;
 struct Viewport;
 struct RailCurve;
@@ -24,7 +25,7 @@ struct RailCurve;
 bool CurveCrossesFence(TileIndex tile, RailFenceOffset edge);
 void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp);
 void SetRailCurvePreview(const RailCurve *curve, bool valid);
-void UpdateRailCurveTargets(TileIndex start, RailType type, const Viewport &vp);
+void UpdateRailCurveTargets(TileIndex start, RailType type, const Viewport &vp, RailCurveShape shape);
 bool IsRailCurveHighlighted(TileIndex tile);
 void ClearRailCurvePreview();
 void AddSurfacePylon(TileIndex tile, const CurvePoint &p, Point centre, int side);

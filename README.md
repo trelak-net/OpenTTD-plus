@@ -6,12 +6,28 @@ OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD
 
 ## Build a level curve
 
-1. Open **Railroad Construction**. Select the arch between the four straight track buttons and **Autorail**.
-2. Press and hold the left mouse button on flat ground. The white outline marks the start. Each blue outline marks a tile you can reach with at least one 90° curve.
-3. Drag to a blue tile. For a horizontal drag on the screen, move the pointer to the upper or lower half of the tile. For a vertical drag, use the left or right half. Yellow rails show a clear route. If the rails turn red, try the other half.
-4. Release the button to build or press **Esc** to cancel. Start each straight approach on the next free tile. You can build the curve with conventional or electric rail.
+1. Open **Railroad Construction**. Select the arch for a **90°** curve or choose **45°**, **90°**, **135°**, **180°** or **S** from the list next to it. The list also activates the tool.
+2. Hold the left mouse button on flat ground. The white outline marks the start. Blue outlines show which tiles the selected shape can reach.
+3. Drag to a blue tile. Yellow rails show a clear route. Move across the tile to try the other bend if the rails turn red. For an S-curve, select the tile on the side you want to reach.
+4. Release to build or press **Esc** to cancel. Continue the track on the next free tile. You can use conventional or electric rail.
 
-The blue tiles have the same distance from the start along both map axes. A drag from `(1, 1)` to `(3, 3)` gives a radius of two tiles. A drag to `(3, 2)` marks the destination in red.
+Load the [four-route sample game](docs/openttd-plus/curves/bends.sav). Follow the **45°** turn at the top, **135°** on the right, **180°** on the left and the **S** at the bottom.
+
+[![Curve selector and four working rail routes](docs/openttd-plus/curves/shapes.png)](docs/openttd-plus/curves/shapes.png)
+
+### Choose a shape
+
+On flat ground, try dragging from `(10, 10)` to `(17, 13)`. The same tiles give three different routes. The **45°** and **135°** curves connect a diagonal track to a horizontal or vertical track on the screen. The **S** joins two parallel tracks with two opposite 45° bends. For a **180°** turn, drag along one map axis, for example to `(16, 10)`.
+
+| 45° | 135° |
+|---|---|
+| [![45° preview](docs/openttd-plus/curves/arc45.png)](docs/openttd-plus/curves/arc45.png) | [![135° preview](docs/openttd-plus/curves/arc135.png)](docs/openttd-plus/curves/arc135.png) |
+| **180°** | **S** |
+| [![Half turn](docs/openttd-plus/curves/arc180.png)](docs/openttd-plus/curves/arc180.png) | [![S-curve between parallel tracks](docs/openttd-plus/curves/arcS.png)](docs/openttd-plus/curves/arcS.png) |
+
+### Build a 90° turn
+
+Move the same distance along both map axes. A drag from `(1, 1)` to `(3, 3)` gives a radius of two tiles. A drag to `(3, 2)` marks the destination in red. For a horizontal drag on the screen, move the pointer to the upper or lower half of the last tile. For a vertical drag, use the left or right half.
 
 | Available destinations | Invalid destination |
 |---|---|
@@ -21,13 +37,15 @@ The blue tiles have the same distance from the start along both map axes. A drag
 |---|---|
 | [![Upward bend](docs/openttd-plus/curves/upper.png)](docs/openttd-plus/curves/upper.png) | [![Downward bend with the same endpoints](docs/openttd-plus/curves/lower.png)](docs/openttd-plus/curves/lower.png) |
 
+### Remove a curve
+
 **Demolition** removes the entire curve when you select any of its tiles. The game charges once for the curve. Wait for trains and reservations to clear. Straight approaches outside the selection stay in place.
 
 | [Build the curve](docs/openttd-plus/curves/built.png) | [Demolish one tile](docs/openttd-plus/curves/cleared.png) |
 |---|---|
 | [![Curve with fences](docs/openttd-plus/curves/built.png)](docs/openttd-plus/curves/built.png) | [![One click removes the whole curve](docs/openttd-plus/curves/cleared.png)](docs/openttd-plus/curves/cleared.png) |
 
-Open the [sample game](docs/openttd-plus/curves/curves.sav) to compare three turns with diameters of **6, 12 and 18 tiles**. The inner and outer tracks have straight contact wires between the masts. A diesel train runs on the middle track.
+Open the [90° sample game](docs/openttd-plus/curves/curves.sav) to compare three turns with diameters of **6, 12 and 18 tiles**. The inner and outer tracks have straight contact wires between the masts. A diesel train runs on the middle track.
 
 ## Start the game
 

@@ -143,14 +143,26 @@ void BuildWireSupports(RailCurve &line)
 
 /** The point at a corner can cross two edges in one step. Include the
  * intermediate half track so the regular pathfinder sees a continuous route. */
-void Trace(RailCurve &curve, DiagDirection entry, DiagDirection exit)
+bool Trace(RailCurve &curve, DiagDirection entry, DiagDirection exit)
 {
 	auto &route = curve.steps;
-	for (const auto &point : curve.path) {
-		const TileIndex tile = point.Tile();
+	/* End samples lie on the boundary with the next conventional tile.
+	 * Retain the original rounding for existing quarter turns. */
+	const bool quarter = curve.shape == RailCurveShape::Arc90;
+	const size_t skip = quarter ? 0 : 1;
+	for (size_t i = skip; i < curve.path.size() - skip; ++i) {
+		const auto &point = curve.path[i];
+		if (point.x < 0 || point.y < 0 || static_cast<uint>(point.x / TILE) >= Map::MaxX() || static_cast<uint>(point.y / TILE) >= Map::MaxY()) return false;
+		const TileIndex tile = quarter ? point.Tile() : TileXY(point.x / TILE, point.y / TILE);
+		if (!IsValidTile(tile)) return false;
 		if (!route.empty()) {
 			const auto last = route.back().tile;
 			if (last == tile) continue;
+			/* A tangent can touch the next row at a single point. */
+			if (route.size() > 1 && route[route.size() - 2].tile == tile) {
+				route.pop_back();
+				continue;
+			}
 			if (DiagdirBetweenTiles(last, tile) == DiagDirection::Invalid) {
 				const auto n = point.Normal();
 				const auto middle = std::abs(n.y) >= std::abs(n.x) ? TileXY(TileX(tile), TileY(last)) : TileXY(TileX(last), TileY(tile));
@@ -163,9 +175,129 @@ void Trace(RailCurve &curve, DiagDirection entry, DiagDirection exit)
 		auto &step = route[i];
 		const auto next = i + 1 == route.size() ? exit : DiagdirBetweenTiles(step.tile, route[i + 1].tile);
 		step.entry = entry;
-		step.track = TrackBitsToTrack(DiagdirReachesTracks(entry) & DiagdirReachesTracks(ReverseDiagDir(next)));
+		const auto tracks = DiagdirReachesTracks(entry) & DiagdirReachesTracks(ReverseDiagDir(next));
+		if (tracks.Count() != 1 || !IsValidTile(step.tile)) return false;
+		step.track = TrackBitsToTrack(tracks);
 		entry = next;
 	}
+	return !route.empty() && route.front().tile == curve.start && route.back().tile == curve.end;
+}
+
+/** Draw a tangent to a tile edge or to the next arc in local coordinates. */
+void LineTo(CurvePath &path, int x, int y)
+{
+	const auto p = path.back();
+	const int dx = x - p.x, dy = y - p.y;
+	const int distance = std::max(std::abs(dx), std::abs(dy));
+	if (distance < UNIT / 2) {
+		path.back().x = x;
+		path.back().y = y;
+		return;
+	}
+	const int count = CeilDiv(distance, UNIT);
+	for (int i = 1; i <= count; ++i) {
+		path.push_back({p.x + static_cast<int>(int64_t{dx} * i / count), p.y + static_cast<int>(int64_t{dy} * i / count), 0, p.angle});
+	}
+}
+
+/** Use the quarter-turn sine table for every arc. The signed sweep is in eighths of a turn. */
+void AppendArc(CurvePath &path, int radius, int eighths)
+{
+	const auto p = path.back();
+	const int r = eighths > 0 ? radius : -radius;
+	const int cx = p.x - Scale(r, Sin(p.angle));
+	const int cy = p.y + Scale(r, Sin(p.angle + 256));
+	const int steps = static_cast<int>((int64_t{radius} * std::abs(eighths) * 355 + 226 * UNIT) / (452 * UNIT));
+	for (int i = 1; i <= steps; ++i) {
+		const int angle = p.angle * 4096 + static_cast<int>(int64_t{eighths} * 128 * 4096 * i / steps);
+		path.push_back({cx + Scale(r, FineSin(angle)), cy - Scale(r, FineSin(angle + ONE)), 0, (angle + 2048) >> 12});
+	}
+}
+
+/** The local X axis follows the longer tile displacement. A diagonal exit
+ * must hit the midpoint of an edge, so fit the largest circle between the
+ * two tangents and use the small remainder for straight track. */
+bool MakeBend(RailCurve &curve, int run, int offset)
+{
+	const int length = run * TILE;
+	const int shift = offset * TILE;
+	auto &path = curve.path;
+	const bool sideways = curve.shape == RailCurveShape::Arc135 || curve.shape == RailCurveShape::Arc180;
+	bool exit_y = false;
+	path.push_back(sideways ? CurvePoint{0, -TILE / 2, 0, 256} : CurvePoint{-TILE / 2, 0, 0, 0});
+	const int diagonal = Sin(128);
+	auto fit = [](int distance, int factor) { return static_cast<int>(int64_t{distance} * ONE / factor); };
+	switch (curve.shape) {
+		case RailCurveShape::Arc45:
+		case RailCurveShape::S: {
+			const bool s = curve.shape == RailCurveShape::S;
+			exit_y = !s && shift < Scale(length, 2 * diagonal - ONE);
+			const int x = s ? length / 2 : length + (exit_y ? 0 : TILE / 2);
+			const int y = s ? shift / 2 : shift + (exit_y ? TILE / 2 : 0);
+			/* Reserve the last half track for the diagonal approach. */
+			const int clearance = !s && !exit_y ? TILE / 2 : 0;
+			const int radius = std::min(fit(y - clearance, ONE - diagonal), fit(x - y, 2 * diagonal - ONE));
+			const int lead = x - y - (2 * Scale(radius, diagonal) - radius);
+			LineTo(path, lead, 0);
+			AppendArc(path, radius, 1);
+			if (s) {
+				const auto p = path.back();
+				LineTo(path, length - p.x, shift - p.y);
+				AppendArc(path, radius, -1);
+				LineTo(path, length + TILE / 2, shift);
+			} else {
+				LineTo(path, x, y);
+			}
+			break;
+		}
+		case RailCurveShape::Arc135: {
+			const int x = length + TILE / 2;
+			const int radius = std::min(fit(length, ONE + diagonal), fit(x + shift, ONE + 2 * diagonal));
+			LineTo(path, 0, x + shift - radius - 2 * Scale(radius, diagonal));
+			AppendArc(path, radius, -3);
+			LineTo(path, x, shift);
+			break;
+		}
+		case RailCurveShape::Arc180:
+			LineTo(path, 0, 0);
+			AppendArc(path, length / 2, -4);
+			LineTo(path, length, -TILE / 2);
+			break;
+		default:
+			return false;
+	}
+
+	/* Rotate or reflect the local axes onto the map. */
+	const int x = TileX(curve.start) * TILE + TILE / 2;
+	const int y = TileY(curve.start) * TILE + TILE / 2;
+	const int z = GetTilePixelZ(curve.start);
+	const bool swap = Delta(TileY(curve.start), TileY(curve.end)) == static_cast<uint>(run);
+	int sx = TileX(curve.start) < TileX(curve.end) ? 1 : -1;
+	int sy = TileY(curve.start) < TileY(curve.end) ? 1 : -1;
+	if (curve.shape == RailCurveShape::Arc180) {
+		if (swap)
+			sx = curve.side ? 1 : -1;
+		else
+			sy = curve.side ? 1 : -1;
+	}
+	for (auto &p : path) {
+		if (swap) {
+			std::swap(p.x, p.y);
+			p.angle = 256 - p.angle;
+		}
+		p.x = x + sx * p.x;
+		p.y = y + sy * p.y;
+		p.z = z;
+		if (sx < 0) p.angle = 512 - p.angle;
+		if (sy < 0) p.angle = -p.angle;
+		p.angle &= 1023;
+	}
+	const auto x_dir = sx > 0 ? DiagDirection::SW : DiagDirection::NE;
+	const auto y_dir = sy > 0 ? DiagDirection::SE : DiagDirection::NW;
+	const auto along = swap ? y_dir : x_dir;
+	const auto across = swap ? x_dir : y_dir;
+	const auto exit = curve.shape == RailCurveShape::Arc180 ? ReverseDiagDir(across) : (exit_y ? across : along);
+	return Trace(curve, sideways ? across : along, exit);
 }
 } // namespace
 
@@ -176,23 +308,59 @@ Point CurvePoint::Normal() const
 
 /** Use the screen axis perpendicular to the drag. Reversing the drag keeps
  * the same side of the chord for a given half of the destination tile. */
-bool CurveStartsAlongX(TileIndex start, TileIndex end, Point cursor)
+bool RailCurveSide(TileIndex start, TileIndex end, Point cursor)
 {
 	const int x = cursor.x & TILE_UNIT_MASK;
 	const int y = cursor.y & TILE_UNIT_MASK;
+	if (TileX(start) == TileX(end)) return x >= static_cast<int>(TILE_SIZE / 2);
+	if (TileY(start) == TileY(end)) return y >= static_cast<int>(TILE_SIZE / 2);
 	const bool vertical = (TileX(start) < TileX(end)) == (TileY(start) < TileY(end));
 	return vertical ? y < x : x + y >= static_cast<int>(TILE_SIZE);
 }
 
-/** Make a quarter circle between tile centres. Extend both tangents by half
- * a tile to meet the ordinary rail sprites exactly at the outer edges. */
-std::optional<RailCurve> MakeRailCurve(TileIndex start, TileIndex end, bool x_first)
+/** Shorter tile displacement for both the guides and the construction command.
+ * The 45 and 135 degree chords and the S use tan(22.5 degrees), rounded to tiles. */
+int RailCurveOffset(RailCurveShape shape, int run)
+{
+	switch (shape) {
+		case RailCurveShape::Arc90:
+			return run;
+		case RailCurveShape::Arc180:
+			return 0;
+		case RailCurveShape::Arc45:
+		case RailCurveShape::Arc135:
+		case RailCurveShape::S:
+			return (run * (2 * Sin(128) - ONE) + ONE / 2) / ONE;
+		default:
+			return -1;
+	}
+}
+
+std::optional<RailCurve> MakeRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape shape)
 {
 	if (start >= Map::Size() || end >= Map::Size() || !IsValidTile(start) || !IsValidTile(end) || start == end) return std::nullopt;
-	if (TileX(start) > TileX(end)) std::swap(start, end);
-	const int radius = TileX(end) - TileX(start);
+	if (TileX(start) > TileX(end) || (TileX(start) == TileX(end) && TileY(start) > TileY(end))) std::swap(start, end);
+	const int dx = TileX(end) - TileX(start);
 	const int dy = static_cast<int>(TileY(end)) - static_cast<int>(TileY(start));
-	if (radius != std::abs(dy)) return std::nullopt;
+	const int run = std::max(dx, std::abs(dy));
+	const int offset = std::min(dx, std::abs(dy));
+	if (offset != RailCurveOffset(shape, run)) return std::nullopt;
+	if (shape != RailCurveShape::Arc90) {
+		if (run < 2) return std::nullopt;
+		/* Reflect the bend by swapping which endpoint has the diagonal tangent. */
+		if (shape == RailCurveShape::Arc45 || shape == RailCurveShape::Arc135) {
+			const bool along_y = dx < std::abs(dy);
+			const bool starts_on_x = shape == RailCurveShape::Arc45 ? !along_y : along_y;
+			if (side != starts_on_x) std::swap(start, end);
+		}
+		RailCurve curve{start, end, side, shape};
+		if (!MakeBend(curve, run, offset)) return std::nullopt;
+		return curve;
+	}
+
+	/* Preserve the quarter-turn samples and tile order of the first saves. */
+	const int radius = run;
+	const bool x_first = side;
 	const int sign = dy > 0 ? 1 : -1;
 	const int x = TileX(start) * TILE + TILE / 2;
 	const int y = TileY(start) * TILE + TILE / 2;
@@ -209,7 +377,7 @@ std::optional<RailCurve> MakeRailCurve(TileIndex start, TileIndex end, bool x_fi
 		path.push_back({x + (x_first ? along : across), y + sign * (x_first ? across : along), z, (sign * (x_first ? heading : 256 - heading)) & 1023});
 	}
 	const auto y_dir = dy > 0 ? DiagDirection::SE : DiagDirection::NW;
-	Trace(curve, x_first ? DiagDirection::SW : y_dir, x_first ? y_dir : DiagDirection::SW);
+	if (!Trace(curve, x_first ? DiagDirection::SW : y_dir, x_first ? y_dir : DiagDirection::SW)) return std::nullopt;
 
 	constexpr int half = TILE_SIZE / 2;
 	const auto first = path.front(), last = path.back();
@@ -239,9 +407,9 @@ void InstallRailCurve(RailCurve curve)
 
 /** Derive movement and wire positions from the saved endpoints. Only accept
  * intact routes and leave reservations on the native tiles untouched. */
-bool RestoreRailCurve(TileIndex start, TileIndex end, bool x_first)
+bool RestoreRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape shape)
 {
-	auto curve = MakeRailCurve(start, end, x_first);
+	auto curve = MakeRailCurve(start, end, side, shape);
 	if (!curve || curve->start != start || !IsPlainRailTile(start)) return false;
 	for (const auto &step : curve->steps) {
 		const auto t = step.tile;

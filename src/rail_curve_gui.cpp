@@ -342,11 +342,11 @@ void DrawSurfaceWire(Point from, Point to, ZoomLevel zoom)
 static std::optional<RailCurve> _curve_preview;
 static bool _curve_valid;
 static std::unordered_set<TileIndex> _curve_targets;
-static std::array<int, 4> _checked_radii{};
+static std::array<int, 8> _checked_runs{};
 
-/** Test the four screen directions out to the viewport edges. Keep the results
- * for this drag and extend them when the player scrolls or zooms out. */
-void UpdateRailCurveTargets(TileIndex start, RailType type, const Viewport &vp)
+/** Follow each possible direction up to the edge of the viewport. Each
+ * displacement increases monotonically, also for the rounded offsets. */
+void UpdateRailCurveTargets(TileIndex start, RailType type, const Viewport &vp, RailCurveShape shape)
 {
 	if (_curve_targets.empty()) {
 		_curve_targets.insert(start);
@@ -355,31 +355,43 @@ void UpdateRailCurveTargets(TileIndex start, RailType type, const Viewport &vp)
 	const auto centre = RemapCoords(TileX(start) * TILE_SIZE + TILE_SIZE / 2, TileY(start) * TILE_SIZE + TILE_SIZE / 2, GetTilePixelZ(start));
 	const int x = centre.x - vp.virtual_left;
 	const int y = centre.y - vp.virtual_top;
-	constexpr int height = TILE_PIXELS * ZOOM_BASE;
-	constexpr int width = 2 * height;
-	auto check = [&](int &radius, int dx, int dy, int limit) {
+	const Rect bounds{std::min(0, -x), std::min(0, -y), std::max(0, vp.virtual_width - x), std::max(0, vp.virtual_height - y)};
+	const auto view = bounds.Expand(TILE_PIXELS * ZOOM_BASE);
+	size_t direction = 0;
+	auto check = [&](int sx, int sy, bool swap) {
+		int &checked = _checked_runs[direction++];
 		/* Spread long searches over multiple drag events at distant zoom levels. */
-		int budget = 256;
-		while (radius < limit && budget > 0) {
-			++radius;
-			const auto end = TileAddWrap(start, dx * radius, dy * radius);
-			if (end == INVALID_TILE) {
-				radius = limit;
-				break;
-			}
-			budget -= radius;
+		for (int budget = 256; budget > 0;) {
+			const int run = checked + 1;
+			const int offset = RailCurveOffset(shape, run);
+			const int dx = sx * (swap ? offset : run);
+			const int dy = sy * (swap ? run : offset);
+			if (!view.Contains(RemapCoords(dx * static_cast<int>(TILE_SIZE), dy * static_cast<int>(TILE_SIZE), 0))) break;
+			const auto end = TileAddWrap(start, dx, dy);
+			if (end == INVALID_TILE) break;
+			checked = run;
+			budget -= run;
 			if (GetTileZ(start) != GetTileZ(end) || GetTileSlope(end) != SLOPE_FLAT) continue;
-			if (Command<Commands::BuildRailCurve>::Do(DoCommandFlag::Auto, end, start, type, false).Succeeded() ||
-					Command<Commands::BuildRailCurve>::Do(DoCommandFlag::Auto, end, start, type, true).Succeeded()) {
+			auto valid = [&](bool side) {
+				return Command<Commands::BuildRailCurve>::Do(DoCommandFlag::Auto, end, start, type, side, shape).Succeeded();
+			};
+			if (valid(false) || (shape != RailCurveShape::S && valid(true))) {
 				_curve_targets.insert(end);
 				MarkTileDirtyByTile(end);
 			}
 		}
 	};
-	check(_checked_radii[0], -1, -1, y / height + 1);
-	check(_checked_radii[1], 1, 1, (vp.virtual_height - y) / height + 1);
-	check(_checked_radii[2], 1, -1, x / width + 1);
-	check(_checked_radii[3], -1, 1, (vp.virtual_width - x) / width + 1);
+	for (int sign : {-1, 1}) {
+		if (shape == RailCurveShape::Arc180) {
+			check(sign, 1, false);
+			check(1, sign, true);
+		} else {
+			for (int other : {-1, 1}) {
+				check(sign, other, false);
+				if (shape != RailCurveShape::Arc90) check(sign, other, true);
+			}
+		}
+	}
 }
 
 bool IsRailCurveHighlighted(TileIndex tile)
@@ -393,7 +405,7 @@ void ClearRailCurvePreview()
 	SetRailCurvePreview(nullptr, false);
 	for (auto tile : _curve_targets) MarkTileDirtyByTile(tile);
 	_curve_targets.clear();
-	_checked_radii.fill(0);
+	_checked_runs.fill(0);
 }
 
 /** Invalidate the old path even if the pointer only moved inside the end tile. */

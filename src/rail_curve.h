@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file rail_curve.h Quarter turns on level railway tiles. */
+/** @file rail_curve.h Curves on level railway tiles. */
 
 #ifndef RAIL_CURVE_H
 #define RAIL_CURVE_H
@@ -43,11 +43,21 @@ struct CurveStep {
 	size_t first = 0; ///< First movement position on this track.
 };
 
-/** The first tile always has the lower map X coordinate. */
+/** Old saves without a shape field contain quarter turns. */
+enum class RailCurveShape : uint8_t {
+	Arc90,
+	Arc45,
+	Arc135,
+	Arc180,
+	S
+};
+
+/** A route in canonical order, independent of the drag direction. */
 struct RailCurve {
 	TileIndex start = INVALID_TILE;
 	TileIndex end = INVALID_TILE;
-	bool x_first = false; ///< Start along X, then turn onto Y.
+	bool side = false; ///< Select the other bend for the same endpoints.
+	RailCurveShape shape = RailCurveShape::Arc90;
 	std::vector<CurveStep> steps{};
 	CurvePath path{};
 	CurvePath movement{}; ///< One point per native vehicle step.
@@ -56,11 +66,12 @@ struct RailCurve {
 
 extern std::map<TileIndex, RailCurve> _rail_curves;
 
-bool CurveStartsAlongX(TileIndex start, TileIndex end, Point cursor);
-std::optional<RailCurve> MakeRailCurve(TileIndex start, TileIndex end, bool x_first);
+int RailCurveOffset(RailCurveShape shape, int run);
+bool RailCurveSide(TileIndex start, TileIndex end, Point cursor);
+std::optional<RailCurve> MakeRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape shape);
 const RailCurve *GetRailCurve(TileIndex tile);
 void InstallRailCurve(RailCurve curve);
-bool RestoreRailCurve(TileIndex start, TileIndex end, bool x_first);
+bool RestoreRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape shape);
 void ForgetRailCurve(TileIndex tile);
 void ClearRailCurves();
 Point CurveVehicleOffset(const Vehicle &vehicle, bool align_sprite = false);

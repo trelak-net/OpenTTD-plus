@@ -359,7 +359,8 @@ struct MAP8ChunkHandler : ChunkHandler {
  * the rail type, owner, track bits and reservations of each curve tile. */
 static const SaveLoad _curve_desc[] = {
 	SaveLoad::Variable<VarFileType::U32>("end", SLE_OBJECT_ADDRESS(RailCurve, end)),
-	SaveLoad::Variable<VarFileType::Bool>("x_first", SLE_OBJECT_ADDRESS(RailCurve, x_first)),
+	SaveLoad::Variable<VarFileType::Bool>("x_first", SLE_OBJECT_ADDRESS(RailCurve, side)),
+	SaveLoad::Variable<VarFileType::U8>("shape", SLE_OBJECT_ADDRESS(RailCurve, shape)),
 };
 
 struct RCRVChunkHandler : ChunkHandler {
@@ -381,7 +382,7 @@ struct RCRVChunkHandler : ChunkHandler {
 		while ((index = SlIterateArray()) != -1) {
 			RailCurve curve;
 			SlObject(&curve, fields);
-			if (!RestoreRailCurve(TileIndex(index), curve.end, curve.x_first)) SlErrorCorrupt("Invalid rail curve");
+			if (!RestoreRailCurve(TileIndex(index), curve.end, curve.side, curve.shape)) SlErrorCorrupt("Invalid rail curve");
 		}
 	}
 };
