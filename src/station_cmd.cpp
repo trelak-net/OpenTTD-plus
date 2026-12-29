@@ -953,9 +953,8 @@ CommandCost IsRailStationBridgeAboveOk(TileIndex tile, const StationSpec *spec, 
 {
 	if (!IsBridgeAbove(tile)) return CommandCost();
 
-	TileIndex rampsouth = GetSouthernBridgeEnd(tile);
 	auto bridgeable_info = spec == nullptr ? GetStationBridgeableTileInfo(type) : spec->bridgeable_info;
-	return IsStationBridgeAboveOk(tile, bridgeable_info, type, layout, GetBridgeHeight(rampsouth), STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
+	return IsStationBridgeAboveOk(tile, bridgeable_info, type, layout, GetBridgeHeightAbove(tile), STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
 }
 
 /**
@@ -970,9 +969,8 @@ CommandCost IsRoadStationBridgeAboveOk(TileIndex tile, const RoadStopSpec *spec,
 {
 	if (!IsBridgeAbove(tile)) return CommandCost();
 
-	TileIndex rampsouth = GetSouthernBridgeEnd(tile);
 	auto bridgeable_info = spec == nullptr ? GetStationBridgeableTileInfo(type) : spec->bridgeable_info;
-	return IsStationBridgeAboveOk(tile, bridgeable_info, type, layout, GetBridgeHeight(rampsouth), STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
+	return IsStationBridgeAboveOk(tile, bridgeable_info, type, layout, GetBridgeHeightAbove(tile), STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
 }
 
 /**
@@ -985,9 +983,8 @@ static CommandCost IsDockBridgeAboveOk(TileIndex tile, StationGfx layout)
 {
 	if (!IsBridgeAbove(tile)) return CommandCost();
 
-	TileIndex rampsouth = GetSouthernBridgeEnd(tile);
 	auto bridgeable_info = GetStationBridgeableTileInfo(StationType::Dock);
-	return IsStationBridgeAboveOk(tile, bridgeable_info, StationType::Dock, layout, GetBridgeHeight(rampsouth), STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
+	return IsStationBridgeAboveOk(tile, bridgeable_info, StationType::Dock, layout, GetBridgeHeightAbove(tile), STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
 }
 
 /**
@@ -999,9 +996,8 @@ CommandCost IsBuoyBridgeAboveOk(TileIndex tile)
 {
 	if (!IsBridgeAbove(tile)) return CommandCost();
 
-	TileIndex rampsouth = GetSouthernBridgeEnd(tile);
 	auto bridgeable_info = GetStationBridgeableTileInfo(StationType::Buoy);
-	return IsStationBridgeAboveOk(tile, bridgeable_info, StationType::Buoy, 0, GetBridgeHeight(rampsouth), STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
+	return IsStationBridgeAboveOk(tile, bridgeable_info, StationType::Buoy, 0, GetBridgeHeightAbove(tile), STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
 }
 
 /**

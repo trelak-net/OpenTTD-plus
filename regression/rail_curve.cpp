@@ -16,6 +16,12 @@
 #include "spritecache.h"
 #include "transparency.h"
 #include "rail_curve.h"
+#include "rail_ramp.h"
+#include "road_cmd.h"
+#include "tunnelbridge_map.h"
+#include "tunnelbridge_cmd.h"
+#include "terraform_cmd.h"
+#include "water_cmd.h"
 #include "rail_curve_gui.h"
 #include "rail_map.h"
 #include "window_gui.h"
@@ -655,6 +661,178 @@ static void CheckService(const std::string &filename)
 	CheckTrips(modern, filename + ".modern.sav", ZoomLevel::Normal, 850);
 }
 
+/** Form a plateau with two full-width steps and a flat approach on each side. */
+static void RampTerrain(bool along_y, bool reverse)
+{
+	FlatWorld(2024);
+	_settings_game.vehicle.never_expire_vehicles = true;
+	StartupEngines();
+	for (int y = 4; y <= 38; ++y) {
+		for (int x = 4; x <= 54; ++x) {
+			const auto tile = along_y ? TileXY(y, x) : TileXY(x, y);
+			const int distance = reverse ? 52 - x : x;
+			const int rise = std::clamp(std::min({distance - 33, 54 - x, x - 4, y - 4, 38 - y}), 0, 2);
+			SetTileHeight(tile, 1 + rise);
+		}
+	}
+}
+
+static void CheckRampConstruction()
+{
+	for (bool along_y : {false, true}) {
+		for (bool reverse : {false, true}) {
+			RampTerrain(along_y, reverse);
+			auto at = [&](int x) {
+				if (reverse) x = 51 - x;
+				return along_y ? TileXY(20, x) : TileXY(x, 20);
+			};
+			const auto a = at(17), b = at(34);
+			const auto fill = at(25), span = at(26);
+			const auto track = along_y ? Track::X : Track::Y;
+			auto rail = [&](TileIndex t) { return Command<Commands::BuildRail>::Post(t, RAILTYPE_RAIL, track, false); };
+			auto road = [&](TileIndex t) { return Command<Commands::BuildRoad>::Post(t, along_y ? ROAD_X : ROAD_Y, ROADTYPE_ROAD, {}, TownID::Invalid()); };
+			auto canal = [](TileIndex t) { return Command<Commands::BuildCanal>::Post(t, t, WaterClass::Canal, false); };
+			auto build = [](TileIndex from, TileIndex to) { return Command<Commands::BuildRailRamp>::Post(to, from, RAILTYPE_RAIL); };
+			auto clear = [](TileIndex t) { return Command<Commands::ClearArea>::Post(t, t, false); };
+
+			/* The original bridge stays level. Its middle does not select a ramp. */
+			Require(Command<Commands::BuildBridge>::Post(at(21), a, TransportType::Rail, 0, RAILTYPE_RAIL, INVALID_ROADTYPE), "Build normal bridge");
+			Require(GetRailRampHead(at(19)) == INVALID_TILE && GetBridgeHeightAbove(at(19)) == 2, "Changed normal bridge");
+			Require(clear(a), "Remove normal bridge");
+			Require(!build(a, a) && !build(a, span) && !build(at(31), b), "Invalid ramp geometry");
+			Require(build(at(25), at(35)) && clear(at(35)), "Flat upper approach");
+			Require(build(at(29), b) && clear(b), "Steepest allowed grade");
+			Require(build(at(18), b) && GetBridgeHeightAbove(at(26)) == 1 && GetBridgeHeightAbove(at(27)) == 2 && clear(at(28)), "Fractional clearance rounded up");
+			Require(!build(a, b + TileDiffXY(1, 1)), "Off-axis ramp");
+			Require(rail(fill) && !build(a, b) && !IsBridgeTile(a) && IsPlainRailTile(fill), "Ramp through track");
+			Require(clear(fill), "Clear blocked ramp");
+			const auto before = Company::Get(_current_company)->money;
+			Viewport vp{};
+			vp.virtual_left = -4096;
+			vp.virtual_width = 8192;
+			UpdateRailRampTargets(a, RAILTYPE_RAIL, vp);
+			Require(IsRailRampHighlighted(b) && !IsRailRampHighlighted(span), "Ramp guides");
+			Require(SetRailRampPreview(a, b, RAILTYPE_RAIL), "Valid ramp preview");
+			ClearRailRampPreview();
+			Require(!IsRailRampHighlighted(b) && Company::Get(_current_company)->money == before && !IsBridgeTile(a), "Ramp preview side effects");
+			Require(build(b, a), "Build downhill");
+			Require(IsRailRampHead(a) && IsRailRampHead(b) && GetOtherBridgeEnd(a) == b, "Ramp heads");
+			Require(GetBridgeHeightAbove(fill) == 1 && GetBridgeHeightAbove(span) == 2, "Wrong clearance");
+			const auto upper = at(30);
+			const int x = TileX(upper) * TILE_SIZE + 8, y = TileY(upper) * TILE_SIZE + 8;
+			const int shift = (RailRamp(a, b).VehicleZ(x, y) - 8) / 2;
+			const auto cursor = TileVirtXY(x - shift, y - shift);
+			Require(PickRailRamp(cursor, {8 - shift, 8 - shift}) == upper, "Missed elevated deck");
+			Require(!Command<Commands::TerraformLand>::Post(fill, SLOPE_N, true), "Raised land inside ramp");
+			Require(!rail(fill) && !road(fill) && !canal(fill), "Built inside embankment");
+			Require(rail(span) && road(at(28)) && canal(at(30)), "Build below deck");
+			Require(clear(span) && IsPlainRailTile(span) && IsNormalRoadTile(at(28)) && IsCanal(at(30)), "Demolition damaged lower route");
+			Require(!IsBridgeAbove(fill) && !IsBridgeTile(b) && !IsBridgeTile(a), "Incomplete removal");
+			const auto original = Company::Get(_current_company)->infrastructure.rail;
+			Require(build(a, b) && Command<Commands::ClearArea>::Post(at(30), fill, false), "Drag across lower routes");
+			Require(build(a, b) && clear(fill), "Build uphill over existing routes");
+			Require(Company::Get(_current_company)->infrastructure.rail == original && IsPlainRailTile(span) && IsNormalRoadTile(at(28)) && IsCanal(at(30)), "Ramp accounting");
+		}
+	}
+}
+
+/** A retaining wall at a tile joint used to cover the next tile's rails
+ * on a descending ramp. Draw the same track in both sorting orders. */
+static void CheckRampPixels()
+{
+	RampTerrain(true, true);
+	GfxClearSpriteCache();
+	Require(BlitterFactory::SelectBlitter("8bpp-simple") != nullptr, "Ramp palette blitter");
+	constexpr int width = 640, height = 352, base = ZOOM_BASE;
+	AutoRestoreBackup pitch(_screen.pitch, width);
+	for (auto type : {RAILTYPE_RAIL, RAILTYPE_ELECTRIC, RAILTYPE_MONO, RAILTYPE_MAGLEV}) {
+		const int x = 18 + 4 * type;
+		const RailRamp ramp(TileXY(x, 17), TileXY(x, 34));
+		Require(Command<Commands::BuildRailRamp>::Post(ramp.south, ramp.north, type), "Descending ramp");
+		const auto origin = RemapCoords(x * TILE_SIZE, 17 * TILE_SIZE, 3 * TILE_HEIGHT);
+		auto paint = [&](bool reverse) {
+			std::vector<uint8_t> pixels(width * height);
+			DrawPixelInfo dpi{pixels.data(), origin.x - 32 * base, origin.y, width * base, height * base, width, ZoomLevel::Normal};
+			AutoRestoreBackup current(_cur_dpi, &dpi);
+			for (int i = 0; i < 18; ++i) DrawRailRampTile(ramp, TileXY(x, reverse ? 34 - i : 17 + i), type, false, ZoomLevel::Normal);
+			return pixels;
+		};
+		const auto reference = paint(false);
+		Require(std::ranges::count_if(reference, [](uint8_t pixel) { return pixel != 0; }) > 5000, "Empty ramp image");
+		Require(reference == paint(true), "Ramp wall overlaps adjacent track");
+	}
+	GfxClearSpriteCache();
+	BlitterFactory::SelectBlitter("null");
+}
+
+static VehicleID BuildRampService(int y, RailType type)
+{
+	const auto depot = TileXY(5, y), a = TileXY(9, y), b = TileXY(39, y);
+	Require(Command<Commands::BuildRailRamp>::Post(TileXY(34, y), TileXY(17, y), type), "Build 1 in 8 ramp");
+	Require(Command<Commands::BuildRailDepot>::Post(depot, type, DiagDirection::SW), "Ramp depot");
+	for (auto station : {a, b}) Require(Command<Commands::BuildRailStation>::Post(station, type, Axis::X, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Ramp station");
+	for (int x : {6, 7, 8, 13, 14, 15, 16, 35, 36, 37, 38}) Require(Command<Commands::BuildRail>::Post(TileXY(x, y), type, Track::X, false), "Ramp approach");
+	return BuyTrain(depot, a, b, type);
+}
+
+/** A separate service crosses below all four ramps. */
+static VehicleID BuildLowerService(int x)
+{
+	const auto depot = TileXY(x, 3), a = TileXY(x, 5), b = TileXY(x, 34);
+	Require(Command<Commands::BuildRailDepot>::Post(depot, RAILTYPE_RAIL, DiagDirection::SE), "Lower depot");
+	for (auto station : {a, b}) Require(Command<Commands::BuildRailStation>::Post(station, RAILTYPE_RAIL, Axis::Y, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Lower station");
+	for (int y = 4; y < 34; ++y) {
+		if (y < 5 || y > 8) Require(Command<Commands::BuildRail>::Post(TileXY(x, y), RAILTYPE_RAIL, Track::Y, false), "Lower track");
+	}
+	return BuyTrain(depot, a, b, RAILTYPE_RAIL);
+}
+
+static void CheckRampTrips(const std::string &filename)
+{
+	RampTerrain(false, false);
+	std::array<VehicleID, 4> trains{};
+	for (auto type : {RAILTYPE_RAIL, RAILTYPE_ELECTRIC, RAILTYPE_MONO, RAILTYPE_MAGLEV}) {
+		const auto id = BuildRampService(10 + type * 7, type);
+		trains[type] = id;
+		Require(Command<Commands::StartStopVehicle>::Post(Train::Get(id)->tile, id, true), "Start ramp train");
+	}
+	const auto lower = BuildLowerService(30);
+	Require(Command<Commands::StartStopVehicle>::Post(Train::Get(lower)->tile, lower, true), "Start lower train");
+	std::array<bool, 4> passed_below{};
+	std::array<int, 4> trips{};
+	bool saved = false;
+	for (int tick = 0; tick < 5000; ++tick) {
+		StateGameLoop();
+		const auto *below = Train::Get(lower);
+		Require(below->z_pos == 8 && !below->vehstatus.Test(VehState::Crashed), "Train below ramp");
+		for (size_t i = 0; i < trains.size(); ++i) {
+			if (below->tile == TileXY(30, 10 + i * 7)) passed_below[i] = true;
+			const auto *train = Train::Get(trains[i]);
+			for (auto *v = train; v != nullptr; v = v->Next()) {
+				if (v->track != Track::Wormhole) continue;
+				const int height = 8 + (v->x_pos - 18 * 16 + 8) / 16;
+				Require(v->z_pos == height && IsRailRampHead(v->tile), "Vehicle left the ramp surface");
+				const bool uphill = v->GetMovingDirection() == Direction::SW;
+				if (v == train && height == 16) Require((train->GetSlopeResistance() > 0) == uphill, "Wrong grade resistance");
+				if (v == train && height == 16 && uphill == (trips[i] % 2 == 0)) ++trips[i];
+			}
+		}
+		if (!saved && trips[0] == 1) {
+			const auto middle = TileXY(26, 10);
+			Require(!Command<Commands::ClearArea>::Post(middle, middle, false), "Removed occupied ramp");
+			Require(SaveOrLoad(filename, SaveLoadOperation::Save, DetailedFileType::GameFile, Subdirectory::None, false) == SaveLoadResult::Ok, "Save ramp");
+			_file_to_saveload.SetMode(FIOS_TYPE_FILE);
+			_file_to_saveload.name = filename;
+			SwitchToMode(SwitchMode::LoadGame);
+			Require(IsRailRampHead(TileXY(17, 10)) && GetBridgeHeightAbove(middle) == 2 && Train::Get(trains[0])->z_pos == 16, "Reload ramp train");
+			saved = true;
+		}
+		if (passed_below.back() && std::ranges::all_of(trips, [](int n) { return n >= 2; })) break;
+	}
+	Require(std::ranges::all_of(passed_below, [](bool hit) { return hit; }), "Train missed a lower crossing");
+	Require(saved && std::ranges::all_of(trips, [](int n) { return n >= 2; }), "Ramp return trips");
+}
+
 struct CurveDriver : VideoDriver_Null {
 	static inline std::string path;
 	static inline bool passed = false;
@@ -663,6 +841,9 @@ struct CurveDriver : VideoDriver_Null {
 	{
 		::GameLoop();
 		try {
+			CheckRampConstruction();
+			CheckRampPixels();
+			CheckRampTrips(path + ".ramps.sav");
 			CheckService(path);
 			passed = true;
 		} catch (const std::exception &error) {

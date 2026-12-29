@@ -8,6 +8,7 @@
 /** @file train_cmd.cpp Handling of trains. */
 
 #include "stdafx.h"
+#include "rail_ramp.h"
 #include "rail_curve.h"
 #include "error.h"
 #include "articulated_vehicles.h"
@@ -434,7 +435,7 @@ int Train::GetCurrentMaxSpeed() const
 		}
 
 		/* Vehicle is on the middle part of a bridge. */
-		if (u->track == Track::Wormhole && !u->vehstatus.Test(VehState::Hidden)) {
+		if (u->track == Track::Wormhole && !u->vehstatus.Test(VehState::Hidden) && !IsRailRampHead(u->tile)) {
 			max_speed = std::min<int>(max_speed, GetBridgeSpec(GetBridgeType(u->tile))->speed);
 		}
 	}
@@ -1611,6 +1612,16 @@ void Train::UpdateDeltaXY()
 				NOT_REACHED();
 		}
 	}
+}
+
+/** Scale each vehicle's resistance by the actual grade. A train can
+ * reverse on a ramp, so derive the sign from its direction of travel. */
+int64_t Train::GetRampResistance() const
+{
+	if (this->track != Track::Wormhole || !IsRailRampHead(this->tile)) return 0;
+	const RailRamp ramp(this->tile, GetOtherBridgeEnd(this->tile));
+	const int sign = DirToDiagDir(this->GetMovingDirection()) == AxisToDiagDir(ramp.axis) ? 1 : -1;
+	return static_cast<int64_t>(this->gcache.cached_slope_resistance) * ramp.rise * sign / ramp.length;
 }
 
 /**
@@ -3638,6 +3649,12 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 			} else {
 				v->x_pos = gp.x;
 				v->y_pos = gp.y;
+				if (IsRailRampHead(v->tile)) {
+					const RailRamp ramp(v->tile, GetOtherBridgeEnd(v->tile));
+					const int z = ramp.VehicleZ(gp.x, gp.y);
+					if (prev == nullptr) AffectSpeedByZChange(first, z - v->z_pos);
+					v->z_pos = z;
+				}
 				v->UpdatePosition();
 				if (!v->vehstatus.Test(VehState::Hidden)) v->Vehicle::UpdateViewport(true);
 				continue;

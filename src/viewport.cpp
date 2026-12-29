@@ -61,7 +61,9 @@
  */
 
 #include "stdafx.h"
+#include <numeric>
 #include "rail_curve.h"
+#include "rail_ramp.h"
 #include "rail_curve_gui.h"
 #include "core/backup_type.hpp"
 #include "landscape.h"
@@ -175,6 +177,15 @@ struct ViewportWire : ParentSpriteToDraw {
 	Point from, to;
 };
 
+/** Sort the deck between traffic below the ramp and trains on the ramp. */
+struct ViewportRamp : ParentSpriteToDraw {
+	static constexpr SpriteID IMAGE = UINT32_MAX - 1;
+	RailRamp ramp;
+	TileIndex tile;
+	RailType type;
+	bool preview;
+};
+
 /** Data structure storing rendering information */
 struct ViewportDrawer {
 	DrawPixelInfo dpi;
@@ -183,6 +194,7 @@ struct ViewportDrawer {
 	TileSpriteToDrawVector tile_sprites_to_draw;
 	ParentSpriteToDrawVector parent_sprites_to_draw;
 	std::vector<ViewportWire> wires;
+	std::vector<ViewportRamp> ramps;
 	std::set<TileIndex> curves; ///< One entry per visible curve, keyed by its first tile.
 	ParentSpriteToSortVector parent_sprites_to_sort; ///< Parent sprite pointer array used for sorting
 	ChildScreenSpriteToDrawVector child_screen_sprites_to_draw;
@@ -213,7 +225,22 @@ void AddSurfaceWire(const CurvePoint &a, const CurvePoint &b, Point from, Point 
 	wire.xmax = std::max(a.X(), b.X());
 	wire.ymin = std::min(a.Y(), b.Y());
 	wire.ymax = std::max(a.Y(), b.Y());
-	wire.zmin = wire.zmax = a.Z() + 10;
+	wire.zmin = std::min(a.Z(), b.Z()) + 10;
+	wire.zmax = std::max(a.Z(), b.Z()) + 10;
+}
+
+void AddRailRampTile(const RailRamp &ramp, TileIndex tile, RailType type, bool preview)
+{
+	auto &deck = _vd.ramps.emplace_back(ViewportRamp{{}, ramp, tile, type, preview});
+	if (!preview) QueueRailRampWire(ramp, tile, type);
+	deck.image = ViewportRamp::IMAGE;
+	deck.first_child = LAST_CHILD_NONE;
+	deck.xmin = TileX(tile) * TILE_SIZE;
+	deck.xmax = deck.xmin + TILE_SIZE - 1;
+	deck.ymin = TileY(tile) * TILE_SIZE;
+	deck.ymax = deck.ymin + TILE_SIZE - 1;
+	const int distance = ramp.Offset(tile) * static_cast<int>(TILE_SIZE);
+	deck.zmin = deck.zmax = std::min(ramp.PixelZ(distance), ramp.PixelZ(distance + TILE_SIZE)) - 1;
 }
 
 TileHighlightData _thd;
@@ -1162,9 +1189,9 @@ static void HighlightTownLocalAuthorityTiles(const TileInfo *ti)
 /**
  * Checks if the specified tile is selected and if so draws selection using correct selectionstyle.
  * @param *ti TileInfo Tile that is being drawn
- * @param curve_drag Show the guides in the main viewport during a curve drag.
+ * @param rail_drag Show the guides in the main viewport during a curve drag.
  */
-static void DrawTileSelection(const TileInfo *ti, bool curve_drag)
+static void DrawTileSelection(const TileInfo *ti, bool rail_drag)
 {
 	/* Highlight tiles inside local authority of selected towns. */
 	HighlightTownLocalAuthorityTiles(ti);
@@ -1174,7 +1201,7 @@ static void DrawTileSelection(const TileInfo *ti, bool curve_drag)
 	if (is_redsq) DrawTileSelectionRect(ti, PALETTE_TILE_RED_PULSATING);
 
 	TileHighlightType tht = GetTileHighlightType(ti->tile);
-	if (curve_drag && !is_redsq && IsRailCurveHighlighted(ti->tile)) {
+	if (rail_drag && !is_redsq && (IsRailCurveHighlighted(ti->tile) || IsRailRampHighlighted(ti->tile))) {
 		const auto start = TileVirtXY(_thd.selstart.x, _thd.selstart.y);
 		tht = ti->tile == start ? TileHighlightType::White : TileHighlightType::Blue;
 	}
@@ -1261,7 +1288,7 @@ static int GetViewportY(Point tile)
  */
 static void ViewportAddLandscape(const Viewport &vp)
 {
-	const bool curve_drag = _thd.select_proc == DDSP_BUILD_RAIL_CURVE && (_thd.place_mode & HT_DRAG_MASK) == HT_SPECIAL &&
+	const bool rail_drag = (_thd.select_proc == DDSP_BUILD_RAIL_CURVE || _thd.select_proc == DDSP_BUILD_RAIL_RAMP) && (_thd.place_mode & HT_DRAG_MASK) == HT_SPECIAL &&
 			GetMainWindow() != nullptr && GetMainWindow()->viewport.get() == &vp;
 	assert(_vd.dpi.top <= _vd.dpi.top + _vd.dpi.height);
 	assert(_vd.dpi.left <= _vd.dpi.left + _vd.dpi.width);
@@ -1344,8 +1371,7 @@ static void ViewportAddLandscape(const Viewport &vp)
 
 				if (IsBridgeAbove(_cur_ti.tile)) {
 					/* Is the bridge visible? */
-					TileIndex bridge_tile = GetNorthernBridgeEnd(_cur_ti.tile);
-					int bridge_height = ZOOM_BASE * (GetBridgePixelHeight(bridge_tile) - TilePixelHeight(_cur_ti.tile));
+					int bridge_height = ZOOM_BASE * (GetBridgeHeightAbove(_cur_ti.tile) * TILE_HEIGHT - TilePixelHeight(_cur_ti.tile));
 					if (min_visible_height < bridge_height + MAX_TILE_EXTENT_TOP) tile_visible = true;
 				}
 
@@ -1368,7 +1394,7 @@ static void ViewportAddLandscape(const Viewport &vp)
 
 				_tile_type_procs[tile_type]->draw_tile_proc(&_cur_ti);
 				if (_cur_ti.tile != INVALID_TILE) {
-					DrawTileSelection(&_cur_ti, curve_drag);
+					DrawTileSelection(&_cur_ti, rail_drag);
 					if (!_rail_curves.empty()) {
 						for (const auto &location : GetRailCurveLocations(_cur_ti.tile)) _vd.curves.insert(location.curve->start);
 					}
@@ -1778,6 +1804,11 @@ static void ViewportSortParentSprites(ParentSpriteToSortVector *psdv)
 static void ViewportDrawParentSprites(const ParentSpriteToSortVector *psd, const ChildScreenSpriteToDrawVector *csstdv)
 {
 	for (const ParentSpriteToDraw *ps : *psd) {
+		if (ps->image == ViewportRamp::IMAGE) {
+			const auto &deck = *static_cast<const ViewportRamp *>(ps);
+			DrawRailRampTile(deck.ramp, deck.tile, deck.type, deck.preview, _vd.dpi.zoom);
+			continue;
+		}
 		if (ps->image == ViewportWire::IMAGE) {
 			const auto &wire = *static_cast<const ViewportWire *>(ps);
 			DrawSurfaceWire(wire.from, wire.to, _vd.dpi.zoom);
@@ -1904,11 +1935,13 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 
 	if (!_vd.tile_sprites_to_draw.empty()) ViewportDrawTileSprites(&_vd.tile_sprites_to_draw);
 	DrawRailCurves(_vd.curves, vp);
+	QueueRailRampPreview(vp);
 
 	for (auto &psd : _vd.parent_sprites_to_draw) {
 		_vd.parent_sprites_to_sort.push_back(&psd);
 	}
 
+	for (auto &deck : _vd.ramps) _vd.parent_sprites_to_sort.push_back(&deck);
 	for (auto &wire : _vd.wires) _vd.parent_sprites_to_sort.push_back(&wire);
 	_vp_sprite_sorter(&_vd.parent_sprites_to_sort);
 	ViewportDrawParentSprites(&_vd.parent_sprites_to_sort, &_vd.child_screen_sprites_to_draw);
@@ -1943,6 +1976,7 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 	_vd.parent_sprites_to_sort.clear();
 	_vd.curves.clear();
 	_vd.wires.clear();
+	_vd.ramps.clear();
 	_vd.child_screen_sprites_to_draw.clear();
 }
 
@@ -2771,8 +2805,8 @@ void UpdateTileSelection()
 			x1 &= ~TILE_UNIT_MASK;
 			y1 &= ~TILE_UNIT_MASK;
 
-			if (_thd.select_proc == DDSP_BUILD_RAIL_CURVE) {
-				/* The curve itself is the preview. Only outline the destination tile. */
+			if (_thd.select_proc == DDSP_BUILD_RAIL_CURVE || _thd.select_proc == DDSP_BUILD_RAIL_RAMP) {
+				/* The track itself is the preview. Only outline the destination tile. */
 				x2 = x1;
 				y2 = y1;
 			} else if (_thd.IsDraggingDiagonal()) {
@@ -3453,6 +3487,11 @@ calc_heightdiff_single_direction:;
 
 				if (distance == 1) {
 					HideMeasurementTooltips();
+				} else if (_thd.select_proc == DDSP_BUILD_RAIL_RAMP && distance > 2 && IsValidTile(t0) && IsValidTile(t1) && GetTileMaxZ(t0) != GetTileMaxZ(t1)) {
+					const int length = distance - 2;
+					const int rise = std::abs(GetTileMaxZ(t0) - GetTileMaxZ(t1));
+					const int divisor = std::gcd(length, rise);
+					ShowMeasurementTooltips(GetEncodedString(STR_MEASURE_RAIL_RAMP, length, rise / divisor, length / divisor, GetTileMaxZ(t0), GetTileMaxZ(t1)));
 				} else {
 					/* With current code passing a HT_LINE style to calculate the height
 					 * difference is enough. However if/when a point-tool is created

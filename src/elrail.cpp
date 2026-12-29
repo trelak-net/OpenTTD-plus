@@ -417,7 +417,7 @@ static void DrawRailCatenaryRailway(const TileInfo *ti)
 
 		if (IsBridgeAbove(ti->tile)) {
 			Track bridgetrack = AxisToTrack(GetBridgeAxis(ti->tile));
-			int height = GetBridgeHeight(GetNorthernBridgeEnd(ti->tile));
+			int height = GetBridgeHeightAbove(ti->tile);
 
 			if ((height <= GetTileMaxZ(ti->tile) + 1) &&
 					(i == _pcp_positions[bridgetrack][0] || i == _pcp_positions[bridgetrack][1])) {
@@ -463,7 +463,7 @@ static void DrawRailCatenaryRailway(const TileInfo *ti)
 
 	/* Don't draw a wire under a low bridge */
 	if (IsBridgeAbove(ti->tile) && !IsTransparencySet(TransparencyOption::Bridges)) {
-		int height = GetBridgeHeight(GetNorthernBridgeEnd(ti->tile));
+		int height = GetBridgeHeightAbove(ti->tile);
 
 		if (height <= GetTileMaxZ(ti->tile) + 1) return;
 	}

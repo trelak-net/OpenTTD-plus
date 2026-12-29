@@ -12,6 +12,9 @@
 
 #include "stdafx.h"
 #include "bridge.h"
+#include "rail_ramp.h"
+#include "rail_curve.h"
+#include "rail_cmd.h"
 #include "viewport_func.h"
 #include "command_func.h"
 #include "town.h"
@@ -75,7 +78,8 @@ void MarkBridgeDirty(TileIndex begin, TileIndex end, DiagDirection direction, ui
  */
 void MarkBridgeDirty(TileIndex tile)
 {
-	MarkBridgeDirty(tile, GetOtherTunnelBridgeEnd(tile), GetTunnelBridgeDirection(tile), GetBridgeHeight(tile));
+	const auto end = GetOtherTunnelBridgeEnd(tile);
+	MarkBridgeDirty(tile, end, GetTunnelBridgeDirection(tile), std::max(GetBridgeHeight(tile), GetBridgeHeight(end)));
 }
 
 /** Reset the data been eventually changed by the grf loaded. */
@@ -297,6 +301,75 @@ static CommandCost CheckBuildAbove(TileIndex tile, DoCommandFlags flags, Axis ax
 	return Command<Commands::LandscapeClear>::Do(flags, tile);
 }
 
+/** Build one straight rail ramp. Keep native bridge ownership, pathfinding,
+ * reservations and removal. Only the two heads store the ramp marker. */
+CommandCost CmdBuildRailRamp(DoCommandFlags flags, TileIndex end, TileIndex start, RailType type)
+{
+	if (!ValParamRailType(type) || !SupportsRailCurves(type)) return CommandCost(STR_ERROR_INCOMPATIBLE_RAIL_TYPES);
+	if (!IsValidTile(start) || !IsValidTile(end)) return CMD_ERROR;
+	if (TileX(start) != TileX(end) && TileY(start) != TileY(end)) return CommandCost(STR_ERROR_START_AND_END_MUST_BE_IN);
+	if (start == end || GetTileMaxZ(start) == GetTileMaxZ(end)) return CommandCost(STR_ERROR_RAIL_RAMP_END);
+	if (GetTunnelBridgeLength(start, end) == 0) return CommandCost(STR_ERROR_RAIL_RAMP_STEEP);
+
+	const RailRamp ramp(start, end);
+	if (ramp.length < 2 * std::abs(ramp.rise)) return CommandCost(STR_ERROR_RAIL_RAMP_STEEP);
+	if (ramp.length > _settings_game.construction.max_bridge_length) return CommandCost(STR_ERROR_BRIDGE_TOO_LONG);
+	const auto dir = AxisToDiagDir(ramp.axis);
+	const auto delta = TileOffsByDiagDir(dir);
+	CommandCost cost(ExpensesType::Construction, (ramp.length + 2) * RailBuildCost(type));
+
+	for (auto tile = ramp.north;; tile += delta) {
+		if (!IsValidTile(tile)) return CommandCost(STR_ERROR_BRIDGE_THROUGH_MAP_BORDER);
+		if (IsBridgeAbove(tile) || IsBridgeTile(tile)) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
+		const bool head = tile == ramp.north || tile == ramp.south;
+		const auto [slope, z] = GetTilePixelSlope(tile);
+		const auto edge = [&](DiagDirection side) {
+			auto [a, b] = GetSlopePixelZOnEdge(slope, side, z);
+			return std::max(a, b) / static_cast<int>(TILE_HEIGHT);
+		};
+		bool fill = head;
+		if (head) {
+			const auto outside = tile == ramp.north ? ReverseDiagDir(dir) : dir;
+			if (slope != SLOPE_FLAT && slope != InclinedSlope(outside)) return CommandCost(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
+		} else {
+			const int i = ramp.Offset(tile);
+			if (ramp.EdgeLevel(i) < edge(ReverseDiagDir(dir)) || ramp.EdgeLevel(i + 1) < edge(dir)) return CommandCost(STR_ERROR_RAIL_RAMP_GROUND);
+			const int height = ramp.ClearanceLevel(tile);
+			if (height >= GetTileZ(tile) + _settings_game.construction.max_bridge_height) return CommandCost(STR_ERROR_BRIDGE_TOO_HIGH_FOR_TERRAIN);
+			fill = height <= GetTileMaxZ(tile);
+			if (!fill) {
+				if (IsTileType(tile, TileType::TunnelBridge)) return CommandCost(STR_ERROR_MUST_DEMOLISH_TUNNEL_FIRST);
+				auto ret = CheckBuildAbove(tile, flags, ramp.axis, height);
+				if (ret.Failed()) return ret;
+				cost.AddCost(std::move(ret));
+				cost.AddCost(_price[Price::BuildBridge]);
+			}
+		}
+
+		if (fill) {
+			if (!IsTileType(tile, TileType::Clear) && !IsTileType(tile, TileType::Trees)) return CommandCost(STR_ERROR_RAIL_RAMP_FILL);
+			auto ret = Command<Commands::LandscapeClear>::Do(flags, tile);
+			if (ret.Failed()) return ret;
+			cost.AddCost(std::move(ret));
+			if (!head || slope != SLOPE_FLAT) cost.AddCost(_price[Price::BuildFoundation]);
+		}
+		if (tile == ramp.south) break;
+	}
+
+	if (flags.Test(DoCommandFlag::Execute)) {
+		const CompanyID owner = _current_company;
+		MakeRailBridgeRamp(ramp.north, owner, 0, dir, type, true);
+		MakeRailBridgeRamp(ramp.south, owner, 0, ReverseDiagDir(dir), type, true);
+		for (auto tile = ramp.north + delta; tile != ramp.south; tile += delta) SetBridgeMiddle(tile, ramp.axis);
+		if (auto *c = Company::GetIfValid(owner)) c->infrastructure.rail[type] += (ramp.length + 2) * TUNNELBRIDGE_TRACKBIT_FACTOR;
+		DirtyCompanyInfrastructureWindows(owner);
+		MarkBridgeDirty(ramp.north);
+		AddSideToSignalBuffer(ramp.north, DiagDirection::Invalid, owner);
+		YapfNotifyTrackLayoutChange(ramp.north, AxisToTrack(ramp.axis));
+	}
+	return cost;
+}
+
 /**
  * Build a Bridge
  * @param flags type of operation
@@ -393,6 +466,7 @@ CommandCost CmdBuildBridge(DoCommandFlags flags, TileIndex tile_end, TileIndex t
 	if (IsBridgeTile(tile_start) && IsBridgeTile(tile_end) &&
 			GetOtherBridgeEnd(tile_start) == tile_end &&
 			GetTunnelBridgeTransportType(tile_start) == transport_type) {
+		if (IsRailRampHead(tile_start)) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
 		/* Replace a current bridge. */
 
 		switch (transport_type) {
@@ -490,7 +564,7 @@ CommandCost CmdBuildBridge(DoCommandFlags flags, TileIndex tile_end, TileIndex t
 
 			if (direction == GetBridgeAxis(tile)) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
 
-			if (z_start + 1 == GetBridgeHeight(GetNorthernBridgeEnd(tile))) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
+			if (GetRailRampHead(tile) != INVALID_TILE || z_start + 1 == GetBridgeHeightAbove(tile)) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
 		}
 
 		TileIndexDiff delta = TileOffsByAxis(direction);
@@ -975,7 +1049,7 @@ static CommandCost DoClearBridge(TileIndex tile, DoCommandFlags flags)
 		/* read this value before actual removal of bridge */
 		bool rail = GetTunnelBridgeTransportType(tile) == TransportType::Rail;
 		Owner owner = GetTileOwner(tile);
-		int height = GetBridgeHeight(tile);
+		int height = std::max(GetBridgeHeight(tile), GetBridgeHeight(endtile));
 		Train *v = nullptr;
 
 		if (rail && HasTunnelBridgeReservation(tile)) {
@@ -1466,6 +1540,11 @@ static void DrawTile_TunnelBridge(TileInfo *ti)
 			DrawGroundSprite(SPR_FLAT_SNOW_DESERT_TILE + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
 		}
 
+		if (IsRailRampHead(ti->tile)) {
+			AddRailRampTile(RailRamp(ti->tile, GetOtherBridgeEnd(ti->tile)), ti->tile, GetRailType(ti->tile));
+			return;
+		}
+
 		/* draw ramp */
 
 		/* Draw Trambits and PBS Reservation as SpriteCombine */
@@ -1623,6 +1702,10 @@ void DrawBridgeMiddle(const TileInfo *ti, BridgePillarFlags blocked_pillars)
 
 	TileIndex rampnorth = GetNorthernBridgeEnd(ti->tile);
 	TileIndex rampsouth = GetSouthernBridgeEnd(ti->tile);
+	if (IsRailRampHead(rampnorth)) {
+		if (!IsInvisibilitySet(TransparencyOption::Bridges)) AddRailRampTile(RailRamp(rampnorth, rampsouth), ti->tile, GetRailType(rampnorth));
+		return;
+	}
 	TransportType transport_type = GetTunnelBridgeTransportType(rampsouth);
 	Axis axis = GetBridgeAxis(ti->tile);
 	BridgePillarFlags pillars;
@@ -1719,6 +1802,7 @@ void DrawBridgeMiddle(const TileInfo *ti, BridgePillarFlags blocked_pillars)
 /** @copydoc GetSlopePixelZProc */
 static int GetSlopePixelZ_TunnelBridge(TileIndex tile, uint x, uint y, bool ground_vehicle)
 {
+	if (ground_vehicle && IsRailRampHead(tile)) return GetTileMaxZ(tile) * TILE_HEIGHT;
 	auto [tileh, z] = GetTilePixelSlope(tile);
 
 	x &= 0xF;
@@ -1762,7 +1846,8 @@ static void GetTileDesc_TunnelBridge(TileIndex tile, TileDesc &td)
 	if (IsTunnel(tile)) {
 		td.str = (tt == TransportType::Rail) ? STR_LAI_TUNNEL_DESCRIPTION_RAILROAD : STR_LAI_TUNNEL_DESCRIPTION_ROAD;
 	} else { // IsBridge(tile)
-		td.str = (tt == TransportType::Water) ? STR_LAI_BRIDGE_DESCRIPTION_AQUEDUCT : GetBridgeSpec(GetBridgeType(tile))->transport_name[to_underlying(tt)];
+		td.str = IsRailRampHead(tile) ? STR_RAIL_RAMP : (tt == TransportType::Water) ? STR_LAI_BRIDGE_DESCRIPTION_AQUEDUCT
+																					 : GetBridgeSpec(GetBridgeType(tile))->transport_name[to_underlying(tt)];
 	}
 	td.owner[0] = GetTileOwner(tile);
 
@@ -1803,7 +1888,7 @@ static void GetTileDesc_TunnelBridge(TileIndex tile, TileDesc &td)
 		td.rail_speed = rti->max_speed;
 		td.railtype = rti->strings.name;
 
-		if (!IsTunnel(tile)) {
+		if (!IsTunnel(tile) && !IsRailRampHead(tile)) {
 			uint16_t spd = GetBridgeSpec(GetBridgeType(tile))->speed;
 			/* rail speed special-cases 0 as unlimited, hides display of limit etc. */
 			if (spd == UINT16_MAX) spd = 0;
@@ -2025,7 +2110,7 @@ static VehicleEnterTileStates VehicleEnterTile_TunnelBridge(Vehicle *v, TileInde
 			}
 		}
 	} else { // IsBridge(tile)
-		if (v->type != VehicleType::Ship) {
+		if (v->type != VehicleType::Ship && !IsRailRampHead(tile)) {
 			/* modify speed of vehicle */
 			uint16_t spd = GetBridgeSpec(GetBridgeType(tile))->speed;
 
@@ -2100,6 +2185,7 @@ static VehicleEnterTileStates VehicleEnterTile_TunnelBridge(Vehicle *v, TileInde
 /** @copydoc TerraformTileProc */
 static CommandCost TerraformTile_TunnelBridge(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new)
 {
+	if (IsRailRampHead(tile)) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
 	if (_settings_game.construction.build_on_slopes && AutoslopeEnabled() && IsBridge(tile) && GetTunnelBridgeTransportType(tile) != TransportType::Water) {
 		DiagDirection direction = GetTunnelBridgeDirection(tile);
 		Axis axis = DiagDirToAxis(direction);
@@ -2127,6 +2213,7 @@ static CommandCost CheckBuildAbove_TunnelBridge(TileIndex tile, DoCommandFlags f
 {
 	if (IsTunnel(tile)) return CommandCost();
 
+	if (IsRailRampHead(tile)) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
 	if (axis != DiagDirToAxis(GetTunnelBridgeDirection(tile)) && height > GetBridgeHeight(tile)) {
 		return CommandCost();
 	}

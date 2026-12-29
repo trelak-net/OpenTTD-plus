@@ -35,6 +35,7 @@
 #include "zoom_func.h"
 #include "rail_cmd.h"
 #include "rail_curve.h"
+#include "rail_ramp.h"
 #include "landscape_cmd.h"
 #include "terraform_cmd.h"
 #include "object_cmd.h"
@@ -225,6 +226,13 @@ bool GUIPlaceProcDragXY(ViewportDragDropSelectionProcess proc, TileIndex start_t
 
 	switch (proc) {
 		case DDSP_DEMOLISH_AREA:
+			if (start_tile == end_tile) {
+				const auto ramp = PickRailRamp(start_tile, _tile_fract_coords);
+				if (ramp != INVALID_TILE) {
+					Command<Commands::ClearArea>::Post(STR_ERROR_CAN_T_CLEAR_THIS_AREA, CcPlaySound_EXPLOSION, ramp, ramp, false);
+					break;
+				}
+			}
 			if (start_tile == end_tile && GetRailCurveLocations(start_tile).size() == 2) {
 				const auto track = PickRailCurveTrack(start_tile, _tile_fract_coords);
 				Command<Commands::RemoveRail>::Post(STR_ERROR_CAN_T_CLEAR_THIS_AREA, CcPlaySound_EXPLOSION, start_tile, track);

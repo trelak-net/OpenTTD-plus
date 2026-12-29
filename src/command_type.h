@@ -382,6 +382,8 @@ enum class Commands : uint8_t {
 
 	BuildRailCurve, ///< Build one level railway curve.
 
+	BuildRailRamp, ///< Connect two rail levels with a straight incline.
+
 	End, ///< @important Must ALWAYS be on the end of this list!! (period)
 };
 

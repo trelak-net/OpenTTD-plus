@@ -333,6 +333,8 @@ protected: // These functions should not be called outside acceleration code.
 		return GetRailTypeInfo(GetRailType(this->tile))->max_speed;
 	}
 
+	int64_t GetRampResistance() const;
+
 	/**
 	 * Returns the curve speed modifier of this vehicle.
 	 * @return Current curve speed modifier, in fixed-point binary representation with 8 fractional bits.

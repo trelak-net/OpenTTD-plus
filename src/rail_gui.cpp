@@ -9,6 +9,8 @@
 
 #include "stdafx.h"
 #include "rail_curve.h"
+#include "rail_ramp.h"
+#include "landscape_cmd.h"
 #include "rail_curve_gui.h"
 #include "palette_func.h"
 #include "gui.h"
@@ -463,6 +465,7 @@ struct BuildRailToolbarWindow : Window {
 	void Close([[maybe_unused]] int data = 0) override
 	{
 		if (this->IsWidgetLowered(WID_RAT_CURVE)) ClearRailCurvePreview();
+		if (this->IsWidgetLowered(WID_RAT_RAMP)) ClearRailRampPreview();
 		if (this->IsWidgetLowered(WID_RAT_BUILD_STATION)) SetViewportCatchmentStation(nullptr, true);
 		if (this->IsWidgetLowered(WID_RAT_BUILD_WAYPOINT)) SetViewportCatchmentWaypoint(nullptr, true);
 		if (_settings_client.gui.link_terraform_toolbar) CloseWindowById(WindowClass::ScenarioGenerateLandscape, 0, false);
@@ -499,9 +502,10 @@ struct BuildRailToolbarWindow : Window {
 
 		bool can_build = CanBuildVehicleInfrastructure(VehicleType::Train);
 		for (const WidgetID widget : can_build_widgets) this->SetWidgetDisabledState(widget, !can_build);
-		const bool disable_curves = !can_build || !SupportsRailCurves(this->railtype);
-		this->SetWidgetDisabledState(WID_RAT_CURVE, disable_curves);
-		this->SetWidgetDisabledState(WID_RAT_CURVE_SHAPE, disable_curves);
+		const bool disable_special_tracks = !can_build || !SupportsRailCurves(this->railtype);
+		this->SetWidgetDisabledState(WID_RAT_CURVE, disable_special_tracks);
+		this->SetWidgetDisabledState(WID_RAT_RAMP, disable_special_tracks);
+		this->SetWidgetDisabledState(WID_RAT_CURVE_SHAPE, disable_special_tracks);
 		if (!can_build) {
 			CloseWindowById(WindowClass::BuildSignal, TransportType::Rail);
 			CloseWindowById(WindowClass::BuildStation, TransportType::Rail);
@@ -558,6 +562,7 @@ struct BuildRailToolbarWindow : Window {
 			case WID_RAT_BUILD_X:
 			case WID_RAT_BUILD_EW:
 			case WID_RAT_BUILD_Y:
+			case WID_RAT_RAMP:
 			case WID_RAT_CURVE:
 			case WID_RAT_AUTORAIL:
 			case WID_RAT_BUILD_WAYPOINT:
@@ -624,6 +629,7 @@ struct BuildRailToolbarWindow : Window {
 			case WID_RAT_BUILD_X: return GetRailTypeInfo(_cur_railtype)->cursor.rail_swne;
 			case WID_RAT_BUILD_EW: return GetRailTypeInfo(_cur_railtype)->cursor.rail_ew;
 			case WID_RAT_BUILD_Y: return GetRailTypeInfo(_cur_railtype)->cursor.rail_nwse;
+			case WID_RAT_RAMP:
 			case WID_RAT_CURVE:
 			case WID_RAT_AUTORAIL: return GetRailTypeInfo(_cur_railtype)->cursor.autorail;
 			case WID_RAT_DEMOLISH: return ANIMCURSOR_DEMOLISH;
@@ -650,6 +656,7 @@ struct BuildRailToolbarWindow : Window {
 			case WID_RAT_BUILD_X: return HT_LINE | HT_DIR_X;
 			case WID_RAT_BUILD_EW: return HT_LINE | HT_DIR_HL;
 			case WID_RAT_BUILD_Y: return HT_LINE | HT_DIR_Y;
+			case WID_RAT_RAMP:
 			case WID_RAT_CURVE:
 				return HT_RECT;
 			case WID_RAT_AUTORAIL: return HT_RAIL;
@@ -665,10 +672,24 @@ struct BuildRailToolbarWindow : Window {
 		}
 	}
 
-	/** Use the same arch for the rails, monorail beam and maglev guideway. */
+	/** Draw the curve and ramp tools on the toolbar pixel grid. */
 	void DrawWidget(const Rect &r, WidgetID widget) const override
 	{
-		if (widget != WID_RAT_CURVE) return;
+		if (widget != WID_RAT_CURVE && widget != WID_RAT_RAMP) return;
+		static constexpr std::string_view ramp[] = {
+			"              ####  ",
+			"            ##+bb+##",
+			"          ##+bb++#-#",
+			"        ##+bb++#-#-#",
+			"      ##+bb++#-# #t#",
+			"    ##+bb++#-#t# #t#",
+			"  ##+bb++#-# #t# ###",
+			"##+bb++#-#t# #t#    ",
+			"#+b++#-# #t# ###    ",
+			" #+#-#t# ###        ",
+			"  #tt###            ",
+			"   ###              ",
+		};
 		static constexpr std::string_view rail[] = {
 			"       ##  ##       ",
 			"    ## #b  b# ##    ",
@@ -711,8 +732,9 @@ struct BuildRailToolbarWindow : Window {
 			" ##              ## ",
 			"                    ",
 		};
-		const auto &icon = this->railtype == RAILTYPE_MONO ? mono : this->railtype == RAILTYPE_MAGLEV ? maglev
-																									  : rail;
+		const auto &icon = widget == WID_RAT_RAMP ? ramp : this->railtype == RAILTYPE_MONO ? mono
+				: this->railtype == RAILTYPE_MAGLEV                                        ? maglev
+																						   : rail;
 		const int scale = ScaleGUITrad(1);
 		const int offset = this->IsWidgetLowered(widget) ? scale : 0;
 		const int x = CentreBounds(r.left, r.right, 20 * scale) + offset;
@@ -823,6 +845,17 @@ struct BuildRailToolbarWindow : Window {
 				VpStartPlaceSizing(tile, VPM_FIX_X | VPM_RAILDIRS, DDSP_PLACE_RAIL);
 				break;
 
+			case WID_RAT_RAMP:
+				if (_remove_button_clicked) {
+					const auto ramp = PickRailRamp(tile, _tile_fract_coords);
+					const auto head = GetRailRampHead(ramp != INVALID_TILE ? ramp : tile);
+					if (head != INVALID_TILE) Command<Commands::LandscapeClear>::Post(STR_ERROR_CAN_T_REMOVE_RAILROAD_TRACK, CcPlaySound_CONSTRUCTION_RAIL, head);
+				} else {
+					VpStartPlaceSizing(tile, VPM_X_OR_Y, DDSP_BUILD_RAIL_RAMP);
+					UpdateRailRampTargets(tile, this->railtype, *GetMainWindow()->viewport);
+				}
+				break;
+
 			case WID_RAT_CURVE:
 				if (_remove_button_clicked) {
 					const auto track = PickRailCurveTrack(tile, _tile_fract_coords);
@@ -877,6 +910,15 @@ struct BuildRailToolbarWindow : Window {
 
 	void OnPlaceDrag(ViewportPlaceMethod select_method, [[maybe_unused]] ViewportDragDropSelectionProcess select_proc, [[maybe_unused]] Point pt) override
 	{
+		if (select_proc == DDSP_BUILD_RAIL_RAMP) {
+			const auto start = TileVirtXY(_thd.selstart.x, _thd.selstart.y);
+			UpdateRailRampTargets(start, this->railtype, *GetMainWindow()->viewport);
+			VpSelectTilesWithMethod(pt.x, pt.y, select_method);
+			const auto end = pt.x == -1 ? INVALID_TILE : TileVirtXY(_thd.selend.x, _thd.selend.y);
+			const bool valid = SetRailRampPreview(start, end, this->railtype);
+			SetSelectionRed(end != INVALID_TILE && end != start && !valid);
+			return;
+		}
 		if (select_proc == DDSP_BUILD_RAIL_CURVE) {
 			const auto start = TileVirtXY(_thd.selstart.x, _thd.selstart.y);
 			UpdateRailCurveTargets(start, this->railtype, *GetMainWindow()->viewport, this->shape);
@@ -909,6 +951,14 @@ struct BuildRailToolbarWindow : Window {
 
 	void OnPlaceMouseUp([[maybe_unused]] ViewportPlaceMethod select_method, ViewportDragDropSelectionProcess select_proc, [[maybe_unused]] Point pt, TileIndex start_tile, TileIndex end_tile) override
 	{
+		if (select_proc == DDSP_BUILD_RAIL_RAMP) {
+			ClearRailRampPreview();
+			SetSelectionRed(false);
+			if (pt.x != -1 && start_tile != end_tile) {
+				Command<Commands::BuildRailRamp>::Post(STR_ERROR_CAN_T_BUILD_RAILROAD_TRACK, CcPlaySound_CONSTRUCTION_RAIL, end_tile, start_tile, this->railtype);
+			}
+			return;
+		}
 		if (select_proc == DDSP_BUILD_RAIL_CURVE) {
 			ClearRailCurvePreview();
 			SetSelectionRed(false);
@@ -980,6 +1030,7 @@ struct BuildRailToolbarWindow : Window {
 
 	void OnPlaceObjectAbort() override
 	{
+		ClearRailRampPreview();
 		ClearRailCurvePreview();
 		if (this->IsWidgetLowered(WID_RAT_BUILD_STATION)) SetViewportCatchmentStation(nullptr, true);
 		if (this->IsWidgetLowered(WID_RAT_BUILD_WAYPOINT)) SetViewportCatchmentWaypoint(nullptr, true);
@@ -1094,6 +1145,8 @@ static constexpr std::initializer_list<NWidgetPart> _nested_build_rail_widgets =
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetToolTip(STR_RAIL_TOOLBAR_TOOLTIP_CURVE), EndContainer(),
 		NWidget(WWT_DROPDOWN, Colours::DarkGreen, WID_RAT_CURVE_SHAPE),
 						SetFill(0, 1), SetToolTip(STR_RAIL_TOOLBAR_TOOLTIP_CURVE),
+		NWidget(WWT_PANEL, Colours::DarkGreen, WID_RAT_RAMP),
+						SetFill(0, 1), SetToolbarMinimalSize(1), SetToolTip(STR_RAIL_TOOLBAR_TOOLTIP_RAMP), EndContainer(),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_AUTORAIL),
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_IMG_AUTORAIL, STR_RAIL_TOOLBAR_TOOLTIP_BUILD_AUTORAIL),
 

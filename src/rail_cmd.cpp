@@ -1094,7 +1094,7 @@ CommandCost CmdBuildTrainDepot(DoCommandFlags flags, TileIndex tile, RailType ra
 		if (cost.Failed()) return cost;
 
 		if (IsBridgeAbove(tile)) {
-			int height_diff = GetTileMaxZ(tile) + MINIMAL_DEPOT_BRIDGE_HEIGHT - GetBridgeHeight(GetSouthernBridgeEnd(tile));
+			int height_diff = GetTileMaxZ(tile) + MINIMAL_DEPOT_BRIDGE_HEIGHT - GetBridgeHeightAbove(tile);
 			if (height_diff > 0) return CommandCostWithParam(STR_ERROR_BRIDGE_TOO_LOW_FOR_TRAIN_DEPOT, height_diff * TILE_HEIGHT_STEP);
 		}
 
@@ -1654,7 +1654,7 @@ CommandCost CmdConvertRail(DoCommandFlags flags, TileIndex tile, TileIndex area_
 
 	auto tilearea = CreateOrthoDiagonalArea(area_end, area_start, diagonal);
 	for (TileIndex cur_tile : tilearea) {
-		if (GetRailCurve(cur_tile) && !SupportsRailCurves(totype)) continue;
+		if (!SupportsRailCurves(totype) && (GetRailCurve(cur_tile) || IsRailRampHead(cur_tile))) continue;
 		TileType tt = GetTileType(cur_tile);
 
 		/* Check if there is any track on tile */

@@ -29,6 +29,7 @@ enum RailToolbarWidgets : WidgetID {
 	WID_RAT_BUILD_TUNNEL,   ///< Build a tunnel.
 	WID_RAT_REMOVE,         ///< Bulldozer to remove rail.
 	WID_RAT_CONVERT_RAIL,   ///< Convert other rail to this type.
+	WID_RAT_RAMP,           ///< Build a straight railway ramp.
 	WID_RAT_CURVE_SHAPE,    ///< Select the curve for the next drag.
 };
 

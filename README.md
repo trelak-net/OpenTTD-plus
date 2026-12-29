@@ -4,6 +4,22 @@
 
 OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD). It uses the original isometric map and tile-based construction tools.
 
+## Build a straight rail ramp
+
+1. Load the [valley before construction](docs/openttd-plus/ramps/valley.sav). Open **Railroad Construction** and select the sloping track just to the right of the curve list.
+2. Hold the left mouse button on tile `(17, 22)` and drag along the same map axis to `(34, 22)`. Blue outlines show the available end tiles. The yellow edges show the proposed ramp.
+3. Check the grade and the two levels beside the pointer. Release to build or press **Esc** to cancel. You can also [drag downhill](docs/openttd-plus/ramps/downhill.png).
+
+[![Preview of a 16-tile incline from level 1 to level 3](docs/openttd-plus/images/straight-gradients.png)](docs/openttd-plus/images/straight-gradients.png)
+
+Each end takes one tile and connects to ordinary track at a whole level. The game calculates the grade from the tiles between the ends. Allow at least two tiles per level. In this example the track rises two levels in 16 tiles, which gives a grade of **1:8**.
+
+The embankment becomes a viaduct where the entire tile has at least one level of clearance. You can build a road, track or canal below the deck before or after you build the ramp. To remove the ramp, select **Demolish** and click any part of it. The routes below stay in place.
+
+| [Two trains at the crossing](docs/openttd-plus/ramps/crossing.sav) | [All four rail types](docs/openttd-plus/ramps/rail-types.sav) |
+|---|---|
+| [![Electric train above a canal and a second train on the lower track](docs/openttd-plus/ramps/crossing.png)](docs/openttd-plus/ramps/crossing.png) | [![Rail, electric rail, monorail and maglev on parallel ramps](docs/openttd-plus/ramps/rail-types.png)](docs/openttd-plus/ramps/rail-types.png) |
+
 ## Build a level curve
 
 1. Open **Railroad Construction**. Select the arch for a **90°** curve or choose **45°**, **90°**, **135°**, **180°** or **S** from the list next to it. The list also activates the tool.
@@ -81,9 +97,9 @@ Use the [build instructions](COMPILING.md) to compile the game. Select **New Gam
 
 [![OpenTTD++ title screen](docs/openttd-plus/images/intro.png)](docs/openttd-plus/images/intro.png)
 
-## Check the curves
+## Check the curves and ramps
 
-With OpenGFX installed, run the tests from the project directory. They check the preview, construction, conversion, demolition and train movements. They also compare pixels at the ends of 90° turns and the exits of 45° turns with straight track sprites at normal, 2× and 4× zoom.
+With OpenGFX installed, run the tests from the project directory. The ramp tests include a return trip on each rail type, a train on the lower track, a save and reload during the climb, and a pixel comparison in both drawing orders. They check the preview, construction, conversion, demolition and train movements. They also compare pixels at the ends of 90° turns and the exits of 45° turns with straight track sprites at normal, 2× and 4× zoom.
 
 ```sh
 cmake -S . -B build -DOPTION_RAIL_CURVE_TEST=ON
@@ -105,7 +121,7 @@ Load the [nine updated layouts](docs/openttd-plus/curves/clearance/clear.sav) or
 
 ## Project guide
 
-- [OpenTTD++ roadmap](docs/openttd-plus/ROADMAP.md) · [Stage 5.1 toolbar mock-up](docs/openttd-plus/images/straight-gradients.png)
+- [OpenTTD++ roadmap](docs/openttd-plus/ROADMAP.md) · [Straight rail ramps](#build-a-straight-rail-ramp)
 - [Previous prototype, screenshots and test maps](https://github.com/trelak-net/OpenTTD-plus/blob/hallucinated-rejected-main/README.md)
 - [Original design documents](docs/openttd-plus/README.md) (Polish)
 - [Original OpenTTD README](README-original.md) (English)

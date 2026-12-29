@@ -75,6 +75,15 @@ TileIndex GetNorthernBridgeEnd(TileIndex t);
 TileIndex GetSouthernBridgeEnd(TileIndex t);
 TileIndex GetOtherBridgeEnd(TileIndex t);
 
+/** Rail ramps use the bridge map layout. Bit 6 is free on rail heads and
+ * remains separate from the reservation in bit 4. */
+inline bool IsRailRampHead(Tile t)
+{
+	return IsBridgeTile(t) && GB(t.m5(), 2, 2) == to_underlying(TransportType::Rail) && HasBit(t.m5(), 6);
+}
+
+TileIndex GetRailRampHead(TileIndex tile);
+int GetBridgeHeightAbove(TileIndex tile);
 int GetBridgeHeight(TileIndex tile);
 /**
  * Get the height ('z') of a bridge in pixels.
@@ -166,10 +175,12 @@ inline void MakeRoadBridgeRamp(Tile t, Owner o, Owner owner_road, Owner owner_tr
  * @param bridgetype the type of bridge this bridge ramp belongs to
  * @param d          the direction this ramp must be facing
  * @param rt         the rail type of the bridge
+ * @param incline    use a variable deck height between the heads
  */
-inline void MakeRailBridgeRamp(Tile t, Owner o, BridgeType bridgetype, DiagDirection d, RailType rt)
+inline void MakeRailBridgeRamp(Tile t, Owner o, BridgeType bridgetype, DiagDirection d, RailType rt, bool incline = false)
 {
 	MakeBridgeRamp(t, o, bridgetype, d, TransportType::Rail);
+	AssignBit(t.m5(), 6, incline);
 	SetRailType(t, rt);
 }
 

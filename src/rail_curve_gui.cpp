@@ -11,6 +11,8 @@
 #include <numbers>
 #include <unordered_set>
 #include "rail_curve.h"
+#include "rail_ramp.h"
+#include "tunnelbridge_map.h"
 #include "rail_curve_gui.h"
 #include "viewport_func.h"
 #include "window_func.h"
@@ -469,7 +471,7 @@ void QueueCatenary(const RailCurve &line, const Rect &clip)
 	auto wired = [](TileIndex tile) {
 		if (!HasRailCatenaryDrawn(GetRailType(tile))) return false;
 		return !IsBridgeAbove(tile) || IsTransparencySet(TransparencyOption::Bridges) ||
-				GetBridgeHeight(GetNorthernBridgeEnd(tile)) > GetTileMaxZ(tile) + 1;
+				GetBridgeHeightAbove(tile) > GetTileMaxZ(tile) + 1;
 	};
 	for (size_t i = 0; i < line.steps.size();) {
 		size_t tile = i;
@@ -698,4 +700,79 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 		if (painter.clip.Contains(a.Pixel())) painter.Track(a, b, _preview_railtype, bounds, i, rails, nullptr);
 	}
 	for (const auto &pixel : rails) painter.Pixel(pixel.position.x, pixel.position.y, _curve_valid ? PC_LIGHT_YELLOW : PC_RED);
+}
+
+/** Project a flat rail sprite onto the incline. The two edges of adjacent
+ * tiles use the same height and the same half-open pixel interval. */
+void DrawRailRampTile(const RailRamp &ramp, TileIndex tile, RailType type, bool preview, ZoomLevel zoom)
+{
+	DrawPixelInfo dpi = *_cur_dpi;
+	dpi.left = UnScaleByZoom(dpi.left, zoom);
+	dpi.top = UnScaleByZoom(dpi.top, zoom);
+	dpi.width = UnScaleByZoom(dpi.width, zoom);
+	dpi.height = UnScaleByZoom(dpi.height, zoom);
+	dpi.zoom = ZoomLevel::Min;
+	AutoRestoreBackup current(_cur_dpi, &dpi);
+	const CurvePainter painter(zoom, {dpi.left, dpi.top, dpi.left + dpi.width, dpi.top + dpi.height});
+	const int offset = ramp.Offset(tile) * TILE;
+	const int z = ramp.PixelZ(offset);
+	const double grade = static_cast<double>(ramp.rise) * TILE_HEIGHT / ramp.length;
+	const double phase = ramp.start * static_cast<int>(TILE_HEIGHT) + grade * std::clamp(ramp.Offset(tile), 0, ramp.length) - z;
+	const int x0 = TileX(tile) * TILE, y0 = TileY(tile) * TILE;
+	const Point top{2 * (y0 - x0), x0 + y0 - z};
+	const int sign = ramp.axis == Axis::X ? -1 : 1;
+	const bool head = tile == ramp.north || tile == ramp.south;
+	const bool deck = !head && ramp.ClearanceLevel(tile) > GetTileMaxZ(tile);
+	const bool transparent = !preview && !head && IsTransparencySet(TransparencyOption::Bridges);
+	const auto [slope, ground] = GetTilePixelSlope(tile);
+	const double dz = head ? 0 : grade;
+	const Point normal = sign < 0 ? Point{0, UNIT} : Point{-UNIT, 0};
+	const Surface surface(type, {}, normal, normal);
+	const bool reserved = !preview && _settings_client.gui.show_track_reservation && HasTunnelBridgeReservation(ramp.north);
+	const auto *remap = reserved ? GetNonSprite(PALETTE_CRASH, SpriteType::Recolour) + 1 : nullptr;
+	auto paint = [&](int x, int y, PixelColour colour) {
+		if (!transparent || ((x + y) & 1) == 0) painter.Pixel(top.x + x, top.y + y, colour);
+	};
+
+	/* Invert the isometric projection at pixel centres. Each column ends
+	 * on the near face of the retaining wall or the underside of the deck. */
+	for (int x = -31; x <= 32; ++x) {
+		int bottom = -1;
+		const double dx = sign * (x - 0.5);
+		for (int y = 0; y < 33 - dz; ++y) {
+			const double along = (2 * (y + phase) + 1.5 + dx) * 8 / (32 - dz);
+			const double across = along - dx / 2;
+			if (along < 0 || along >= TILE || across < 3 || across >= 13) continue;
+			bottom = y;
+			const int row = y + static_cast<int>(std::round(phase + along * dz / TILE));
+			const double lateral = -sign * (across - 8);
+			const bool rim = std::abs(lateral) >= 4.25;
+			if (preview && rim) {
+				paint(x, y, PC_LIGHT_YELLOW);
+			} else if (std::abs(lateral) <= 3.65) {
+				const auto shade = surface.Sample(x, row, lateral);
+				if (shade != 0) paint(x, y, PixelColour{remap ? remap[shade] : shade});
+			} else if (!head || slope != SLOPE_FLAT) {
+				paint(x, y, GREY_SCALE(rim ? 9 : 5 + ((x ^ y) & 1)));
+			}
+		}
+		/* Extrude the near side only. A column that ends at a tile joint
+		 * continues on the next tile, regardless of sprite sorting order. */
+		constexpr int b = 13;
+		const double u = b + dx / 2;
+		if (bottom < 0 || u < 0 || u >= TILE || (head && slope == SLOPE_FLAT)) continue;
+		const int a = static_cast<int>(u);
+		const int land = ground + GetPartialPixelZ(sign < 0 ? a : b, sign < 0 ? b : a, slope);
+		const int height = std::max(0, z + static_cast<int>(std::round(phase + u * dz / TILE)) - land);
+		for (int row = 1; row <= height; ++row) {
+			if (deck && row > 3 && (a < 1 || a > 3)) break;
+			const bool joint = ((row + 1) % 3 == 0 || ((x + 4 * (row / 3)) & 7) == 0);
+			int shade = joint ? 4 : 6;
+			if (deck) {
+				static constexpr int fascia[] = {5, 2, 2, 4};
+				shade = row <= 4 ? fascia[row - 1] : 11 - 2 * a;
+			}
+			paint(x, bottom + row, GREY_SCALE(shade));
+		}
+	}
 }

@@ -111,6 +111,7 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 		int64_t incl = 0;
 
 		for (const T *u = T::From(this); u != nullptr; u = u->Next()) {
+			if constexpr (Type == VehicleType::Train) incl += u->GetRampResistance();
 			if (u->gv_flags.Test(GroundVehicleFlag::GoingUp)) {
 				incl += u->gcache.cached_slope_resistance;
 			} else if (u->gv_flags.Test(GroundVehicleFlag::GoingDown)) {

@@ -480,7 +480,7 @@ public:
 		int max_speed = INT_MAX; // no limit
 
 		/* Check for on-bridge speed limit */
-		if (!IsWaterTT() && IsBridgeTile(this->old_tile)) {
+		if (!IsWaterTT() && IsBridgeTile(this->old_tile) && !IsRailRampHead(this->old_tile)) {
 			int spd = GetBridgeSpec(GetBridgeType(this->old_tile))->speed;
 			if (IsRoadTT()) spd *= 2;
 			max_speed = std::min(max_speed, spd);

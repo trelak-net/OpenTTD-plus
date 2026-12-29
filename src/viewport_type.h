@@ -129,6 +129,7 @@ enum ViewportDragDropSelectionProcess : uint8_t {
 	DDSP_CREATE_WATER,         ///< Create a canal
 	DDSP_CREATE_RIVER,         ///< Create rivers
 	DDSP_PLANT_TREES,          ///< Plant trees
+	DDSP_BUILD_RAIL_RAMP,      ///< Drag between two rail levels.
 	DDSP_BUILD_RAIL_CURVE,     ///< Drag a level railway curve.
 	DDSP_BUILD_BRIDGE,         ///< Bridge placement
 	DDSP_BUILD_OBJECT,         ///< Build an object

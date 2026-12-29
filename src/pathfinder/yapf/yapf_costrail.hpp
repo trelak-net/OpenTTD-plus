@@ -97,6 +97,11 @@ public:
 
 	inline int SlopeCost(TileIndex tile, Trackdir td)
 	{
+		if (IsRailRampHead(tile)) {
+			if (GetTunnelBridgeDirection(tile) != TrackdirToExitdir(td)) return 0;
+			const int rise = GetTileMaxZ(GetOtherBridgeEnd(tile)) - GetTileMaxZ(tile);
+			return std::max(0, rise) * Yapf().PfGetSettings().rail_slope_penalty;
+		}
 		if (!stSlopeCost(tile, td)) return 0;
 		return Yapf().PfGetSettings().rail_slope_penalty;
 	}

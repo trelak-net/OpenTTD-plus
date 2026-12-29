@@ -10,7 +10,8 @@
 /** @defgroup SnowLineGroup Snowline functions and data structures */
 
 #include "stdafx.h"
-#include "bridge_map.h"
+#include <unordered_set>
+#include "tunnelbridge_map.h"
 #include "heightmap.h"
 #include "clear_map.h"
 #include "spritecache.h"
@@ -688,6 +689,8 @@ bool IsMapSurroundedByWater()
 CommandCost CmdLandscapeClear(DoCommandFlags flags, TileIndex tile)
 {
 	CommandCost cost(ExpensesType::Construction);
+	/* A low ramp occupies the ground even though its track is on the bridge layer. */
+	if (IsBridgeAbove(tile) && GetBridgeHeightAbove(tile) <= GetTileMaxZ(tile)) return CommandCost(STR_ERROR_RAIL_RAMP_FILL);
 	bool do_clear = false;
 	/* Test for stuff which results in water when cleared. Then add the cost to also clear the water. */
 	if (flags.Test(DoCommandFlag::ForceClearTile) && HasTileWaterClass(tile) && IsTileOnWater(tile) && !IsWaterTile(tile) && !IsCoastTile(tile)) {
@@ -760,7 +763,21 @@ std::tuple<CommandCost, Money> CmdClearArea(DoCommandFlags flags, TileIndex tile
 
 	if (tile != start_tile) flags.Set(DoCommandFlag::ForceClearTile);
 
-	for (TileIndex t : CreateOrthoDiagonalArea(tile, start_tile, diagonal)) {
+	/* Remember each footprint before removal clears the bridge flags.
+	 * A second selected tile on the same ramp must leave the road, track
+	 * or water underneath intact, also during a cost estimate. */
+	std::unordered_set<TileIndex> ramp_tiles;
+	for (TileIndex selected : CreateOrthoDiagonalArea(tile, start_tile, diagonal)) {
+		if (ramp_tiles.contains(selected)) continue;
+		auto t = selected;
+		const auto head = GetRailRampHead(t);
+		if (head != INVALID_TILE) {
+			t = head;
+			const auto end = GetOtherBridgeEnd(head);
+			const auto delta = TileOffsByDiagDir(GetTunnelBridgeDirection(head));
+			for (auto part = head; part != end; part += delta) ramp_tiles.insert(part);
+			ramp_tiles.insert(end);
+		}
 		CommandCost ret = Command<Commands::LandscapeClear>::Do(DoCommandFlags{flags}.Reset(DoCommandFlag::Execute), t);
 		if (ret.Failed()) {
 			last_error = std::move(ret);
@@ -780,11 +797,10 @@ std::tuple<CommandCost, Money> CmdClearArea(DoCommandFlags flags, TileIndex tile
 
 			/* draw explosion animation...
 			 * Disable explosions when game is paused. Looks silly and blocks the view. */
-			if ((t == tile || t == start_tile) && _pause_mode.None()) {
+			if ((selected == tile || selected == start_tile) && _pause_mode.None()) {
 				/* big explosion in two corners, or small explosion for single tiles */
-				CreateEffectVehicleAbove(TileX(t) * TILE_SIZE + TILE_SIZE / 2, TileY(t) * TILE_SIZE + TILE_SIZE / 2, 2,
-					TileX(tile) == TileX(start_tile) && TileY(tile) == TileY(start_tile) ? EV_EXPLOSION_SMALL : EV_EXPLOSION_LARGE
-				);
+				CreateEffectVehicleAbove(TileX(selected) * TILE_SIZE + TILE_SIZE / 2, TileY(selected) * TILE_SIZE + TILE_SIZE / 2, 2,
+						TileX(tile) == TileX(start_tile) && TileY(tile) == TileY(start_tile) ? EV_EXPLOSION_SMALL : EV_EXPLOSION_LARGE);
 			}
 		} else {
 			/* When we're at the clearing limit we better bail (unneed) testing as well. */

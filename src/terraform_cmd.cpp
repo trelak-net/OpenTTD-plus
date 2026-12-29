@@ -234,7 +234,8 @@ std::tuple<CommandCost, Money, TileIndex> CmdTerraformLand(DoCommandFlags flags,
 			if (pass == 0) {
 				/* Check if bridge would take damage */
 				if (IsBridgeAbove(t)) {
-					int bridge_height = GetBridgeHeight(GetSouthernBridgeEnd(t));
+					if (GetRailRampHead(t) != INVALID_TILE) return {CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST), 0, t};
+					int bridge_height = GetBridgeHeightAbove(t);
 
 					/* Check if bridge would take damage. */
 					if (direction == 1 && bridge_height <= z_max) {

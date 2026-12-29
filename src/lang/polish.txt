@@ -6539,3 +6539,12 @@ STR_BADGE_FILTER_ANY_LABEL                                      :Wszystkie {STRI
 STR_RAIL_TOOLBAR_TOOLTIP_CURVE                                  :{BLACK}Wybierz kształt i przeciągnij do niebieskiego pola na płaskim terenie. Przesuń kursor na drugą połowę ostatniego pola, aby zmienić stronę łuku. Wyburzenie jednego pola usuwa cały łuk.
 STR_ERROR_RAIL_CURVE_END                                        :przeciągnij do podświetlonego pola dla wybranego łuku
 STR_ERROR_RAIL_CURVE_CLEARANCE                                  :za mały odstęp między torami
+
+# Straight railway ramps
+STR_RAIL_RAMP                                                   :Rampa kolejowa
+STR_RAIL_TOOLBAR_TOOLTIP_RAMP                                   :{BLACK}Przeciągnij do niebieskiej kratki na innej wysokości. Przy dostatecznym prześwicie rampa biegnie nad drogami, torami i kanałami. Usuń dowolny fragment, aby usunąć całą rampę.
+STR_ERROR_RAIL_RAMP_END                                         :wybierz różne wysokości w jednej linii
+STR_ERROR_RAIL_RAMP_STEEP                                       :zostaw co najmniej dwie kratki na każdy poziom pomiędzy końcami
+STR_ERROR_RAIL_RAMP_GROUND                                      :rampa przecinałaby teren
+STR_ERROR_RAIL_RAMP_FILL                                        :ta kratka jest potrzebna na nasyp
+STR_MEASURE_RAIL_RAMP                                           :{BLACK}Nachylenie na {NUM} polach: {NUM}:{NUM}{}Z poziomu {NUM} na {NUM}
