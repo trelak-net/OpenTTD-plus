@@ -8,6 +8,7 @@
 /** @file rail_curve_gui.cpp Ground, rails and fences for surface alignments. */
 
 #include "stdafx.h"
+#include <numbers>
 #include <unordered_set>
 #include "rail_curve.h"
 #include "rail_curve_gui.h"
@@ -103,7 +104,6 @@ constexpr int TILE = TILE_SIZE;
 struct Section {
 	int x, y, z;
 	Point normal;
-	int overlap = 0;
 
 	Section(const CurvePoint &p)
 	{
@@ -164,14 +164,43 @@ bool OnConventionalTrack(int sx, int sy, int z)
 	return NearTrack(GetTrackBits(tile), x % TILE - TILE / 2, y % TILE - TILE / 2, 3);
 }
 
-/** A tile edge can cut through both rows of the rail head. Continue the
- * steel over the first two movement units of the connecting straight. */
-void JoinStraight(Section &s, int sign)
-{
-	const int x = s.x - sign * 2 * (s.normal.x + s.normal.y);
-	const int y = s.y + sign * (s.normal.y - s.normal.x);
-	if (OnConventionalTrack(x, y, s.z)) s.overlap = 2 * 4 * UNIT * UNIT;
-}
+/** On a half track the tile edge is diagonal to the running surface.
+ * Clip to the actual edge and let the last section fill the far corner. */
+struct CurveBounds {
+	Point origin;
+	DiagDirection exit;
+	size_t length;
+	bool high_entry;
+
+	explicit CurveBounds(const RailCurve &line)
+	{
+		this->length = line.path.size() - 1;
+		const auto entry = line.steps.front().entry;
+		this->high_entry = entry == DiagDirection::NE || entry == DiagDirection::NW;
+		const auto &p = line.path.back();
+		this->origin = {2 * (p.Y() - p.X()), p.X() + p.Y()};
+		const auto &step = line.steps.back();
+		this->exit = TrackdirToExitdir(TrackEnterdirToTrackdir(step.track, step.entry));
+	}
+
+	bool Contains(int x, int y) const
+	{
+		const int dx = x - this->origin.x * UNIT;
+		const int dy = y - this->origin.y * UNIT;
+		switch (this->exit) {
+			case DiagDirection::NE:
+				return 2 * dy >= dx;
+			case DiagDirection::SW:
+				return 2 * dy < dx;
+			case DiagDirection::NW:
+				return 2 * dy >= -dx;
+			case DiagDirection::SE:
+				return 2 * dy < -dx;
+			default:
+				NOT_REACHED();
+		}
+	}
+};
 
 /** Index only the visible surface samples. A fence needs clearance on both sides. */
 struct FenceClearance {
@@ -199,6 +228,147 @@ struct FenceClearance {
 			}
 		}
 		return true;
+	}
+};
+
+/** Read the six flat track sprites once in the base set's own palette.
+ * Extract the normal zoom level before the active blitter encodes it. */
+struct TrackTile final : SpriteEncoder {
+	uint8_t pixels[32][64]{};
+
+	bool Is32BppSupported() override { return false; }
+
+	Sprite *Encode(SpriteType, const SpriteLoader::SpriteCollection &sprites, SpriteAllocator &) override
+	{
+		const auto &s = sprites[ZoomLevel::Normal];
+		for (int y = 0; y < s.height; ++y) {
+			const int row = y + s.y_offs;
+			if (row < 0 || row >= 32) continue;
+			for (int x = 0; x < s.width; ++x) {
+				const int column = x + s.x_offs + 31;
+				if (column < 0 || column >= 64) continue;
+				const auto &pixel = s.data[y * s.width + x];
+				if (pixel.a != 0) this->pixels[row][column] = pixel.m;
+			}
+		}
+		return nullptr;
+	}
+
+	uint8_t At(int x, int y) const
+	{
+		return x >= -31 && x <= 32 && y >= 0 && y < 32 ? this->pixels[y][x + 31] : 0;
+	}
+};
+
+struct TrackTexture {
+	TrackTile tiles[6];
+
+	explicit TrackTexture(SpriteID base)
+	{
+		UniquePtrSpriteAllocator allocator;
+		for (uint i = 0; i < std::size(this->tiles); ++i) {
+			GetRawSprite(base + i, SpriteType::Normal, &allocator, &this->tiles[i]);
+		}
+	}
+
+	/** A diagonal track continues in the same sprite on the next tile. */
+	uint8_t Diagonal(int index, int x, int y, int sign) const
+	{
+		const auto &tile = this->tiles[index];
+		const auto colour = tile.At(x, y);
+		if (colour != 0) return colour;
+		const int direction = y < 16 ? 1 : -1;
+		return tile.At(x + direction * sign * 32, y + direction * 16);
+	}
+
+	/** On screen axes alternate between opposite corners of the tile.
+	 * The slanted tile boundary cuts across both edges of the track. */
+	uint8_t Half(int index, int x, int y) const
+	{
+		const auto colour = this->tiles[index].At(x, y);
+		if (colour != 0) return colour;
+		const int dx = x <= 0 ? 32 : -32;
+		const int dy = y < 16 ? 16 : -16;
+		return this->tiles[index ^ 1].At(x + dx, y + dy);
+	}
+};
+
+std::map<SpriteID, TrackTexture> textures;
+
+const TrackTexture &GetTexture(RailType type)
+{
+	const auto base = GetRailTypeInfo(type)->base_sprites.track_y;
+	return textures.try_emplace(base, base).first->second;
+}
+
+/** Map the signed distance from the centre line to a row of the nearest
+ * matching track sprite. Round across the rails only once. Independent
+ * rounding of the two screen axes breaks a diagonal rail into dots. */
+struct Surface {
+	const TrackTexture &texture;
+	RailType type;
+	Point origin;
+	double nx, ny;
+	bool along_y, diagonal, vertical;
+	double scale, centre, gauge;
+
+	Surface(RailType type, Point origin, Point a, Point b) : texture(GetTexture(type)), type(type), origin(origin),
+															 nx((a.x + b.x) / (2.0 * UNIT)), ny((a.y + b.y) / (2.0 * UNIT))
+	{
+		const double ax = std::abs(this->nx), ay = std::abs(this->ny);
+		this->along_y = ax > ay;
+		this->diagonal = std::max(ax, ay) > 2 * std::min(ax, ay);
+		this->vertical = this->nx * this->ny < 0;
+
+		/* The diagonal sprites use 11 quarter units between rail heads.
+		 * In the two edge views the same spacing is six columns or three
+		 * rows. Interpolate the gauge and beam height through the turn. */
+		const double f = std::min(1.0, 2 * ax * ay);
+		const double edge = this->diagonal ? 0 : 1;
+		this->gauge = std::lerp(11.0 / 8, 1.5 / std::numbers::sqrt2, f);
+		const double width = type == RAILTYPE_MAGLEV ? (this->vertical ? 2.65 : 3.18) : 2.83;
+		this->scale = std::lerp(3.625, width, edge) / std::lerp(3.625, width, f);
+		this->centre = this->vertical ? 0 : -(this->nx + this->ny) * f / 8;
+		if (type == RAILTYPE_MONO) {
+			this->centre = -(this->nx + this->ny) * std::lerp(this->along_y ? 0.5 : 0.625, 0.375, f);
+		}
+	}
+
+	uint8_t Sample(int x, int y, double lateral) const
+	{
+		/* Sample the ties or joints at the foot of the perpendicular.
+		 * This keeps each joint square to the local track direction. */
+		const double sx = x - 2 * (this->ny - this->nx) * lateral;
+		const double sy = y - (this->nx + this->ny) * lateral;
+		const double offset = (lateral - this->centre) * this->scale;
+		if (this->diagonal) {
+			const int sign = this->along_y ? 1 : -1;
+			double d = (this->along_y ? this->nx < 0 : this->ny > 0) ? offset : -offset;
+			if (this->type == RAILTYPE_MONO) d += this->along_y ? 0.5 : -0.625;
+			const double along = (2 * (sy + 0.75) + sign * (sx - 0.5)) / 4;
+			const int row = (static_cast<int>(std::floor(along - sign * d - 0.25)) & 15) + 8;
+			const int column = sign * 2 * (row - 16) + (this->along_y ? 2 : -1) + static_cast<int>(std::round(4 * d));
+			return this->texture.Diagonal(this->along_y ? 0 : 1, column, row, sign);
+		}
+		if (this->vertical) {
+			const int across = static_cast<int>(std::floor(1 + 2 * std::numbers::sqrt2 * (this->ny > 0 ? offset : -offset)));
+			const int along = static_cast<int>(std::round(sy)) + 8;
+			const bool right = ((along + (this->origin.x - 16) / 2) & 16) != 0;
+			return this->texture.Half(right ? 4 : 5, (right ? 16 : -16) + across, (along & 15) + 8);
+		}
+		const double bias = this->type == RAILTYPE_MONO ? -1.0 : -0.5;
+		const int across = static_cast<int>(std::floor(bias + std::numbers::sqrt2 * (this->nx > 0 ? offset : -offset)));
+		const int along = static_cast<int>(std::round(sx)) + 16;
+		const bool upper = ((along + 2 * (this->origin.y - 8)) & 32) == 0;
+		return this->texture.Half(upper ? 2 : 3, (along & 31) - 16, (upper ? 8 : 24) + across);
+	}
+
+	bool Highlight(double d) const
+	{
+		const double distance = std::abs(d - this->centre);
+		if (this->type == RAILTYPE_MAGLEV) return std::abs(distance * this->scale - 2.3) < 0.6;
+		if (this->type == RAILTYPE_MONO) return distance < 0.65;
+		return std::abs(distance - this->gauge) < 0.5;
 	}
 };
 
@@ -249,9 +419,11 @@ struct CurvePainter {
 
 	/** Sample across the bed between the two perpendiculars at the ends of the chord.
 	 * Inverse isometric projection gives the along-track and lateral distances in world units. */
-	void Track(const Section &a, const Section &b, std::vector<RailPixel> &rails, const uint8_t *remap) const
+	void Track(const Section &a, const Section &b, RailType type, const CurveBounds &bounds, size_t sample, std::vector<RailPixel> &rails, const uint8_t *remap) const
 	{
-		auto colour = [remap](PixelColour c) { return remap == nullptr ? c : PixelColour{remap[c.p]}; };
+		const Surface surface{type, bounds.origin, a.normal, b.normal};
+		const size_t remaining = bounds.length - sample;
+		const bool high_entry = sample == 0 && bounds.high_entry;
 		const Point p = a.Pixel(), q = b.Pixel();
 		const int left = std::min(p.x, q.x) - 11, top = std::min(p.y, q.y) - 6;
 		for (int y = top - (top & (this->step - 1)); y <= std::max(p.y, q.y) + 6; y += this->step) {
@@ -264,30 +436,23 @@ struct CurvePainter {
 				const int bx = 2 * (sy - b.y) - (sx - b.x), by = 2 * (sy - b.y) + (sx - b.x);
 				const int u = ax * a.normal.y - ay * a.normal.x;
 				const int v = by * b.normal.x - bx * b.normal.y;
-				if (u < -a.overlap || v <= -b.overlap) continue;
+				if (u < 0 || (high_entry && u == 0) || (v <= 0 && remaining > 2)) continue;
+				if (remaining <= TILE / 2 && !bounds.Contains(sx, sy + a.z)) continue;
 				const int da = ax * a.normal.x + ay * a.normal.y;
 				const int db = bx * b.normal.x + by * b.normal.y;
 				const int along = std::max(u, 0);
 				const double t = static_cast<double>(along) / std::max(1, along + std::max(v, 0));
-				const double d = std::abs(da + t * (db - da)) / (4 * UNIT * UNIT);
-				if (d > 3.65) continue;
-				const double rail = std::abs(d - 1.375);
-				const uint noise = TileHash(x * 299U, y * 137U);
-				if ((u < 0 || v <= 0) && rail >= 0.5) continue;
-				if (rail < 0.5) {
-					/* The sunlit side of a rail changes with the tangent. */
-					const bool along_y = std::abs(a.normal.x) > std::abs(a.normal.y);
-					const auto shade = (rail < 0.25 ? 7 : 5) - along_y;
-					rails.push_back({{x, y}, colour(GREY_SCALE(shade))});
-				} else if (OnConventionalTrack(sx, sy, a.z)) {
-					continue;
-				} else if (rail < 0.76) {
-					this->Pixel(x, y, colour(GREY_SCALE(1 + (noise & 1))));
-				} else if (d < 3.15 && t < 0.47) {
-					this->Pixel(x, y, colour(PixelColour{0x46}));
-				} else if (d < 3.15 + (noise & 7) / 14.0) {
-					static constexpr PixelColour gravel[] = {GREY_SCALE(2), GREY_SCALE(3), PixelColour{0x69}, PixelColour{0x70}};
-					this->Pixel(x, y, colour(gravel[(noise >> 3) & 3]));
+				const double d = (da + t * (db - da)) / (4 * UNIT * UNIT);
+				if (std::abs(d) > 3.65) continue;
+				const bool highlight = surface.Highlight(d);
+				if (!highlight && OnConventionalTrack(sx, sy, a.z)) continue;
+				const auto shade = surface.Sample(x, y + a.z / UNIT, d);
+				if (shade == 0) continue;
+				const PixelColour colour{remap == nullptr ? shade : remap[shade]};
+				if (highlight) {
+					rails.push_back({{x, y}, colour});
+				} else {
+					this->Pixel(x, y, colour);
 				}
 			}
 		}
@@ -363,7 +528,13 @@ void DrawSurfaceWire(Point from, Point to, ZoomLevel zoom)
 	}
 }
 
+void ClearRailCurveTextures()
+{
+	textures.clear();
+}
+
 static std::optional<RailCurve> _curve_preview;
+static RailType _preview_railtype = INVALID_RAILTYPE;
 static bool _curve_valid;
 static std::unordered_set<TileIndex> _curve_targets;
 static std::array<int, 8> _checked_runs{};
@@ -426,14 +597,14 @@ bool IsRailCurveHighlighted(TileIndex tile)
 /** Remove the route and all destination outlines on release or cancellation. */
 void ClearRailCurvePreview()
 {
-	SetRailCurvePreview(nullptr, false);
+	SetRailCurvePreview(nullptr, INVALID_RAILTYPE, false);
 	for (auto tile : _curve_targets) MarkTileDirtyByTile(tile);
 	_curve_targets.clear();
 	_checked_runs.fill(0);
 }
 
 /** Invalidate the old path even if the pointer only moved inside the end tile. */
-void SetRailCurvePreview(const RailCurve *curve, bool valid)
+void SetRailCurvePreview(const RailCurve *curve, RailType type, bool valid)
 {
 	auto dirty = [](const RailCurve &line) {
 		for (const auto &step : line.steps) MarkTileDirtyByTile(step.tile);
@@ -444,6 +615,7 @@ void SetRailCurvePreview(const RailCurve *curve, bool valid)
 		_curve_preview = *curve;
 		dirty(*curve);
 	}
+	_preview_railtype = type;
 	_curve_valid = valid;
 }
 
@@ -476,29 +648,29 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 		const auto &line = _rail_curves.at(id);
 		const auto &path = line.path;
 		QueueCatenary(line, painter.clip);
+		const CurveBounds bounds(line);
 		size_t step = 0;
 		for (size_t i = 0; i + 1 < path.size(); i += 2) {
 			const auto &p = path[i];
 			const auto &q = path[std::min(i + 2, path.size() - 1)];
 			Section a(p), b(q);
-			if (i == 0) JoinStraight(a, -1);
-			if (i + 3 >= path.size()) JoinStraight(b, 1);
 			const auto xy = a.Pixel();
 			if (!painter.clip.Contains(xy)) continue;
+			while (step + 1 < line.steps.size() && line.steps[step + 1].sample <= i) ++step;
+			const auto &part = line.steps[step];
+			const auto type = GetRailType(part.tile);
 			const uint8_t *remap = nullptr;
-			if (reservations) {
-				while (step + 1 < line.steps.size() && line.steps[step + 1].sample <= i) ++step;
-				const auto &part = line.steps[step];
-				if (GetRailReservationTrackBits(part.tile).Test(part.track)) remap = GetNonSprite(PALETTE_CRASH, SpriteType::Recolour) + 1;
-			}
+			if (reservations && GetRailReservationTrackBits(part.tile).Test(part.track)) remap = GetNonSprite(PALETTE_CRASH, SpriteType::Recolour) + 1;
 			if (zoom > ZoomLevel::Detail) {
 				const auto end = b.Pixel();
-				const auto colour = remap ? PixelColour{remap[GREY_SCALE(3).p]} : GREY_SCALE(3);
+				const auto base = GREY_SCALE(type == RAILTYPE_MAGLEV ? 7 : type == RAILTYPE_MONO ? 9
+																								 : 3);
+				const auto colour = remap ? PixelColour{remap[base.p]} : base;
 				GfxDrawLine(UnScaleByZoom(xy.x * ZOOM_BASE, zoom), UnScaleByZoom(xy.y * ZOOM_BASE, zoom),
 						UnScaleByZoom(end.x * ZOOM_BASE, zoom), UnScaleByZoom(end.y * ZOOM_BASE, zoom), colour, UnScaleByZoom(12 * ZOOM_BASE, zoom));
 				continue;
 			}
-			painter.Track(a, b, rails, remap);
+			painter.Track(a, b, type, bounds, i, rails, remap);
 			if (detail) {
 				clearance.tracks[p.Tile()].push_back({p.X(), p.Y()});
 				fences.push_back({p, q, GetTileOwner(id), FencePost(path, i), &q == &path.back()});
@@ -516,13 +688,14 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 	}
 	for (const auto &[p, shade] : rails) painter.Pixel(p.x, p.y, shade);
 
-	/* Draw the same sleepers and highlight both rails during the drag. */
+	/* Highlight the rails, centre beam or guideway edges during the drag. */
 	if (!preview) return;
 	rails.clear();
 	const auto &path = _curve_preview->path;
+	const CurveBounds bounds(*_curve_preview);
 	for (size_t i = 0; i + 1 < path.size(); i += 2) {
 		Section a(path[i]), b(path[std::min(i + 2, path.size() - 1)]);
-		if (painter.clip.Contains(a.Pixel())) painter.Track(a, b, rails, nullptr);
+		if (painter.clip.Contains(a.Pixel())) painter.Track(a, b, _preview_railtype, bounds, i, rails, nullptr);
 	}
 	for (const auto &pixel : rails) painter.Pixel(pixel.position.x, pixel.position.y, _curve_valid ? PC_LIGHT_YELLOW : PC_RED);
 }

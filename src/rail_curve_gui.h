@@ -22,9 +22,10 @@ struct CurvePoint;
 struct Viewport;
 struct RailCurve;
 
+void ClearRailCurveTextures();
 bool CurveCrossesFence(TileIndex tile, RailFenceOffset edge);
 void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp);
-void SetRailCurvePreview(const RailCurve *curve, bool valid);
+void SetRailCurvePreview(const RailCurve *curve, RailType type, bool valid);
 void UpdateRailCurveTargets(TileIndex start, RailType type, const Viewport &vp, RailCurveShape shape);
 bool IsRailCurveHighlighted(TileIndex tile);
 void ClearRailCurvePreview();

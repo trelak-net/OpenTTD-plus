@@ -9,6 +9,12 @@
 
 #include "stdafx.h"
 
+#include "blitter/factory.hpp"
+#include "core/backup_type.hpp"
+#include "gfx_func.h"
+#include "rail.h"
+#include "spritecache.h"
+#include "transparency.h"
 #include "rail_curve.h"
 #include "rail_curve_gui.h"
 #include "rail_map.h"
@@ -46,7 +52,7 @@ static void Require(bool ok, const char *message)
 	if (!ok) throw std::runtime_error(fmt::format("Tick {}. {}", TimerGameTick::counter, message));
 }
 
-static void FlatWorld()
+static void FlatWorld(int year = 1985)
 {
 	constexpr uint8_t bits = 6;
 	auto &creation = _settings_newgame.game_creation;
@@ -63,7 +69,7 @@ static void FlatWorld()
 	Require(company != nullptr, "Create company");
 	SetLocalCompany(company->index, true);
 	company->money = 3000000;
-	const auto day = TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{1985}, 0, 1);
+	const auto day = TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{year}, 0, 1);
 	TimerGameCalendar::SetDate(day, 0);
 	TimerGameEconomy::SetDate(TimerGameEconomy::Date{day.base()}, 0);
 	StartupEngines();
@@ -297,7 +303,11 @@ static void CheckParallelCurves()
 
 static VehicleID BuyTrain(TileIndex depot, TileIndex a, TileIndex b, RailType type)
 {
-	for (uint16_t engine : {27, 27, type == RAILTYPE_ELECTRIC ? 23 : 15}) {
+	/* Engine and passenger carriage IDs in the original vehicle set. */
+	static constexpr std::pair<int, int> stock[] = {{15, 27}, {23, 27}, {55, 57}, {84, 89}};
+	Require(SupportsRailCurves(type), "Unknown rolling stock");
+	const auto [locomotive, carriage] = stock[type];
+	for (int engine : {carriage, carriage, locomotive}) {
 		Require(Command<Commands::BuildVehicle>::Post(depot, EngineID(engine), true, INVALID_CARGO, ClientID::Invalid), "Buy rolling stock");
 	}
 	auto id = VehicleID::Invalid();
@@ -315,11 +325,10 @@ static VehicleID BuyTrain(TileIndex depot, TileIndex a, TileIndex b, RailType ty
 }
 
 /** Give each train one route between two stations. Both approaches end at the curve. */
-static VehicleID BuildService(uint radius)
+static VehicleID BuildService(uint radius, RailType type = RAILTYPE_ELECTRIC)
 {
 	const uint c = 18, d = c + radius;
 	const auto depot = TileXY(5, d), a = TileXY(9, d), b = TileXY(d, 9);
-	const auto type = radius == 6 ? RAILTYPE_RAIL : RAILTYPE_ELECTRIC;
 	Require(Command<Commands::BuildRailCurve>::Post(TileXY(d, c), TileXY(c, d), type, true, RailCurveShape::Arc90), "Curve");
 	Require(Command<Commands::BuildRailDepot>::Post(depot, type, DiagDirection::SW), "Depot");
 	Require(Command<Commands::BuildRailStation>::Post(a, type, Axis::X, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Station A");
@@ -413,6 +422,102 @@ static void CheckTrips(const std::array<VehicleID, N> &trains, const std::string
 	Require(saved && std::ranges::all_of(stops, [](int n) { return n >= 3; }), "Return trip");
 }
 
+/** Compare the full width of a straight tangent with the native track
+ * sprite in an off-screen palette buffer, including the tile boundary. */
+static void CheckTrackPixels(TileIndex start, TileIndex tile, RailType type)
+{
+	constexpr int width = 64, height = 32, base = ZOOM_BASE;
+	const auto track = TrackBitsToTrack(GetTrackBits(tile));
+	constexpr TrackIndexArray<uint> sprite = {1, 0, 2, 3, 5, 4};
+	const auto origin = RemapCoords(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE, GetTilePixelZ(tile));
+	Viewport vp{};
+	for (auto zoom : {ZoomLevel::Normal, ZoomLevel::In2x, ZoomLevel::In4x}) {
+		const int scale = UnScaleByZoom(base, zoom);
+		const int stride = width * scale;
+		std::vector<uint8_t> reference(static_cast<size_t>(stride) * height * scale), pixels(reference.size());
+		AutoRestoreBackup pitch(_screen.pitch, stride);
+		DrawPixelInfo dpi{reference.data(), 0, 0, stride, height * scale, stride, ZoomLevel::Min};
+		AutoRestoreBackup current(_cur_dpi, &dpi);
+		DrawSprite(GetRailTypeInfo(type)->base_sprites.track_y + sprite[track], PAL_NONE, 31 * scale, 0, nullptr, zoom);
+		dpi = {pixels.data(), origin.x - 31 * base, origin.y, width * base, height * base, stride, zoom};
+		AutoRestoreBackup wires(_settings_game.vehicle.disable_elrails, true);
+		DrawRailCurves({start}, vp);
+		int compared = 0;
+		for (int i = 0; i < stride * height * scale; ++i) {
+			const int x = (i % stride) / scale - 31, y = (i / stride) / scale;
+			/* Inverse isometric coordinates in quarters of a movement unit. */
+			const int u = 2 * y - x + 2, v = 2 * y + x + 1;
+			if (u < 0 || u >= 64 || v < 0 || v >= 64) continue;
+			if (IsDiagonalTrack(track)) {
+				const int along = track == Track::X ? u : v, across = track == Track::X ? v : u;
+				if ((along < 32) != (tile == start) || std::abs(across - 32) > 14) continue;
+			} else if (track == Track::Left) {
+				if (y < 18 || std::abs(x + 16) > 7) continue;
+			} else {
+				Require(track == Track::Lower, "Unexpected half track");
+				if (x > -4 || std::abs(y - 23) > 4) continue;
+			}
+			Require(reference[i] != 0 && pixels[i] == reference[i], "Tangent differs from straight sprite");
+			++compared;
+		}
+		Require(compared > 40 * scale * scale, "Missing tangent pixels");
+	}
+}
+
+static void CheckTangentPixels()
+{
+	GfxClearSpriteCache();
+	Require(BlitterFactory::SelectBlitter("8bpp-simple") != nullptr, "Palette blitter");
+	const auto start = TileXY(24, 24), end = TileXY(30, 30);
+	AutoRestoreBackup detail(_display_opt, DisplayOptions{});
+	for (auto type : {RAILTYPE_RAIL, RAILTYPE_ELECTRIC, RAILTYPE_MONO, RAILTYPE_MAGLEV}) {
+		for (bool side : {false, true}) {
+			Require(Command<Commands::BuildRailCurve>::Post(end, start, type, side, RailCurveShape::Arc90), "Tangent curve");
+			CheckTrackPixels(start, start, type);
+			CheckTrackPixels(start, end, type);
+			Require(Command<Commands::ClearArea>::Post(start, start, false), "Clear tangent curve");
+		}
+		for (auto exit : {TileXY(31, 27), TileXY(31, 21)}) {
+			Require(Command<Commands::BuildRailCurve>::Post(exit, start, type, true, RailCurveShape::Arc45), "Half track tangent");
+			CheckTrackPixels(start, exit, type);
+			Require(Command<Commands::ClearArea>::Post(start, start, false), "Clear half track tangent");
+		}
+	}
+	GfxClearSpriteCache();
+	BlitterFactory::SelectBlitter("null");
+}
+
+static void CheckGuideways()
+{
+	using Shape = RailCurveShape;
+	const auto start = TileXY(24, 24);
+	const auto original = Company::Get(_current_company)->infrastructure.rail;
+	for (auto type : {RAILTYPE_MONO, RAILTYPE_MAGLEV}) {
+		for (auto shape : {Shape::Arc45, Shape::Arc90, Shape::Arc135, Shape::Arc180, Shape::S}) {
+			const auto end = TileAddWrap(start, 7, RailCurveOffset(shape, 7));
+			Viewport vp{};
+			vp.virtual_left = -1024;
+			vp.virtual_top = 2048;
+			vp.virtual_width = vp.virtual_height = 2048;
+			UpdateRailCurveTargets(start, type, vp, shape);
+			Require(IsRailCurveHighlighted(end), "Guideway destination");
+			ClearRailCurvePreview();
+			for (bool side : {false, true}) {
+				Require(Command<Commands::BuildRailCurve>::Post(end, start, type, side, shape), "Build guideway");
+				const auto *curve = GetRailCurve(start);
+				Require(curve && curve->shape == shape, "Guideway shape");
+				for (const auto &step : curve->steps) Require(GetRailType(step.tile) == type, "Wrong rail type");
+				const auto &piece = curve->steps[curve->steps.size() / 2];
+				const auto other = type == RAILTYPE_MONO ? RAILTYPE_MAGLEV : RAILTYPE_MONO;
+				Require(Command<Commands::ConvertRail>::Post(piece.tile, piece.tile, other, false), "Partial conversion");
+				Require(GetRailType(piece.tile) == other && GetRailType(start) == type, "Conversion outside selection");
+				Require(Command<Commands::ClearArea>::Post(piece.tile, piece.tile, false), "Remove guideway");
+				Require(_rail_curves.empty() && Company::Get(_current_company)->infrastructure.rail == original, "Guideway accounting");
+			}
+		}
+	}
+}
+
 static void CheckService(const std::string &filename)
 {
 	FlatWorld();
@@ -420,7 +525,7 @@ static void CheckService(const std::string &filename)
 	CheckConstruction();
 	CheckBends();
 	CheckParallelCurves();
-	const std::array trains{BuildService(3), BuildService(6), BuildService(9)};
+	const std::array trains{BuildService(3), BuildService(6, RAILTYPE_RAIL), BuildService(9)};
 	CheckTrips(trains, filename, ZoomLevel::In2x, 684);
 
 	FlatWorld();
@@ -440,6 +545,29 @@ static void CheckService(const std::string &filename)
 		BuildService(8),
 	};
 	CheckTrips(parallel, filename + ".parallel.sav", ZoomLevel::Normal, 850);
+
+	FlatWorld(2024);
+	CheckGuideways();
+	CheckTangentPixels();
+
+	for (auto type : {RAILTYPE_MONO, RAILTYPE_MAGLEV}) {
+		FlatWorld(2024);
+		const std::array guideways{
+			BuildBendService(TileXY(16, 18), RailCurveShape::Arc45, type),
+			BuildBendService(TileXY(19, 32), RailCurveShape::Arc135, type),
+			BuildBendService(TileXY(30, 21), RailCurveShape::Arc180, type),
+		};
+		CheckTrips(guideways, filename + (type == RAILTYPE_MONO ? ".mono.sav" : ".maglev.sav"), ZoomLevel::Normal, 865);
+	}
+
+	FlatWorld(2024);
+	const std::array modern{
+		BuildService(8, RAILTYPE_MAGLEV),
+		BuildService(4, RAILTYPE_MONO),
+		BuildBendService(TileXY(25, 29), RailCurveShape::S, RAILTYPE_MONO),
+		BuildBendService(TileXY(25, 32), RailCurveShape::S, RAILTYPE_MAGLEV),
+	};
+	CheckTrips(modern, filename + ".modern.sav", ZoomLevel::Normal, 850);
 }
 
 struct CurveDriver : VideoDriver_Null {

@@ -15,6 +15,7 @@
 #include <span>
 #include <vector>
 #include "core/geometry_type.hpp"
+#include "rail_type.h"
 #include "tile_map.h"
 #include "track_type.h"
 
@@ -73,6 +74,12 @@ struct CurveLocation {
 
 extern std::map<TileIndex, RailCurve> _rail_curves;
 std::span<const CurveLocation> GetRailCurveLocations(TileIndex tile);
+
+/** The four built-in track types have a matching surface and toolbar icon. */
+constexpr bool SupportsRailCurves(RailType type)
+{
+	return type == RAILTYPE_RAIL || type == RAILTYPE_ELECTRIC || type == RAILTYPE_MONO || type == RAILTYPE_MAGLEV;
+}
 
 int RailCurveOffset(RailCurveShape shape, int run);
 bool RailCurveSide(TileIndex start, TileIndex end, Point cursor);

@@ -499,7 +499,7 @@ struct BuildRailToolbarWindow : Window {
 
 		bool can_build = CanBuildVehicleInfrastructure(VehicleType::Train);
 		for (const WidgetID widget : can_build_widgets) this->SetWidgetDisabledState(widget, !can_build);
-		const bool disable_curves = !can_build || (this->railtype != RAILTYPE_RAIL && this->railtype != RAILTYPE_ELECTRIC);
+		const bool disable_curves = !can_build || !SupportsRailCurves(this->railtype);
 		this->SetWidgetDisabledState(WID_RAT_CURVE, disable_curves);
 		this->SetWidgetDisabledState(WID_RAT_CURVE_SHAPE, disable_curves);
 		if (!can_build) {
@@ -665,11 +665,11 @@ struct BuildRailToolbarWindow : Window {
 		}
 	}
 
-	/** The two rails and sleepers use the palette of the adjacent track buttons. */
+	/** Use the same arch for the rails, monorail beam and maglev guideway. */
 	void DrawWidget(const Rect &r, WidgetID widget) const override
 	{
 		if (widget != WID_RAT_CURVE) return;
-		static constexpr std::string_view icon[] = {
+		static constexpr std::string_view rail[] = {
 			"       ##  ##       ",
 			"    ## #b  b# ##    ",
 			"    #b######bb##    ",
@@ -683,6 +683,36 @@ struct BuildRailToolbarWindow : Window {
 			"  -#b#        #b#-  ",
 			"   ##          ##   ",
 		};
+		static constexpr std::string_view mono[] = {
+			"       ######       ",
+			"     ##tttttt##     ",
+			"    #tt++++++tt#    ",
+			"   #t++======++t#   ",
+			"  #t+=--------=+t#  ",
+			" #t+=-##tttt##-=+t# ",
+			" #+=-#tt####tt#-=+# ",
+			"#+=-#t##    ##t#-=+#",
+			"#=-#t#        #t#-=#",
+			"#-tt#          #tt-#",
+			" #t#            #t# ",
+			"  #              #  ",
+		};
+		static constexpr std::string_view maglev[] = {
+			"       ######       ",
+			"     ##++==++##     ",
+			"    #++=-++-=++#    ",
+			"   #+-==-==-==-+#   ",
+			"  #+==-======-==+#  ",
+			" #+===--####--===+# ",
+			" #=-==##    ##==-=# ",
+			"#+==##        ##==+#",
+			"#==-#          #-==#",
+			"#--#            #--#",
+			" ##              ## ",
+			"                    ",
+		};
+		const auto &icon = this->railtype == RAILTYPE_MONO ? mono : this->railtype == RAILTYPE_MAGLEV ? maglev
+																									  : rail;
 		const int scale = ScaleGUITrad(1);
 		const int offset = this->IsWidgetLowered(widget) ? scale : 0;
 		const int x = CentreBounds(r.left, r.right, 20 * scale) + offset;
@@ -691,9 +721,22 @@ struct BuildRailToolbarWindow : Window {
 			for (size_t col = 0; col < icon[row].size(); ++col) {
 				const char c = icon[row][col];
 				if (c == ' ') continue;
-				const auto colour = c == '=' ? GREY_SCALE(7) : c == '-' ? GREY_SCALE(5)
-						: c == 'b'                                      ? PixelColour{0x48}
-																		: PC_BLACK;
+				const auto colour = [c]() {
+					switch (c) {
+						case '+':
+							return GREY_SCALE(11);
+						case '=':
+							return GREY_SCALE(7);
+						case '-':
+							return GREY_SCALE(5);
+						case 'b':
+							return PixelColour{0x48};
+						case 't':
+							return PixelColour{0x24};
+						default:
+							return PC_BLACK;
+					}
+				}();
 				const int left = x + static_cast<int>(col) * scale, top = y + static_cast<int>(row) * scale;
 				GfxFillRect(left, top, left + scale - 1, top + scale - 1, colour);
 			}
@@ -841,7 +884,7 @@ struct BuildRailToolbarWindow : Window {
 			const auto previous = _thd.selend;
 			_thd.selend = pt;
 			if (pt.x == -1) {
-				SetRailCurvePreview(nullptr, false);
+				SetRailCurvePreview(nullptr, this->railtype, false);
 				return;
 			}
 			const bool side = RailCurveSide(start, end, pt);
@@ -849,7 +892,7 @@ struct BuildRailToolbarWindow : Window {
 			auto curve = MakeRailCurve(start, end, side, this->shape);
 			const bool valid = curve && Command<Commands::BuildRailCurve>::Do(DoCommandFlag::Auto, end, start, this->railtype, side, this->shape).Succeeded();
 			SetSelectionRed(start != end && !valid);
-			SetRailCurvePreview(curve ? &*curve : nullptr, valid);
+			SetRailCurvePreview(curve ? &*curve : nullptr, this->railtype, valid);
 			return;
 		}
 

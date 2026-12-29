@@ -67,6 +67,7 @@ enum SignalOffsets {
  */
 void ResetRailTypes()
 {
+	ClearRailCurveTextures();
 	static_assert(std::size(_original_railtypes) <= std::size(_railtypes));
 
 	auto insert = std::copy(std::begin(_original_railtypes), std::end(_original_railtypes), std::begin(_railtypes));
@@ -618,7 +619,7 @@ CommandCost CmdBuildSingleRail(DoCommandFlags flags, TileIndex tile, RailType ra
  * entire route before execution, including the cost of clearing trees. */
 CommandCost CmdBuildRailCurve(DoCommandFlags flags, TileIndex end, TileIndex start, RailType type, bool side, RailCurveShape shape)
 {
-	if (!ValParamRailType(type) || (type != RAILTYPE_RAIL && type != RAILTYPE_ELECTRIC)) return CommandCost(STR_ERROR_INCOMPATIBLE_RAIL_TYPES);
+	if (!ValParamRailType(type) || !SupportsRailCurves(type)) return CommandCost(STR_ERROR_INCOMPATIBLE_RAIL_TYPES);
 	auto curve = MakeRailCurve(start, end, side, shape);
 	if (!curve) return CommandCost(STR_ERROR_RAIL_CURVE_END);
 	if (!FitRailCurveTracks(*curve)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
@@ -1651,7 +1652,7 @@ CommandCost CmdConvertRail(DoCommandFlags flags, TileIndex tile, TileIndex area_
 
 	auto tilearea = CreateOrthoDiagonalArea(area_end, area_start, diagonal);
 	for (TileIndex cur_tile : tilearea) {
-		if (GetRailCurve(cur_tile) && totype != RAILTYPE_RAIL && totype != RAILTYPE_ELECTRIC) continue;
+		if (GetRailCurve(cur_tile) && !SupportsRailCurves(totype)) continue;
 		TileType tt = GetTileType(cur_tile);
 
 		/* Check if there is any track on tile */

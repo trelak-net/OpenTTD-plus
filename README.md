@@ -9,11 +9,23 @@ OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD
 1. Open **Railroad Construction**. Select the arch for a **90°** curve or choose **45°**, **90°**, **135°**, **180°** or **S** from the list next to it. The list also activates the tool.
 2. Hold the left mouse button on flat ground. The white outline marks the start. Blue outlines show which tiles the selected shape can reach.
 3. Drag to a blue tile. Yellow rails show a clear route. Move across the tile to try the other bend if the rails turn red. For an S-curve, select the tile on the side you want to reach.
-4. Release to build or press **Esc** to cancel. Continue the track on the next free tile. You can use conventional or electric rail.
+4. Release to build or press **Esc** to cancel. Continue the track on the next free tile. You can use conventional rail, electric rail, monorail or maglev.
 
 Load the [four-route sample game](docs/openttd-plus/curves/bends.sav). Follow the **45°** turn at the top, **135°** on the right, **180°** on the left and the **S** at the bottom.
 
 [![Curve selector and four working rail routes](docs/openttd-plus/curves/shapes.png)](docs/openttd-plus/curves/shapes.png)
+
+### Build monorail and maglev curves
+
+Hold the railway construction button on the main toolbar. Select **Monorail Construction** or **Maglev Construction**. Use the same arch and shape list for all five curves. The preview highlights the monorail beam or the edges of the maglev guideway.
+
+| Monorail | Maglev |
+|---|---|
+| [![Monorail beam in the curve preview](docs/openttd-plus/curves/monorail.png)](docs/openttd-plus/curves/monorail.png) | [![Maglev guideway beside a monorail curve](docs/openttd-plus/curves/maglev.png)](docs/openttd-plus/curves/maglev.png) |
+
+Load the [2024 sample game](docs/openttd-plus/curves/modern.sav). Follow the four trains through two 90° turns and two S-curves. Zoom in at the ends of each curve to compare the surface with the adjoining straight track.
+
+[![Monorail and maglev trains on four routes](docs/openttd-plus/curves/modern.png)](docs/openttd-plus/curves/modern.png)
 
 ### Build two curves side by side
 
@@ -71,7 +83,7 @@ Use the [build instructions](COMPILING.md) to compile the game. Select **New Gam
 
 ## Check the curves
 
-With OpenGFX installed, run the preview, construction, demolition and train tests from the project directory.
+With OpenGFX installed, run the tests from the project directory. They check the preview, construction, conversion, demolition and train movements. They also compare pixels at the ends of 90° turns and the exits of 45° turns with straight track sprites at normal, 2× and 4× zoom.
 
 ```sh
 cmake -S . -B build -DOPTION_RAIL_CURVE_TEST=ON
