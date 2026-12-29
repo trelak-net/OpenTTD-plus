@@ -91,6 +91,14 @@ cmake --build build --target rail_curve_test
 ctest --test-dir build -R '^rail_curves$' --output-on-failure
 ```
 
+### Check track clearance
+
+Load the [nine layouts](docs/openttd-plus/curves/clearance/tracks.sav) and compare the two maglev turns in the middle row. On the left the straight track runs past the turn. On the right it ends against the side of the turn. The tracks look connected there, but trains stay on their own route.
+
+[![Nine layouts with straight tracks and curves](docs/openttd-plus/curves/clearance/overview.png)](docs/openttd-plus/curves/clearance/README.md)
+
+See the [clearance check](docs/openttd-plus/curves/clearance/README.md) for close-ups, tile coordinates and two more saves.
+
 ## Project guide
 
 - [Previous prototype, screenshots and test maps](https://github.com/trelak-net/OpenTTD-plus/blob/hallucinated-rejected-main/README.md)
