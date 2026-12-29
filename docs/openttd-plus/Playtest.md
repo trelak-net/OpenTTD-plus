@@ -149,3 +149,13 @@ The `m6_design` regression renders both ends of each layout with OpenGFX at norm
 The renderer checks the reservation bit for each track and applies the same palette as the conventional railway. The fences keep their company colour. The [return trip](Playtest/curve-release.png) shows the section that the last coach has released.
 
 The regression reserves the track at each end of the curve. It checks that the image changes and then compares the pixels with the original frame after hiding the reservation and after releasing it. Both comparisons match. The [free](Playtest/curve-clear.png) and [reserved](Playtest/curve-reserved.png) examples show the same view with all curve sections free or reserved.
+
+## PT-017 · Align the fences at both ends of a curve
+
+The [original view](Playtest/fence-before.png) shows a step in the wires where the straight track meets the curve. At the other end, the last two posts stand too close together and a column of wire is missing.
+
+The renderer now places the foot of each post one column to the right and two rows above the projected ground point. This matches the flat OpenGFX fence. The renderer fits a whole number of fence panels between the [entry](Playtest/fence-entry.png) and the [exit](Playtest/fence-exit.png).
+
+The `m6_design` regression waits for the train to reach the second station. It checks all three wires and the six pixels of each post on both sides of each joint. The test covers a 90° turn and two consecutive 45° turns at 1×, 2× and 4× zoom.
+
+At the centre of each turn, the test compares the rail pixels with the fences visible and hidden. The renderer draws the steel last to keep both rails visible under the wire shadows.

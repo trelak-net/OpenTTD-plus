@@ -28,8 +28,10 @@
 #include "core/backup_type.hpp"
 #include "gfx_func.h"
 #include "landscape.h"
+#include "palette_func.h"
 #include "settings_type.h"
 #include "texteff.hpp"
+#include "transparency.h"
 #include "viewport_func.h"
 #include "zoom_func.h"
 #include "safeguards.h"
@@ -75,6 +77,51 @@ static std::vector<uint8_t> CurveFrame(Point centre, ZoomLevel zoom)
 	vp.virtual_top = centre.y - vp.virtual_height / 2;
 	ViewportDoDraw(vp, vp.virtual_left, vp.virtual_top, vp.virtual_left + vp.virtual_width, vp.virtual_top + vp.virtual_height);
 	return pixels;
+}
+
+/** Check one full fence panel on each side of the joint after the tile loop adds the approach fences. */
+static void CheckFenceJoin(const AlignmentPoint &p, bool along_y, ZoomLevel zoom)
+{
+	const auto frame = CurveFrame(RemapCoords(p.X(), p.Y(), p.Z()), zoom);
+	const int scale = UnScaleByZoom(ZOOM_BASE, zoom);
+	for (int side : {-1, 1}) {
+		const int x = 48 + (along_y ? -14 : 14) * side + 1;
+		const int y = 24 + 7 * side - 7;
+		for (int dx = -8; dx <= 8; ++dx) {
+			/* The straight sprite rises or falls by one row every two columns. */
+			const int dy = ((along_y ? dx : -dx) + 1) >> 1;
+			auto pixel = [&](int row) {
+				const size_t index = static_cast<size_t>(y + dy + row) * 96 * scale + (x + dx);
+				return frame[index * scale];
+			};
+			if (dx % 8 == 0) {
+				for (int row = 0; row < 6; ++row) {
+					const auto shade = GetColourGradient(_company_colours[_current_company], static_cast<Shade>(row + 1));
+					Require(pixel(row) == shade.p, "Fence post shifted at curve joint");
+				}
+			} else {
+				/* The OpenGFX sprite shades each wire differently. */
+				const auto top = pixel(0), middle = pixel(2), bottom = pixel(4);
+				Require(top == 4 || (top >= 16 && top <= 18), "Top fence wire shifted at curve joint");
+				Require(middle == 18 || middle == 19, "Middle fence wire shifted at curve joint");
+				Require(bottom == 8 || bottom == 20 || bottom == 21, "Bottom fence wire shifted at curve joint");
+			}
+		}
+	}
+}
+
+/** The front fence comes closest to the steel in the middle of the turn. */
+static void CheckFenceClearance(const AlignmentPoint &p)
+{
+	const auto centre = RemapCoords(p.X(), p.Y(), p.Z());
+	AutoRestoreBackup display(_display_opt);
+	const auto fenced = CurveFrame(centre, ZoomLevel::Normal);
+	_display_opt.Reset(DisplayOption::FullDetail);
+	const auto plain = CurveFrame(centre, ZoomLevel::Normal);
+	Require(plain != fenced, "Missing fences on curve");
+	for (size_t i = 0; i < plain.size(); ++i) {
+		if (plain[i] >= 4 && plain[i] <= 7) Require(fenced[i] == plain[i], "Fence covers a running rail");
+	}
 }
 
 static void CheckCurveJoin(const SurfaceLine &line, bool start, ZoomLevel zoom)
@@ -193,6 +240,14 @@ static void CheckCurveService(const std::string &input, const std::string &outpu
 		if (train->current_order.IsType(OT_LOADING) && train->last_station_visited == GetStationIndex(stops == 1 ? b : a)) {
 			Require(stops == 0 || cars == 7, "Some cars missed the curve");
 			fmt::print("Surface stop {} at tick {}\n", ++stops, tick);
+			if (stops == 2) {
+				const auto &path = GetSurfaceLine(_rail_projects.at(1).installed.front())->path;
+				CheckFenceClearance(path[path.size() / 2]);
+				for (auto zoom : {ZoomLevel::Normal, ZoomLevel::In2x, ZoomLevel::Min}) {
+					CheckFenceJoin(path.front(), true, zoom);
+					CheckFenceJoin(path.back(), false, zoom);
+				}
+			}
 			cars = 0;
 		}
 		uint i = 0;

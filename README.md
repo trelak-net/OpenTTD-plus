@@ -18,6 +18,12 @@ Each coach follows the centre line of the curve. The camera follows the locomoti
 |---|---|
 | [![Both joins with the conventional approaches](docs/openttd-plus/Playtest/curve-clear.png)](docs/openttd-plus/Playtest/curve-clear.png) | [![The reservation ends where the conventional track starts](docs/openttd-plus/Playtest/curve-reserved.png)](docs/openttd-plus/Playtest/curve-reserved.png) |
 
+At maximum zoom, the three fence wires follow the straight track into the curve. The posts at each end line up with the posts on the approach.
+
+| Entry to the curve | Exit from the curve |
+|---|---|
+| [![Fence at the start of the curve](docs/openttd-plus/Playtest/fence-entry.png)](docs/openttd-plus/Playtest/fence-entry.png) | [![Fence at the end of the curve](docs/openttd-plus/Playtest/fence-exit.png)](docs/openttd-plus/Playtest/fence-exit.png) |
+
 A drag across the curve stops at the occupied track. Press **A** to [bring the construction toolbar forward](docs/openttd-plus/Playtest/toolbar-front.png). See the [sample game commands](docs/openttd-plus/Playtest.md#repeat-the-surface-checks) and [frame checks](docs/openttd-plus/Playtest.md#pt-014--keep-the-coaches-steady-through-a-curve).
 
 ## First playtest · Build a curve

@@ -92,9 +92,22 @@ struct Section {
 	{
 		const int dx = 2 * (this->normal.y - this->normal.x);
 		const int dy = this->normal.y + this->normal.x;
-		return {RoundDivSU(this->x + side * 7 * dx, UNIT), RoundDivSU(this->y + side * 7 * dy, UNIT)};
+		/* The foot of a post in the flat railway sprites is one column
+		 * right and two rows above the projected ground point. */
+		return {RoundDivSU(this->x + side * 7 * dx, UNIT) + 1, RoundDivSU(this->y + side * 7 * dy, UNIT) - 2};
 	}
 };
+
+/** Fit whole panels of about four samples between the two edge posts.
+ * Find the nearest post in the full path, even during a partial redraw. */
+const AlignmentPoint *FencePost(const AlignmentPath &path, size_t i)
+{
+	const size_t length = path.size() - 1;
+	const uint64_t panels = std::max<size_t>(1, (length + 2) / 4);
+	const auto panel = (i * panels + length / 2) / length;
+	const auto sample = (panel * length + panels / 2) / panels;
+	return sample >= i && sample < std::min(i + 2, length) ? &path[sample] : nullptr;
+}
 
 /** Test the bed and fence clearance against the same six conventional tracks. */
 bool NearTrack(TrackBits bits, int dx, int dy, int radius)
@@ -204,23 +217,26 @@ struct SurfaceRailPainter {
 		GfxFillRect(x, y, x + this->scale - 1, y + this->scale - 1, colour);
 	}
 
-	/** Match the three wires and company-coloured posts beside a conventional railway. */
-	void Fence(Point a, Point b, CompanyID owner, bool post) const
+	/** Connect the three wires to the same rows as the straight fence sprite. */
+	void Fence(Point a, Point b) const
 	{
 		const int dx = b.x - a.x, dy = b.y - a.y;
 		const int length = std::max(std::abs(dx), std::abs(dy));
 		for (int i = 0; i < length; ++i) {
 			const int x = a.x + RoundDivSU(dx * i, length);
 			const int y = a.y + RoundDivSU(dy * i, length);
-			if (this->step == 1) this->Pixel(x, y - 6, PixelColour{0x10});
-			this->Pixel(x, y - 5, PixelColour{0x11});
-			if (this->step == 1) this->Pixel(x, y - 3, PixelColour{0x13});
-			this->Pixel(x, y - 1, PixelColour{0x15});
+			const bool shadow = (x & 1) == 0;
+			if (this->step == 1 && shadow) this->Pixel(x, y - 6, PixelColour{0x10});
+			this->Pixel(x, y - 5, PixelColour(shadow ? 0x11 : 0x10));
+			if (this->step == 1) this->Pixel(x, y - 3, PixelColour(shadow ? 0x13 : 0x12));
+			this->Pixel(x, y - 1, PixelColour(shadow ? 0x15 : 0x14));
 		}
-		if (!post) return;
+	}
+
+	void Post(Point foot, CompanyID owner) const
+	{
 		const auto colour = _company_colours[owner];
-		for (int j = 0; j < 5; ++j) this->Pixel(a.x, a.y - 6 + j, GetColourGradient(colour, static_cast<Shade>(j + 3)));
-		this->Pixel(a.x, a.y - 1, GREY_SCALE(14));
+		for (int j = 0; j < 6; ++j) this->Pixel(foot.x, foot.y - 5 + j, GetColourGradient(colour, static_cast<Shade>(j + 1)));
 	}
 
 	/** Sample across the bed between the two perpendiculars at the ends of the chord.
@@ -278,8 +294,9 @@ void DrawSurfaceRails(const std::set<uint32_t> &ids, ZoomLevel zoom, const Rect 
 	struct FenceSpan {
 		const AlignmentPoint &p, &q;
 		CompanyID owner;
-		bool post;
+		const AlignmentPoint *post;
 		bool joined;
+		bool last;
 	};
 	FenceClearance clearance;
 	std::vector<FenceSpan> fences;
@@ -329,17 +346,20 @@ void DrawSurfaceRails(const std::set<uint32_t> &ids, ZoomLevel zoom, const Rect 
 				painter.Track(a, b, rails, remap);
 				if (detail && !piece.spec.platform && (joined || (p.z16 == GetTileZ(p.Tile()) * Z16_LEVEL && p.z16 == q.z16 && q.z16 == GetTileZ(q.Tile()) * Z16_LEVEL))) {
 					clearance.tracks[p.Tile()].push_back({p.X(), p.Y()});
-					fences.push_back({p, q, piece.owner, i % 4 == 0, joined != nullptr});
+					fences.push_back({p, q, piece.owner, FencePost(path, i), joined != nullptr, &q == &path.back()});
 				}
 			}
 		}
 	}
-	/* Keep both running rails visible where two branches share a bed. */
-	for (const auto &[p, shade] : rails) painter.Pixel(p.x, p.y, shade);
-	for (const auto &[p, q, owner, post, joined] : fences) {
+	for (const auto &[p, q, owner, post, joined, last] : fences) {
 		for (int side : {-1, 1}) {
 			if (!clearance.Clear(p, side, joined)) continue;
-			painter.Fence(Section(p).Fence(side), Section(q).Fence(side), owner, post);
+			const Point end = Section(q).Fence(side);
+			painter.Fence(Section(p).Fence(side), end);
+			if (post) painter.Post(Section(*post).Fence(side), owner);
+			if (last) painter.Post(end, owner);
 		}
 	}
+	/* Keep the steel visible across shared beds and under fence shadows. */
+	for (const auto &[p, shade] : rails) painter.Pixel(p.x, p.y, shade);
 }
