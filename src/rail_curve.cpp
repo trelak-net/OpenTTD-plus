@@ -9,6 +9,8 @@
 
 #include "stdafx.h"
 #include "rail_curve.h"
+#include "rail_ramp.h"
+#include "bridge_map.h"
 #include "landscape.h"
 #include "rail_map.h"
 #include "road_map.h"
@@ -652,10 +654,20 @@ const CurvePoint *CurveTrainPoint(const Train &train)
 }
 
 /** Return an adjustment in viewport units for a camera or a vehicle sprite. */
-Point CurveVehicleOffset(const Vehicle &vehicle, bool align_sprite)
+Point RailVehicleOffset(const Vehicle &vehicle, bool align_sprite)
 {
-	if (vehicle.type != VehicleType::Train || locations.empty()) return {};
-	const auto *p = CurveTrainPoint(*Train::From(&vehicle));
+	if (vehicle.type != VehicleType::Train) return {};
+	const auto &train = *Train::From(&vehicle);
+	if (train.track == Track::Wormhole) {
+		if (!IsRailRampHead(train.tile)) return {};
+		/* Physics uses whole pixels. Project the grade before rounding so
+		 * the camera and every wagon follow the same line at maximum zoom. */
+		const RailRamp ramp(train.tile, GetOtherBridgeEnd(train.tile));
+		const int z = ramp.VehicleZ(train.x_pos, train.y_pos, ZOOM_BASE);
+		return {0, train.z_pos * static_cast<int>(ZOOM_BASE) - z};
+	}
+	if (locations.empty()) return {};
+	const auto *p = CurveTrainPoint(train);
 	if (p == nullptr) return {};
 	/* Project before rounding. Rounding world X and Y independently can
 	 * move a sprite sideways by several pixels at maximum zoom. */

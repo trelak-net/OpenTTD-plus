@@ -20,6 +20,16 @@ The embankment becomes a viaduct where the entire tile has at least one level of
 |---|---|
 | [![Electric train above a canal and a second train on the lower track](docs/openttd-plus/ramps/crossing.png)](docs/openttd-plus/ramps/crossing.png) | [![Rail, electric rail, monorail and maglev on parallel ramps](docs/openttd-plus/ramps/rail-types.png)](docs/openttd-plus/ramps/rail-types.png) |
 
+### Follow a train downhill
+
+Load the [downhill sample](docs/openttd-plus/ramps/descent.sav). Zoom in to 4× and follow the electric train from the canal towards the road. The camera and each wagon follow the grade between the two level ends.
+
+Enable **Show path reservations for tracks** in **Settings**. The entire ramp turns dark when a train reserves it from either end. The track returns to its usual colour when the train releases the reservation.
+
+| Train descending the ramp | After the last wagon leaves |
+|---|---|
+| [![Dark track on the reserved ramp above the road](docs/openttd-plus/ramps/reserved.png)](docs/openttd-plus/ramps/reserved.png) | [![The same ramp after the train releases the reservation](docs/openttd-plus/ramps/released.png)](docs/openttd-plus/ramps/released.png) |
+
 ## Build a level curve
 
 1. Open **Railroad Construction**. Select the arch for a **90°** curve or choose **45°**, **90°**, **135°**, **180°** or **S** from the list next to it. The list also activates the tool.
@@ -99,7 +109,9 @@ Use the [build instructions](COMPILING.md) to compile the game. Select **New Gam
 
 ## Check the curves and ramps
 
-With OpenGFX installed, run the tests from the project directory. The ramp tests include a return trip on each rail type, a train on the lower track, a save and reload during the climb, and a pixel comparison in both drawing orders. They check the preview, construction, conversion, demolition and train movements. They also compare pixels at the ends of 90° turns and the exits of 45° turns with straight track sprites at normal, 2× and 4× zoom.
+With OpenGFX installed, run the tests from the project directory. The ramp tests include a return trip on each rail type, a train on the lower track and a save and reload during the climb. They check wagon and camera positions at each tick and compare the ramp pixels for both directions of travel and both drawing orders.
+
+The curve tests check the preview, construction, conversion, demolition and train movements. They also compare pixels at the ends of 90° turns and the exits of 45° turns with straight track sprites at normal, 2× and 4× zoom.
 
 ```sh
 cmake -S . -B build -DOPTION_RAIL_CURVE_TEST=ON

@@ -30,8 +30,8 @@ struct RailRamp {
 	int Offset(TileIndex tile) const;
 	int EdgeLevel(int offset) const;
 	int ClearanceLevel(TileIndex tile) const;
-	int PixelZ(int distance) const;
-	int VehicleZ(int x, int y) const;
+	int PixelZ(int distance, int scale = 1) const;
+	int VehicleZ(int x, int y, int scale = 1) const;
 };
 
 void AddRailRampTile(const RailRamp &ramp, TileIndex tile, RailType type, bool preview = false);

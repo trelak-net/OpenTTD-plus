@@ -124,17 +124,17 @@ int RailRamp::ClearanceLevel(TileIndex tile) const
 	return this->EdgeLevel(this->Offset(tile) + (this->rise < 0));
 }
 
-/** Interpolate in world units, clamping the level approach at either end. */
-int RailRamp::PixelZ(int distance) const
+/** Clamp the level approaches and round once, in world or viewport units. */
+int RailRamp::PixelZ(int distance, int scale) const
 {
 	const int run = this->length * TILE_SIZE;
 	const int height = this->start * run + this->rise * std::clamp(distance, 0, run);
-	return (height * TILE_HEIGHT + run / 2) / run;
+	return (height * TILE_HEIGHT * scale + run / 2) / run;
 }
 
-int RailRamp::VehicleZ(int x, int y) const
+int RailRamp::VehicleZ(int x, int y, int scale) const
 {
 	const int coordinate = this->axis == Axis::X ? x : y;
 	const int origin = this->axis == Axis::X ? TileX(this->north) : TileY(this->north);
-	return this->PixelZ(coordinate - (origin + 1) * TILE_SIZE);
+	return this->PixelZ(coordinate - (origin + 1) * TILE_SIZE, scale);
 }

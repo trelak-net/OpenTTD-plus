@@ -262,7 +262,7 @@ static Point MapXYZToViewport(const Viewport &vp, int x, int y, int z)
 static Point VehicleToViewport(const Viewport &vp, const Vehicle &vehicle, int z)
 {
 	auto pt = MapXYZToViewport(vp, vehicle.x_pos, vehicle.y_pos, z);
-	auto offset = CurveVehicleOffset(vehicle);
+	auto offset = RailVehicleOffset(vehicle);
 	return {pt.x + offset.x, pt.y + offset.y};
 }
 

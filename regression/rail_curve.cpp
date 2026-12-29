@@ -17,6 +17,7 @@
 #include "transparency.h"
 #include "rail_curve.h"
 #include "rail_ramp.h"
+#include "pbs.h"
 #include "road_cmd.h"
 #include "tunnelbridge_map.h"
 #include "tunnelbridge_cmd.h"
@@ -745,6 +746,7 @@ static void CheckRampPixels()
 	Require(BlitterFactory::SelectBlitter("8bpp-simple") != nullptr, "Ramp palette blitter");
 	constexpr int width = 640, height = 352, base = ZOOM_BASE;
 	AutoRestoreBackup pitch(_screen.pitch, width);
+	AutoRestoreBackup reservations(_settings_client.gui.show_track_reservation, true);
 	for (auto type : {RAILTYPE_RAIL, RAILTYPE_ELECTRIC, RAILTYPE_MONO, RAILTYPE_MAGLEV}) {
 		const int x = 18 + 4 * type;
 		const RailRamp ramp(TileXY(x, 17), TileXY(x, 34));
@@ -760,6 +762,20 @@ static void CheckRampPixels()
 		const auto reference = paint(false);
 		Require(std::ranges::count_if(reference, [](uint8_t pixel) { return pixel != 0; }) > 5000, "Empty ramp image");
 		Require(reference == paint(true), "Ramp wall overlaps adjacent track");
+
+		/* A train can reserve just its entry head until it reaches the exit. */
+		Require(TryReserveRailTrack(ramp.north, Track::Y), "Reserve north ramp head");
+		const auto shaded = paint(false);
+		Require(shaded != reference, "Unshaded north reservation");
+		UnreserveRailTrack(ramp.north, Track::Y);
+		Require(TryReserveRailTrack(ramp.south, Track::Y), "Reserve south ramp head");
+		Require(paint(false) == shaded, "Ramp shading depends on travel direction");
+		{
+			AutoRestoreBackup hidden(_settings_client.gui.show_track_reservation, false);
+			Require(paint(false) == reference, "Visible reservation with display disabled");
+		}
+		UnreserveRailTrack(ramp.south, Track::Y);
+		Require(paint(false) == reference, "Stale ramp reservation");
 	}
 	GfxClearSpriteCache();
 	BlitterFactory::SelectBlitter("null");
@@ -812,6 +828,13 @@ static void CheckRampTrips(const std::string &filename)
 				if (v->track != Track::Wormhole) continue;
 				const int height = 8 + (v->x_pos - 18 * 16 + 8) / 16;
 				Require(v->z_pos == height && IsRailRampHead(v->tile), "Vehicle left the ramp surface");
+				/* On this grade the height changes by one pixel every 16 movement steps.
+				 * At 4x zoom the sprite and camera must follow each quarter pixel. */
+				const int distance = std::clamp(v->x_pos - 18 * 16, 0, 16 * 16);
+				const int expected = 8 * ZOOM_BASE + (distance * ZOOM_BASE + 8) / 16;
+				const auto offset = RailVehicleOffset(*v, true);
+				Require(offset.x == 0 && height * static_cast<int>(ZOOM_BASE) - offset.y == expected, "Uneven ramp movement");
+				Require(RailVehicleOffset(*v).y == offset.y, "Ramp camera drift");
 				const bool uphill = v->GetMovingDirection() == Direction::SW;
 				if (v == train && height == 16) Require((train->GetSlopeResistance() > 0) == uphill, "Wrong grade resistance");
 				if (v == train && height == 16 && uphill == (trips[i] % 2 == 0)) ++trips[i];

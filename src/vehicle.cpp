@@ -1137,7 +1137,7 @@ static void DoDrawVehicle(const Vehicle *v)
 		if (to != TransparencyOption::Invalid && (IsTransparencySet(to) || IsInvisibilitySet(to))) return;
 	}
 
-	const auto offset = CurveVehicleOffset(*v, true);
+	const auto offset = RailVehicleOffset(*v, true);
 	StartSpriteCombine();
 	for (uint i = 0; i < v->sprite_cache.sprite_seq.count; ++i) {
 		PaletteID pal2 = v->sprite_cache.sprite_seq.seq[i].pal;
@@ -1718,7 +1718,7 @@ void Vehicle::UpdateBoundingBoxCoordinates(bool update_cache) const
 
 	/* z-bounds are not used. */
 	Point pt = RemapCoords(this->x_pos + this->bounds.origin.x + this->bounds.offset.x, this->y_pos + this->bounds.origin.y + this->bounds.offset.y, this->z_pos);
-	const auto offset = CurveVehicleOffset(*this, true);
+	const auto offset = RailVehicleOffset(*this, true);
 	pt.x += offset.x;
 	pt.y += offset.y;
 	new_coord.left   += pt.x;

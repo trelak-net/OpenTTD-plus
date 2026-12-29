@@ -728,7 +728,8 @@ void DrawRailRampTile(const RailRamp &ramp, TileIndex tile, RailType type, bool 
 	const double dz = head ? 0 : grade;
 	const Point normal = sign < 0 ? Point{0, UNIT} : Point{-UNIT, 0};
 	const Surface surface(type, {}, normal, normal);
-	const bool reserved = !preview && _settings_client.gui.show_track_reservation && HasTunnelBridgeReservation(ramp.north);
+	/* Only the entry head may be reserved while the train is on the incline. */
+	const bool reserved = !preview && _settings_client.gui.show_track_reservation && (HasTunnelBridgeReservation(ramp.north) || HasTunnelBridgeReservation(ramp.south));
 	const auto *remap = reserved ? GetNonSprite(PALETTE_CRASH, SpriteType::Recolour) + 1 : nullptr;
 	auto paint = [&](int x, int y, PixelColour colour) {
 		if (!transparent || ((x + y) & 1) == 0) painter.Pixel(top.x + x, top.y + y, colour);

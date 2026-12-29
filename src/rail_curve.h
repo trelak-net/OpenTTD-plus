@@ -93,7 +93,7 @@ bool ValidateRailCurveTracks();
 Track PickRailCurveTrack(TileIndex tile, Point fraction);
 void ForgetRailCurve(const RailCurve &curve);
 void ClearRailCurves();
-Point CurveVehicleOffset(const Vehicle &vehicle, bool align_sprite = false);
+Point RailVehicleOffset(const Vehicle &vehicle, bool align_sprite = false);
 const CurvePoint *CurveTrainPoint(const Train &train);
 
 #endif /* RAIL_CURVE_H */
