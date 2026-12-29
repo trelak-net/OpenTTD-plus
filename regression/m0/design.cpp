@@ -14,6 +14,7 @@
 #include "command_func.h"
 #include "company_base.h"
 #include "company_func.h"
+#include "engine_func.h"
 #include "rail.h"
 #include "rail_cmd.h"
 #include "openttd.h"
@@ -31,6 +32,7 @@
 #include "palette_func.h"
 #include "settings_type.h"
 #include "texteff.hpp"
+#include "timer/timer_game_economy.h"
 #include "transparency.h"
 #include "viewport_func.h"
 #include "zoom_func.h"
@@ -175,10 +177,112 @@ struct CarFrame {
 	}
 };
 
-/** Run a locomotive and two coaches between stations with no alternative route. */
-static void CheckCurveService(const std::string &input, const std::string &output, bool split)
+static void ElectricStart()
+{
+	const auto day = TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{1985}, 0, 1);
+	TimerGameCalendar::SetDate(day, 0);
+	TimerGameEconomy::SetDate(TimerGameEconomy::Date{day.base()}, 0);
+	StartupEngines();
+}
+
+/** Check the actual contact wire between each pair of supports. */
+static void CheckWireSpans(const SurfaceLine &line)
+{
+	const auto &posts = line.supports;
+	Require(posts.size() >= 2 && posts.front() == 0 && posts.back() == line.path.size() - 1, "Missing end mast");
+	constexpr int unit = AlignmentPoint::UNIT;
+	auto contact = [](const AlignmentPoint &p) {
+		return Point{RoundDivSU(2 * (p.y - p.x), unit), RoundDivSU(p.x + p.y, unit) - p.Z() - 14};
+	};
+	for (size_t j = 1; j < posts.size(); ++j) {
+		const size_t first = posts[j - 1], last = posts[j];
+		Require(last > first && last - first <= 2 * TILE_SIZE, "Invalid wire span");
+		const auto &a = line.path[first], &b = line.path[last];
+		for (size_t k = first + 1; k < last; ++k) {
+			const double t = static_cast<double>(k - first) / (last - first);
+			const double dx = line.path[k].x - std::lerp(a.x, b.x, t);
+			const double dy = line.path[k].y - std::lerp(a.y, b.y, t);
+			Require(std::hypot(dx, dy) <= unit + 1, "Wire cuts across the bend");
+		}
+		const Point p = contact(a), q = contact(b);
+		const int dx = q.x - p.x, dy = q.y - p.y;
+		const int length = std::max(std::abs(dx), std::abs(dy));
+		constexpr int scale = ZOOM_BASE;
+		const auto frame = CurveFrame({(p.x + dx / 2) * scale, (p.y + dy / 2) * scale}, ZoomLevel::Normal);
+		for (int k = 3; k < length - 2; ++k) {
+			const int x = 48 - dx / 2 + RoundDivSU(dx * k, length);
+			const int y = 24 - dy / 2 + RoundDivSU(dy * k, length);
+			const auto colour = frame.at(static_cast<size_t>(y) * 96 + x);
+			Require(colour >= 6 && colour <= 11, "Gap or bend in a wire span");
+		}
+	}
+}
+
+/** Convert the same layout in both directions and check the company counters after a radius change. */
+static void CheckElectrification(const std::string &input)
 {
 	LoadGame(input);
+	ElectricStart();
+	auto *company = Company::Get(_current_company);
+	company->money = 1000000;
+	const auto original = company->infrastructure.rail;
+	RailLayout turn{TileXY(24, 18), 0, 2};
+	turn.legs = {{Shape::Arc90, 5, 3}};
+	Build(turn, 0);
+	auto curve = []() -> const SurfaceLine & { return *GetSurfaceLine(_rail_projects.at(1).installed.front()); };
+	auto convert = [](RailType type) {
+		Require(Command<Commands::ConvertRail>::Post(TileXY(25, 28), TileXY(14, 17), type, false), "Convert curve");
+	};
+	InitTextEffects();
+	const auto &p = curve().path[curve().path.size() / 2];
+	const Point centre = RemapCoords(p.X(), p.Y(), p.Z());
+	const auto plain = CurveFrame(centre, ZoomLevel::Min);
+	convert(RAILTYPE_ELECTRIC);
+	InitTextEffects();
+	const auto wired = CurveFrame(centre, ZoomLevel::Min);
+	Require(wired != plain, "Missing overhead line");
+	const auto middle = curve().steps[curve().steps.size() / 2].tile;
+	Require(Command<Commands::ConvertRail>::Post(middle, middle, RAILTYPE_RAIL, false), "Remove one section of wire");
+	InitTextEffects();
+	Require(GetRailType(middle) == RAILTYPE_RAIL && CurveFrame(centre, ZoomLevel::Min) != wired, "Power boundary ignored");
+	Require(Command<Commands::ConvertRail>::Post(middle, middle, RAILTYPE_ELECTRIC, false), "Restore one section of wire");
+	InitTextEffects();
+	Require(CurveFrame(centre, ZoomLevel::Min) == wired, "Mast spacing changed after reconnection");
+	{
+		AutoRestoreBackup transparency(_transparency_opt);
+		AutoRestoreBackup invisibility(_invisibility_opt);
+		_transparency_opt.Set(TransparencyOption::Catenary);
+		const auto transparent = CurveFrame(centre, ZoomLevel::Min);
+		Require(transparent != wired && transparent != plain, "Wire transparency ignored");
+		_invisibility_opt.Set(TransparencyOption::Catenary);
+		Require(CurveFrame(centre, ZoomLevel::Min) == plain, "Hidden wire visible on curve");
+	}
+	for (int radius : {3, 6, 9}) {
+		if (radius != 3) {
+			turn.legs[0].radius = radius;
+			Build(turn, 1);
+			InitTextEffects();
+		}
+		for (const auto &step : curve().steps) Require(GetRailType(step.tile) == RAILTYPE_ELECTRIC, "Unwired track after edit");
+		Require(company->infrastructure.rail[RAILTYPE_ELECTRIC] == original[RAILTYPE_ELECTRIC] + curve().steps.size(), "Electric track count");
+		CheckWireSpans(curve());
+	}
+	convert(RAILTYPE_RAIL);
+	Require(company->infrastructure.rail[RAILTYPE_ELECTRIC] == original[RAILTYPE_ELECTRIC], "Stale electric infrastructure");
+	Require(company->infrastructure.rail[RAILTYPE_RAIL] == original[RAILTYPE_RAIL] + curve().steps.size(), "Conventional track count");
+}
+
+/**
+ * Run a locomotive and two coaches between stations with only one route.
+ * @param input Initial map with a clear site for the test line.
+ * @param output Save made while the train occupies the curve.
+ * @param split Use two consecutive 45-degree arcs for the turn.
+ * @param electric Electrify the route and run an SH '30' on it.
+ */
+static void CheckCurveService(const std::string &input, const std::string &output, bool split, bool electric = false)
+{
+	LoadGame(input);
+	if (electric) ElectricStart();
 	Company::Get(_current_company)->money = 1000000;
 	auto site = [split](uint x, uint y) { return TileXY(x, split ? 36 - y : y); };
 	RailLayout turn{site(24, 22), 0, split ? 6U : 2U};
@@ -216,11 +320,13 @@ static void CheckCurveService(const std::string &input, const std::string &outpu
 	for (uint x = 7; x < 19; ++x) {
 		if (x < 10 || x > 13) rail(site(x, 27), Track::X);
 	}
+	/* Check the rail joints before the overhead line obscures the rail pixels. */
 	InitTextEffects();
 	for (auto zoom : {ZoomLevel::Normal, ZoomLevel::Min}) {
 		for (bool start : {false, true}) CheckCurveJoin(*GetSurfaceLine(_rail_projects.at(1).installed.front()), start, zoom);
 	}
-	for (uint16_t engine : {27, 27, 8}) {
+	if (electric) Require(Command<Commands::ConvertRail>::Post(site(26, 28), site(5, 12), RAILTYPE_ELECTRIC, false), "Electrify service");
+	for (uint16_t engine : {27, 27, electric ? 23 : 8}) {
 		Require(Command<Commands::BuildVehicle>::Post(depot, EngineID(engine), true, INVALID_CARGO, ClientID::Invalid), "Buy rolling stock");
 	}
 	const Train *train = Train::Get(VehicleID(2));
@@ -240,7 +346,7 @@ static void CheckCurveService(const std::string &input, const std::string &outpu
 		if (train->current_order.IsType(OT_LOADING) && train->last_station_visited == GetStationIndex(stops == 1 ? b : a)) {
 			Require(stops == 0 || cars == 7, "Some cars missed the curve");
 			fmt::print("Surface stop {} at tick {}\n", ++stops, tick);
-			if (stops == 2) {
+			if (stops == 2 && !electric) {
 				const auto &path = GetSurfaceLine(_rail_projects.at(1).installed.front())->path;
 				CheckFenceClearance(path[path.size() / 2]);
 				for (auto zoom : {ZoomLevel::Normal, ZoomLevel::In2x, ZoomLevel::Min}) {
@@ -263,6 +369,7 @@ static void CheckCurveService(const std::string &input, const std::string &outpu
 			Require(SurfaceTrainPoint(*part) != nullptr && !part->vehstatus.Test(VehState::Hidden), "Missing surface car");
 			cars |= 1U << i;
 		}
+		/* Reload during the first crossing so the return trip also checks the restored route. */
 		if (!saved && cars == 7 && TileX(train->tile) >= 23) {
 			auto upgrade = turn;
 			upgrade.legs.back().radius = 6;
@@ -271,6 +378,7 @@ static void CheckCurveService(const std::string &input, const std::string &outpu
 			LoadGame(output);
 			train = Train::Get(VehicleID(2));
 			check();
+			if (electric) Require(GetRailType(train->tile) == RAILTYPE_ELECTRIC && SurfaceTrainPoint(*train) != nullptr, "Lost electric curve after reload");
 			saved = true;
 		}
 	}
@@ -345,6 +453,8 @@ void CreateSurfaceRailExample(const std::string &input, const std::string &outpu
 	CheckSurfaceEditing(input, output + ".parallel.sav");
 	CheckCurveService(input, output, false);
 	CheckCurveService(input, output + ".split.sav", true);
+	CheckElectrification(input);
+	CheckCurveService(input, output + ".electric.sav", false, true);
 }
 
 static RailLayout CheckProfile()

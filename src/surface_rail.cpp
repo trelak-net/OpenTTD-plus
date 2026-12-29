@@ -16,6 +16,7 @@
 #include "landscape.h"
 #include "viewport_func.h"
 #include "pathfinder/yapf/yapf_cache.h"
+#include "rail.h"
 #include "rail_map.h"
 #include "train.h"
 #include "vehicle_func.h"
@@ -178,12 +179,50 @@ TileIndex BuildPlan(SurfacePlan &plan, const AlignmentMap &geometry, std::span<c
 	return INVALID_TILE;
 }
 
+/** Keep the straight contact wire within one movement unit of the track centre. */
+bool WireFits(const AlignmentPath &path, size_t first, size_t last)
+{
+	const auto &a = path[first], &b = path[last];
+	const int length = static_cast<int>(last - first);
+	for (int i = 1; i < length; ++i) {
+		const auto &p = path[first + i];
+		const int dx = p.x - a.x - RoundDivSU((b.x - a.x) * i, length);
+		const int dy = p.y - a.y - RoundDivSU((b.y - a.y) * i, length);
+		if (dx * dx + dy * dy > UNIT * UNIT) return false;
+	}
+	return true;
+}
+
+/** Start with the two-tile spacing of the conventional railway. On bends
+ * increase the number of equal spans until each chord fits. Limit the
+ * search to 16 tiles so a tight bend does not shorten distant spans. */
+void BuildWireSupports(SurfaceLine &line)
+{
+	const size_t length = line.path.size() - 1;
+	const size_t sections = CeilDiv(length, 16 * TILE_SIZE);
+	line.supports.push_back(0);
+	for (size_t section = 1; section <= sections; ++section) {
+		const size_t first = line.supports.back();
+		const size_t end = section * length / sections;
+		const size_t count = line.supports.size();
+		for (size_t spans = CeilDiv(end - first, 2 * TILE_SIZE); line.supports.back() < end; ++spans) {
+			line.supports.resize(count);
+			for (size_t j = 1; j <= spans; ++j) {
+				const size_t next = first + (j * (end - first) + spans / 2) / spans;
+				if (!WireFits(line.path, line.supports.back(), next)) break;
+				line.supports.push_back(next);
+			}
+		}
+	}
+}
+
 void Index(std::span<const uint32_t> ids, size_t legs, SurfacePlan plan)
 {
 	for (size_t i = 0; i < plan.lines.size(); ++i) {
 		auto &line = plan.lines[i];
 		if (line.path.empty()) continue;
 		BuildMovement(line);
+		BuildWireSupports(line);
 		const auto root = ids[i * legs];
 		for (size_t j = 0; j < legs; ++j) roots.emplace(ids[i * legs + j], root);
 		for (size_t j = 0; j < line.steps.size(); ++j) steps.emplace(line.steps[j].tile, std::pair{root, j});
@@ -268,6 +307,7 @@ void PlanSurfaceRail(DesignPlan &plan, size_t legs, const RailProject *previous)
 	plan.conflict = BuildPlan(plan.surface, plan.geometry, plan.ids, legs);
 	if (plan.conflict != INVALID_TILE) return;
 	if (previous != nullptr && (previous->installed.size() != plan.retained.size() || plan.ids.size() != plan.retained.size())) {
+		RailTypes old_types{};
 		for (auto id : previous->installed) {
 			auto it = lines.find(id);
 			if (it == lines.end()) continue;
@@ -277,11 +317,18 @@ void PlanSurfaceRail(DesignPlan &plan, size_t legs, const RailProject *previous)
 					plan.conflict = tile;
 					return;
 				}
+				old_types.Set(GetRailType(tile));
 			}
 		}
+		plan.surface.electrified = old_types == RAILTYPE_ELECTRIC;
 	}
 	for (const auto &[tile, bits] : plan.surface.tracks) {
 		if (previous && ReplacesSurfaceRail(tile, previous->installed)) continue;
+		if (plan.surface.electrified) {
+			const Money cost = RailConvertCost(RAILTYPE_RAIL, RAILTYPE_ELECTRIC) * bits.Count();
+			plan.cost += cost;
+			plan.total += cost;
+		}
 		const int z = GetTileZ(tile) * Z16_LEVEL;
 		/* For sampled tiles AlignmentMap::Plan has already checked other
 		 * alignments, including the chain being replaced. */
@@ -332,14 +379,15 @@ void InstallSurfaceRail(const RailProject &project, SurfacePlan plan, std::span<
 		for (const auto &step : it->second.steps) changed[step.tile].Set(step.track);
 	}
 	ForgetSurfaceRail(old);
-	auto &count = Company::Get(project.owner)->infrastructure.rail[RAILTYPE_RAIL];
+	auto &counts = Company::Get(project.owner)->infrastructure.rail;
 	for (const auto &[tile, bits] : changed) {
+		counts[GetRailType(tile)] -= bits.Count();
 		if (!plan.tracks.contains(tile)) DoClearSquare(tile);
-		count -= bits.Count();
 	}
 	for (const auto &[tile, bits] : plan.tracks) {
-		MakeRailNormal(tile, project.owner, bits, RAILTYPE_RAIL);
-		count += bits.Count();
+		const RailType type = changed.contains(tile) ? GetRailType(tile) : (plan.electrified ? RAILTYPE_ELECTRIC : RAILTYPE_RAIL);
+		MakeRailNormal(tile, project.owner, bits, type);
+		counts[type] += bits.Count();
 		changed[tile] |= bits;
 	}
 	Index(project.installed, project.layout.legs.size(), std::move(plan));
@@ -364,7 +412,8 @@ static void RestoreLine(std::span<const uint32_t> ids, size_t legs, CompanyID ow
 			if (CorridorOccupied(tile, z, z)) return;
 			continue;
 		}
-		if (!IsPlainRailTile(tile) || !IsTileOwner(tile, owner) || GetRailType(tile) != RAILTYPE_RAIL || HasSignals(tile)) return;
+		if (!IsPlainRailTile(tile) || !IsTileOwner(tile, owner) || HasSignals(tile)) return;
+		if (GetRailType(tile) != RAILTYPE_RAIL && GetRailType(tile) != RAILTYPE_ELECTRIC) return;
 		/* Two concentric lanes can use opposite corners on the same tile.
 		 * After Discard each lane has its own chain of geometry IDs. */
 		const auto existing = GetTrackBits(tile);

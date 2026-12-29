@@ -1588,7 +1588,7 @@ CommandCost CmdConvertRail(DoCommandFlags flags, TileIndex tile, TileIndex area_
 
 	auto tilearea = CreateOrthoDiagonalArea(area_end, area_start, diagonal);
 	for (TileIndex cur_tile : tilearea) {
-		if (IsSurfaceRail(cur_tile)) continue;
+		if (IsSurfaceRail(cur_tile) && totype != RAILTYPE_RAIL && totype != RAILTYPE_ELECTRIC) continue;
 		TileType tt = GetTileType(cur_tile);
 
 		/* Check if there is any track on tile */
@@ -1666,6 +1666,12 @@ CommandCost CmdConvertRail(DoCommandFlags flags, TileIndex tile, TileIndex area_
 
 				SetRailType(cur_tile, totype);
 				MarkTileDirtyByTile(cur_tile);
+				if (IsSurfaceRail(cur_tile)) {
+					/* A wire can extend up to two tiles past the conversion boundary. */
+					const auto p = RemapCoords(TileX(cur_tile) * TILE_SIZE + TILE_SIZE / 2, TileY(cur_tile) * TILE_SIZE + TILE_SIZE / 2, GetTilePixelZ(cur_tile));
+					constexpr int margin = 4 * TILE_PIXELS * ZOOM_BASE;
+					MarkAllViewportsDirty(p.x - margin, p.y - margin, p.x + margin, p.y + margin);
+				}
 				/* update power of train on this tile */
 				for (Vehicle *v : VehiclesOnTile(cur_tile)) {
 					if (v->type == VehicleType::Train) include(affected_trains, Train::From(v)->First());
@@ -2503,9 +2509,8 @@ static void DrawTile_Rail(TileInfo *ti)
 		} else {
 			DrawTrackBits(ti, rails);
 			if (_display_opt.Test(DisplayOption::FullDetail)) DrawTrackDetails(ti, rti, pal);
+			if (HasRailCatenaryDrawn(GetRailType(ti->tile))) DrawRailCatenary(ti);
 		}
-
-		if (HasRailCatenaryDrawn(GetRailType(ti->tile))) DrawRailCatenary(ti);
 
 		if (HasSignals(ti->tile)) DrawSignals(ti->tile, rails, rti);
 

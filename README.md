@@ -26,6 +26,14 @@ At maximum zoom, the three fence wires follow the straight track into the curve.
 
 A drag across the curve stops at the occupied track. Press **A** to [bring the construction toolbar forward](docs/openttd-plus/Playtest/toolbar-front.png). See the [sample game commands](docs/openttd-plus/Playtest.md#repeat-the-surface-checks) and [frame checks](docs/openttd-plus/Playtest.md#pt-014--keep-the-coaches-steady-through-a-curve).
 
+## Electric trains on curves
+
+Select **Electrified railway construction** and drag the conversion tool across the curve and its approaches. Include the stations and the depot. Each section of contact wire runs straight between two supports. On tighter curves the game places the masts closer together to keep the wire above the track.
+
+[![Three SH '30' trains on curves with diameters of 6, 12 and 18 tiles](docs/openttd-plus/Playtest/electric-curves.png)](docs/openttd-plus/Playtest/electric-curves.png)
+
+Open the [sample game](docs/openttd-plus/Playtest/electric-curves.sav) in OpenTTD++. From the inside out, the three 90° turns have diameters of **6, 12 and 18 tiles**. Each SH '30' runs between two stations with two coaches. See the [close-up of the inner curve](docs/openttd-plus/Playtest/electric-inner.png).
+
 ## First playtest · Build a curve
 
 1. Open the railway construction toolbar. Click the blue **Design** button next to **Z-** or press **Shift+D**.

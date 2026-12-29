@@ -16,8 +16,12 @@
 #include "zoom_type.h"
 
 enum class RailFenceOffset : uint8_t;
+struct AlignmentPoint;
 
 bool SurfaceRailCrossesFence(TileIndex tile, RailFenceOffset edge);
 void DrawSurfaceRails(const std::set<uint32_t> &ids, ZoomLevel zoom, const Rect &rect);
+void AddSurfacePylon(TileIndex tile, const AlignmentPoint &p, Point centre, int side);
+void AddSurfaceWire(const AlignmentPoint &a, const AlignmentPoint &b, Point from, Point to);
+void DrawSurfaceWire(Point from, Point to, ZoomLevel zoom);
 
 #endif /* SURFACE_RAIL_GUI_H */

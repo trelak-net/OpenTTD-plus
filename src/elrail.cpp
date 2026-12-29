@@ -61,6 +61,8 @@
 #include "tunnelbridge_map.h"
 #include "tunnelbridge.h"
 #include "elrail_func.h"
+#include "surface_rail.h"
+#include "surface_rail_gui.h"
 #include "company_base.h"
 #include "newgrf_railtype.h"
 
@@ -200,6 +202,18 @@ static inline SpriteID GetPylonBase(TileIndex tile, TileContext context = TileCo
 	const RailTypeInfo *rti = GetRailTypeInfo(GetRailType(tile));
 	SpriteID pylons = GetCustomRailSprite(rti, tile, RailSpriteType::Pylons, context);
 	return pylons == 0 ? SPR_PYLON_BASE : pylons;
+}
+
+/** Place the nearest of the eight mast orientations relative to the contact point.
+ * The sprite anchor follows the sampled path, even between integer world positions. */
+void AddSurfacePylon(TileIndex tile, const AlignmentPoint &p, Point centre, int side)
+{
+	const auto dir = static_cast<Direction>((3 - (p.angle + 64) / 128 + (side < 0 ? 4 : 0)) & 7);
+	const int x = p.X() + _x_ppp_offsets[dir], y = p.Y() + _y_ppp_offsets[dir];
+	const Point origin = RemapCoords(p.X(), p.Y(), p.Z());
+	const Point offset{centre.x * static_cast<int>(ZOOM_BASE) - origin.x, centre.y * static_cast<int>(ZOOM_BASE) - origin.y};
+	AddSortableSpriteToDraw(GetPylonBase(tile) + _pylon_sprites[dir], PAL_NONE, x, y, p.Z(),
+			{{-1, -1, 0}, {1, 1, BB_HEIGHT_UNDER_BRIDGE}, {1, 1, 0}}, IsTransparencySet(TransparencyOption::Catenary), nullptr, offset);
 }
 
 /**
@@ -411,6 +425,12 @@ static void DrawRailCatenaryRailway(const TileInfo *ti)
 			}
 		}
 
+		/* The design supplies the shared mast. End the conventional wire there. */
+		if (IsSurfaceRail(neighbour) && wire_config[TileSource::Neighbour].Any(DiagdirReachesTracks(i)) &&
+				wire_config[TileSource::Home].Any(DiagdirReachesTracks(ReverseDiagDir(i)))) {
+			pcp_status.Set(i);
+			continue;
+		}
 		if (ppp_allowed[i].Any() && pcp_status.Test(i) && !override_pcp.Test(i) &&
 				(!HasStationTileRail(ti->tile) || CanStationTileHavePylons(ti->tile))) {
 

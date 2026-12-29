@@ -11,7 +11,10 @@
 #include "surface_rail.h"
 #include "surface_rail_gui.h"
 #include "alignment.h"
+#include "bridge_map.h"
 #include "company_func.h"
+#include "core/backup_type.hpp"
+#include "elrail_func.h"
 #include "gfx_func.h"
 #include "landscape.h"
 #include "palette_func.h"
@@ -285,7 +288,75 @@ struct SurfaceRailPainter {
 		}
 	}
 };
+
+/** Break at power boundaries, including a partial conversion in the middle of a bend. */
+void QueueCatenary(const SurfaceLine &line, const Rect &clip)
+{
+	const auto &path = line.path;
+	/* Keep the masts on one side, preferring the far side of the bend. */
+	const auto normal = path[path.size() / 2].Normal();
+	const int side = normal.x + normal.y > 0 ? -1 : 1;
+	auto wired = [](TileIndex tile) {
+		if (!HasRailCatenaryDrawn(GetRailType(tile))) return false;
+		return !IsBridgeAbove(tile) || IsTransparencySet(TransparencyOption::Bridges) ||
+				GetBridgeHeight(GetNorthernBridgeEnd(tile)) > GetTileMaxZ(tile) + 1;
+	};
+	for (size_t i = 0; i < line.steps.size();) {
+		size_t tile = i;
+		const auto &step = line.steps[i++];
+		if (!wired(step.tile)) continue;
+		while (i < line.steps.size() && wired(line.steps[i].tile)) ++i;
+		const size_t end = i == line.steps.size() ? path.size() - 1 : line.steps[i].sample;
+		if (end <= step.sample) continue;
+
+		size_t prev = step.sample;
+		Point a = Section(path[prev]).Pixel();
+		if (clip.Contains(a)) AddSurfacePylon(step.tile, path[prev], a, side);
+		auto support = std::ranges::upper_bound(line.supports, prev);
+		while (prev < end) {
+			const size_t next = std::min(*support++, end);
+			const Point b = Section(path[next]).Pixel();
+			while (tile + 1 < i && line.steps[tile + 1].sample <= next) ++tile;
+			if (clip.Contains(b)) AddSurfacePylon(line.steps[tile].tile, path[next], b, side);
+			if (std::min(a.x, b.x) <= clip.right && std::max(a.x, b.x) >= clip.left &&
+					std::min(a.y, b.y) <= clip.bottom && std::max(a.y, b.y) >= clip.top) {
+				AddSurfaceWire(path[prev], path[next], a, b);
+			}
+			prev = next;
+			a = b;
+		}
+	}
+}
 } // namespace
+
+/** Rasterise a single straight span on the base sprite grid, at pantograph height. */
+void DrawSurfaceWire(Point from, Point to, ZoomLevel zoom)
+{
+	DrawPixelInfo dpi = *_cur_dpi;
+	dpi.left = UnScaleByZoom(dpi.left, zoom);
+	dpi.top = UnScaleByZoom(dpi.top, zoom);
+	dpi.width = UnScaleByZoom(dpi.width, zoom);
+	dpi.height = UnScaleByZoom(dpi.height, zoom);
+	dpi.zoom = ZoomLevel::Min;
+	AutoRestoreBackup current(_cur_dpi, &dpi);
+	const int scale = UnScaleByZoom(ZOOM_BASE, zoom);
+	const int step = std::max(1, ScaleByZoom(1, zoom) / static_cast<int>(ZOOM_BASE));
+	const int dx = to.x - from.x, dy = to.y - from.y;
+	const int length = std::max(std::abs(dx), std::abs(dy));
+	if (length == 0) return;
+	const bool transparent = IsTransparencySet(TransparencyOption::Catenary);
+	/* The OpenGFX wire reaches the mast 14 rows above the rail origin. */
+	for (int i = 0; i <= length; ++i) {
+		const int x = (from.x + RoundDivSU(dx * i, length)) * scale / step;
+		const int y = (from.y - 14 + RoundDivSU(dy * i, length)) * scale / step;
+		const Rect pixel{x, y, x + scale - 1, y + scale - 1};
+		if (transparent) {
+			GfxFillRect(pixel, PALETTE_TO_TRANSPARENT, FillRectMode::Recolour);
+		} else {
+			GfxFillRect(pixel, GREY_SCALE(6 + 10 * std::min(i, length - i) / length));
+		}
+	}
+}
 
 void DrawSurfaceRails(const std::set<uint32_t> &ids, ZoomLevel zoom, const Rect &rect)
 {
@@ -309,6 +380,7 @@ void DrawSurfaceRails(const std::set<uint32_t> &ids, ZoomLevel zoom, const Rect 
 		const auto *line = GetSurfaceLine(id);
 		const auto *joined = line ? &line->path : nullptr;
 		if (joined && !drawn.insert(joined).second) continue;
+		if (line) QueueCatenary(*line, painter.clip);
 		for (const auto &path : joined ? std::span(joined, 1) : std::span(piece.paths)) {
 			size_t step = 0;
 			for (size_t i = 0; i + 1 < path.size(); i += 2) {

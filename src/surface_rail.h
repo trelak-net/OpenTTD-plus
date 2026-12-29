@@ -29,11 +29,13 @@ struct SurfaceLine {
 	std::vector<SurfaceStep> steps{};
 	AlignmentPath path{};
 	AlignmentPath movement{}; ///< One point per native vehicle step.
+	std::vector<size_t> supports{}; ///< Contact points on the path, including both ends.
 };
 
 struct SurfacePlan {
 	std::vector<SurfaceLine> lines{};
 	std::map<TileIndex, TrackBits> tracks{};
+	bool electrified = false; ///< Preserve electric traction when replacing a fully wired layout.
 };
 
 bool IsSurfaceRail(TileIndex tile);

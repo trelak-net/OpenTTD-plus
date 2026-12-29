@@ -76,6 +76,7 @@
 #include "vehicle_base.h"
 #include "vehicle_gui.h"
 #include "underground_gui.h"
+#include "surface_rail_gui.h"
 #include "blitter/factory.hpp"
 #include "spritecache.h"
 #include "strings_func.h"
@@ -171,6 +172,12 @@ typedef std::vector<ChildScreenSpriteToDraw> ChildScreenSpriteToDrawVector;
 constexpr int LAST_CHILD_NONE = -1; ///< There is no last_child to fill.
 constexpr int LAST_CHILD_PARENT = -2; ///< Fill last_child of the most recent parent sprite.
 
+/** A wire has its own bounds so that trains pass below it and bridges above it. */
+struct ViewportWire : ParentSpriteToDraw {
+	static constexpr SpriteID IMAGE = UINT32_MAX; ///< Procedural span, outside the sprite cache.
+	Point from, to;
+};
+
 /** Data structure storing rendering information */
 struct ViewportDrawer {
 	DrawPixelInfo dpi;
@@ -178,6 +185,7 @@ struct ViewportDrawer {
 	StringSpriteToDrawVector string_sprites_to_draw;
 	TileSpriteToDrawVector tile_sprites_to_draw;
 	ParentSpriteToDrawVector parent_sprites_to_draw;
+	std::vector<ViewportWire> wires;
 	ParentSpriteToSortVector parent_sprites_to_sort; ///< Parent sprite pointer array used for sorting
 	ChildScreenSpriteToDrawVector child_screen_sprites_to_draw;
 
@@ -194,6 +202,21 @@ struct ViewportDrawer {
 static bool MarkViewportDirty(const Viewport &vp, int left, int top, int right, int bottom);
 
 static ViewportDrawer _vd;
+
+/** Queue one straight span. The projected ends retain the sub-tile position of the supports. */
+void AddSurfaceWire(const AlignmentPoint &a, const AlignmentPoint &b, Point from, Point to)
+{
+	auto &wire = _vd.wires.emplace_back();
+	wire.from = from;
+	wire.to = to;
+	wire.image = ViewportWire::IMAGE;
+	wire.first_child = LAST_CHILD_NONE;
+	wire.xmin = std::min(a.X(), b.X());
+	wire.xmax = std::max(a.X(), b.X());
+	wire.ymin = std::min(a.Y(), b.Y());
+	wire.ymax = std::max(a.Y(), b.Y());
+	wire.zmin = wire.zmax = a.Z() + 10;
+}
 
 TileHighlightData _thd;
 static TileInfo _cur_ti;
@@ -1740,6 +1763,11 @@ static void ViewportSortParentSprites(ParentSpriteToSortVector *psdv)
 static void ViewportDrawParentSprites(const ParentSpriteToSortVector *psd, const ChildScreenSpriteToDrawVector *csstdv)
 {
 	for (const ParentSpriteToDraw *ps : *psd) {
+		if (ps->image == ViewportWire::IMAGE) {
+			const auto &wire = *static_cast<const ViewportWire *>(ps);
+			DrawSurfaceWire(wire.from, wire.to, _vd.dpi.zoom);
+			continue;
+		}
 		if (ps->image != SPR_EMPTY_BOUNDING_BOX) DrawSpriteViewport(ps->image, ps->pal, ps->x, ps->y, ps->sub);
 
 		int child_idx = ps->first_child;
@@ -1886,6 +1914,7 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 	for (auto &psd : _vd.parent_sprites_to_draw) {
 		_vd.parent_sprites_to_sort.push_back(&psd);
 	}
+	for (auto &wire : _vd.wires) _vd.parent_sprites_to_sort.push_back(&wire);
 
 	_vp_sprite_sorter(&_vd.parent_sprites_to_sort);
 	ViewportDrawParentSprites(&_vd.parent_sprites_to_sort, &_vd.child_screen_sprites_to_draw);
@@ -1925,6 +1954,7 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 	_vd.tile_sprites_to_draw.clear();
 	_vd.parent_sprites_to_draw.clear();
 	_vd.parent_sprites_to_sort.clear();
+	_vd.wires.clear();
 	_vd.child_screen_sprites_to_draw.clear();
 }
 

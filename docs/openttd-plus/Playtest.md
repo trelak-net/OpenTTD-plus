@@ -159,3 +159,17 @@ The renderer now places the foot of each post one column to the right and two ro
 The `m6_design` regression waits for the train to reach the second station. It checks all three wires and the six pixels of each post on both sides of each joint. The test covers a 90° turn and two consecutive 45° turns at 1×, 2× and 4× zoom.
 
 At the centre of each turn, the test compares the rail pixels with the fences visible and hidden. The renderer draws the steel last to keep both rails visible under the wire shadows.
+
+## PT-018 · Run straight contact wires between the masts
+
+The conversion tool now electrifies level surface curves in Rail Design. Each mast follows the track geometry. A straight wire connects each pair of suspension points. The maximum span is two tiles. The game reduces the spacing until the wire stays within one movement unit of the track centre at each sample.
+
+The [sample game](Playtest/electric-curves.sav) shows [three passenger services](Playtest/electric-curves.png) in 1985. Each curve shares its end masts with the straight approaches.
+
+| Curve | Diameter in tiles | Masts including both ends | Wire spans |
+|---|---:|---:|---:|
+| [Inner](Playtest/electric-inner.png) | 6 | 6 | 5 |
+| Middle | 12 | 8 | 7 |
+| Outer | 18 | 9 | 8 |
+
+The `m6_design` regression checks the contact wire pixels on all three diameters. It removes and restores a single section, checks transparency and visibility, and verifies the track counts after a radius change and conversion back to conventional rail. A separate service reloads the game with an SH '30' on the curve and completes the return trip.
