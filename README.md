@@ -2,7 +2,17 @@
 
 OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD). We want to keep the familiar isometric map and tile-based building tools while giving players more freedom to design transport networks above and below ground.
 
-**Early development.** You can plan a railway while the game is paused, check the price and build the line in stages. See the [development roadmap](docs/openttd-plus/01-Etapy.md) and [acceptance scenarios](docs/openttd-plus/08-Odbior.md) in Polish.
+**Early development.** You can edit railway geometry in plan and profile views, save a template and try it on another map. See the [development roadmap](docs/openttd-plus/01-Etapy.md) and [acceptance scenarios](docs/openttd-plus/08-Odbior.md) in Polish.
+
+## M6 · Rail design
+
+Press **Shift+D** to open the editor. Drag a point in the plan to change the length or curve radius. Drag it in the profile to change the height. Select one track to give it a separate grade. The map and the six charts follow the edit.
+
+| Two tracks at the same level | Separate grades on the first two sections |
+|---|---|
+| [![Level double track with a quarter turn](docs/openttd-plus/M6/before.png)](docs/openttd-plus/M6/before.png) | [![Separate heights in the same project after two mouse drags](docs/openttd-plus/M6/split.png)](docs/openttd-plus/M6/split.png) |
+
+[Run the M6 example](docs/openttd-plus/M6.md) to compare the cost, preview a wider template and upgrade a selected line. Use **Shift+M** and **Plan parallel track** to extend an existing main line through the investment manager.
 
 ## M5 · Investment projects
 
@@ -53,8 +63,7 @@ For a station, start with a level track at least 17 tiles long. Click **Station*
 - **Underground railways.** Connect stations with junctions and depots. Extend signalling to the whole network.
 - **Smoother routes.** Choose wider curves and gentler gradients, combine parallel tracks with graded curves and keep classic tight corners where space is scarce.
 - **Multi-level interchanges.** Add through tracks and more platform layouts. Carry several routes on shared bridge supports or build junctions on elevated roads.
-- **Route design.** Edit the vertical profile, adjust curves and check gradients in a second view.
-- **Network management.** Name corridors, reuse construction templates, coordinate services and share infrastructure with other companies.
+- **Network management.** Name corridors, coordinate services and share infrastructure with other companies.
 
 Longer-term plans include private traffic, walking and cycling, city growth shaped by public transport, and an optional day/night cycle. We also aim to load existing OpenTTD saves and support as much of the NewGRF ecosystem as possible.
 

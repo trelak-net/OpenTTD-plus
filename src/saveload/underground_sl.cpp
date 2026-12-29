@@ -104,14 +104,19 @@ struct GEO2ChunkHandler : ChunkHandler {
 			if (part->alignment_step != 0) cars.push_back({part->index.base(), part->alignment_step});
 		}
 		const auto &pieces = _alignments.Pieces();
-		Header header{VERSION, _alignments.NextID(), static_cast<uint32_t>(pieces.size()), static_cast<uint32_t>(cars.size())};
-		SlSetLength(static_cast<uint32_t>(sizeof(Header) + pieces.size() * sizeof(Record) + cars.size() * sizeof(Cursor)));
+		const bool profiles = std::ranges::any_of(pieces, [](const auto &item) { return item.second.spec.rise16 != 0; });
+		Header header{profiles ? 2U : VERSION, _alignments.NextID(), static_cast<uint32_t>(pieces.size()), static_cast<uint32_t>(cars.size())};
+		SlSetLength(static_cast<uint32_t>(sizeof(Header) + pieces.size() * (sizeof(Record) + (profiles ? 4 : 0)) + cars.size() * sizeof(Cursor)));
 		SlCopy<VarFileType::U32>(header);
 		for (const auto &[id, piece] : pieces) {
 			const auto &s = piece.spec;
 			Record record{id, piece.owner.base(), s.tile.base(), s.previous, s.block, std::bit_cast<uint32_t>(s.z16), s.heading,
 				to_underlying(s.shape), s.radius, s.length, std::bit_cast<uint32_t>(static_cast<int32_t>(s.grade)), to_underlying(s.way), s.left, s.platform, s.route};
 			SlCopy<VarFileType::U32>(record);
+			if (profiles) {
+				std::array<uint32_t, 1> rise{static_cast<uint32_t>(s.rise16)};
+				SlCopy<VarFileType::U32>(rise);
+			}
 		}
 		for (auto &car : cars) SlCopy<VarFileType::U32>(car);
 	}
@@ -123,8 +128,8 @@ struct GEO2ChunkHandler : ChunkHandler {
 		Header header;
 		SlCopy<VarFileType::U32>(header);
 		const auto &[version, next, count, cars] = header;
-		if (version != VERSION || count == 0 || count > AlignmentMap::MAX_PIECES || cars > Vehicle::GetPoolSize()) SlErrorCorrupt("Invalid alignment header");
-		if (length != sizeof(Header) + count * sizeof(Record) + cars * sizeof(Cursor)) SlErrorCorrupt("Invalid alignment length");
+		if ((version != VERSION && version != 2) || count == 0 || count > AlignmentMap::MAX_PIECES || cars > Vehicle::GetPoolSize()) SlErrorCorrupt("Invalid alignment header");
+		if (length != sizeof(Header) + count * (sizeof(Record) + (version == 2 ? 4 : 0)) + cars * sizeof(Cursor)) SlErrorCorrupt("Invalid alignment length");
 
 		AlignmentMap map;
 		for (uint32_t i = 0; i < count; ++i) {
@@ -136,6 +141,13 @@ struct GEO2ChunkHandler : ChunkHandler {
 			if (grade < -16 || grade > 16 || way > to_underlying(AlignmentWay::Tram) || left > 1 || platform > 1 || route > 2) SlErrorCorrupt("Invalid alignment options");
 			AlignmentSpec spec{TileIndex(tile), prev, block, std::bit_cast<int32_t>(z), static_cast<uint8_t>(heading), static_cast<AlignmentShape>(shape), static_cast<uint8_t>(radius),
 				static_cast<uint16_t>(span), static_cast<int8_t>(grade), static_cast<AlignmentWay>(way), left != 0, platform != 0, static_cast<uint8_t>(route)};
+			if (version == 2) {
+				std::array<uint32_t, 1> rise;
+				SlCopy<VarFileType::U32>(rise);
+				int delta = std::bit_cast<int32_t>(rise[0]);
+				if (delta < INT16_MIN || delta > INT16_MAX) SlErrorCorrupt("Invalid endpoint height");
+				spec.rise16 = delta;
+			}
 			TrackAlignment piece{spec, CompanyID(static_cast<uint8_t>(owner)), id};
 			if (map.Plan(piece, true).Failed()) SlErrorCorrupt("Invalid alignment");
 			map.Insert(std::move(piece));

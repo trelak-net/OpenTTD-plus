@@ -6307,3 +6307,76 @@ STR_IP_PROGRESS                                                 :{WHITE}Stage {N
 STR_IP_LOCKTIP                                                  :{BLACK}Click a section to keep it during recalculation. Click it again to unlock.
 STR_IP_PAUSETXT                                                 :{WHITE}Construction waits for the game to resume.
 STR_IP_MAINTENANCE                                               :{WHITE}Upkeep {CURRENCY_LONG}/yr
+
+STR_RD_TITLE                                                    :{WHITE}Rail design
+STR_RD_OPEN                                                     :{BLACK}Design
+STR_RD_NEW                                                      :{BLACK}New
+STR_RD_NEXT                                                     :{BLACK}Project {NUM}
+STR_RD_SAVE                                                     :{BLACK}Save draft
+STR_RD_PLACE                                                    :{BLACK}Place
+STR_RD_PICK                                                     :{BLACK}Copy track
+STR_RD_BUILD                                                    :{BLACK}Build
+STR_RD_UPDATE                                                   :{BLACK}Upgrade
+STR_RD_DELETE                                                   :{BLACK}Discard
+STR_RD_UNDO                                                     :{BLACK}Undo
+STR_RD_REDO                                                     :{BLACK}Redo
+STR_RD_ADD                                                      :{BLACK}Add leg
+STR_RD_SPLIT                                                    :{BLACK}Split
+STR_RD_MERGE                                                    :{BLACK}Merge
+STR_RD_LOCK                                                     :{BLACK}Lock
+STR_RD_LANE                                                     :{BLACK}Track {NUM}
+STR_RD_ALL                                                      :{BLACK}All tracks
+STR_RD_WIDTH                                                    :{BLACK}Tracks {NUM}
+STR_RD_GAP                                                      :{BLACK}Pitch {NUM}
+STR_RD_LENGTH                                                   :{BLACK}Length {NUM}
+STR_RD_RADIUS                                                   :{BLACK}Radius {NUM}
+STR_RD_SHAPE                                                    :{BLACK}Shape
+STR_RD_LEFT                                                     :{BLACK}Turn left
+STR_RD_RIGHT                                                    :{BLACK}Turn right
+STR_RD_FLAT                                                     :{BLACK}Level
+STR_RD_SMOOTH                                                   :{BLACK}Smooth
+STR_RD_FIT                                                      :{BLACK}Fit terrain
+STR_RD_RAISE                                                    :{BLACK}Raise
+STR_RD_LOWER                                                    :{BLACK}Lower
+STR_RD_EASE                                                     :{BLACK}Ease grades
+STR_RD_ZOOMX                                                    :{BLACK}X scale {NUM}
+STR_RD_ZOOMY                                                    :{BLACK}Z scale {NUM}
+STR_RD_SLOT                                                     :{BLACK}Template {NUM}
+STR_RD_STORE                                                    :{BLACK}Store
+STR_RD_LOAD                                                     :{BLACK}Use template
+STR_RD_ROTATE                                                   :{BLACK}Rotate
+STR_RD_MX                                                       :{BLACK}Mirror X
+STR_RD_MY                                                       :{BLACK}Mirror Y
+STR_RD_TRAFFIC                                                  :{BLACK}Swap sides
+STR_RD_REFRESH                                                  :{BLACK}Preview update
+STR_RD_DETACH                                                   :{BLACK}Detach
+STR_RD_PLAN                                                     :Plan view
+STR_RD_PROFILE                                                  :Vertical profile
+STR_RD_Z                                                        :Elevation
+STR_RD_SPEED                                                    :Speed
+STR_RD_GRADE                                                    :Gradient
+STR_RD_CURVE                                                    :Curvature
+STR_RD_COST                                                     :Cost
+STR_RD_CAPACITY                                                 :Trains/h
+STR_RD_HINT                                                     :Select Place and click the map to set the first point.
+STR_RD_ERROR                                                    :Cannot change rail design
+STR_RD_INVALID                                                  :Check the geometry, clearance and grade.
+STR_RD_LIBERR                                                   :Cannot read or store this template.
+STR_RD_PRICE                                                    :Total {CURRENCY_LONG}   •   Due {CURRENCY_LONG}
+STR_RD_INFO                                                     :Leg {NUM}/{NUM}   •   {NUM} tiles   •   Z {RAW_STRING}
+STR_RD_LINK                                                     :Template {NUM}   •   Revision {NUM}
+STR_RD_FREE                                                     :Independent
+STR_RD_TIP                                                      :{BLACK}Click to increase. Hold Ctrl to decrease.
+STR_RD_DRAG                                                     :{BLACK}Drag an endpoint to change its height or length. Double-click to centre the map.
+STR_RD_STORED                                                   :Template {NUM}   •   Library revision {NUM}
+STR_RD_RULE                                                     :{BLACK}Switch the side of parallel tracks relative to the anchor.
+STR_RD_AUTO                                                     :Use an existing project or select Place.
+STR_RD_RISE                                                     :{BLACK}Base Z {RAW_STRING}
+STR_RD_EXTEND                                                   :{BLACK}Plan parallel track
+STR_RD_EXTTIP                                                   :{BLACK}Add a track after the last lane. Hold Ctrl for the opposite side.
+STR_RD_STAGE                                                    :{BLACK}Stage in projects
+STR_RD_STAGETIP                                                 :{BLACK}Create a project for level, straight tracks on the surface, in a tunnel or on a deck.
+STR_RD_PICKTIP                                                  :{BLACK}Copy a track. Hold Ctrl to edit your own free-standing rail alignment.
+STR_RD_DIST                                                     :{NUM} tiles
+STR_RD_ALIGN                                                    :{BLACK}Tune
+STR_RD_STOCK                                                    :{BLACK}Presets

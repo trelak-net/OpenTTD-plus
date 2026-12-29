@@ -6748,3 +6748,76 @@ STR_IP_PROGRESS                                                 :{WHITE}Etap {NU
 STR_IP_LOCKTIP                                                  :{BLACK}Kliknij odcinek, by zachować go przy przeliczeniu. Kliknij ponownie, aby odblokować.
 STR_IP_PAUSETXT                                                 :{WHITE}Budowa czeka na wznowienie gry.
 STR_IP_MAINTENANCE                                               :{WHITE}Utrzymanie {CURRENCY_LONG}/rok
+
+STR_RD_TITLE                                                    :{WHITE}Projektowanie linii
+STR_RD_OPEN                                                     :{BLACK}Projektuj
+STR_RD_NEW                                                      :{BLACK}Nowy
+STR_RD_NEXT                                                     :{BLACK}Projekt {NUM}
+STR_RD_SAVE                                                     :{BLACK}Zapisz szkic
+STR_RD_PLACE                                                    :{BLACK}Wstaw
+STR_RD_PICK                                                     :{BLACK}Kopiuj tor
+STR_RD_BUILD                                                    :{BLACK}Buduj
+STR_RD_UPDATE                                                   :{BLACK}Modernizuj
+STR_RD_DELETE                                                   :{BLACK}Porzuć
+STR_RD_UNDO                                                     :{BLACK}Cofnij
+STR_RD_REDO                                                     :{BLACK}Ponów
+STR_RD_ADD                                                      :{BLACK}Dodaj odcinek
+STR_RD_SPLIT                                                    :{BLACK}Podziel
+STR_RD_MERGE                                                    :{BLACK}Scal
+STR_RD_LOCK                                                     :{BLACK}Blokada
+STR_RD_LANE                                                     :{BLACK}Tor {NUM}
+STR_RD_ALL                                                      :{BLACK}Razem
+STR_RD_WIDTH                                                    :{BLACK}Tory {NUM}
+STR_RD_GAP                                                      :{BLACK}Rozstaw {NUM}
+STR_RD_LENGTH                                                   :{BLACK}Długość {NUM}
+STR_RD_RADIUS                                                   :{BLACK}Promień {NUM}
+STR_RD_SHAPE                                                    :{BLACK}Geometria
+STR_RD_LEFT                                                     :{BLACK}Skręt w lewo
+STR_RD_RIGHT                                                    :{BLACK}Skręt w prawo
+STR_RD_FLAT                                                     :{BLACK}Wypłaszcz
+STR_RD_SMOOTH                                                   :{BLACK}Wygładź
+STR_RD_FIT                                                      :{BLACK}Do terenu
+STR_RD_RAISE                                                    :{BLACK}Podnieś
+STR_RD_LOWER                                                    :{BLACK}Opuść
+STR_RD_EASE                                                     :{BLACK}Złagodź
+STR_RD_ZOOMX                                                    :{BLACK}Skala X {NUM}
+STR_RD_ZOOMY                                                    :{BLACK}Skala Z {NUM}
+STR_RD_SLOT                                                     :{BLACK}Szablon {NUM}
+STR_RD_STORE                                                    :{BLACK}Zapisz wzór
+STR_RD_LOAD                                                     :{BLACK}Użyj wzoru
+STR_RD_ROTATE                                                   :{BLACK}Obróć
+STR_RD_MX                                                       :{BLACK}Odbij X
+STR_RD_MY                                                       :{BLACK}Odbij Y
+STR_RD_TRAFFIC                                                  :{BLACK}Zamień strony
+STR_RD_REFRESH                                                  :{BLACK}Pokaż zmiany
+STR_RD_DETACH                                                   :{BLACK}Odłącz
+STR_RD_PLAN                                                     :Rzut z góry
+STR_RD_PROFILE                                                  :Profil pionowy
+STR_RD_Z                                                        :Wysokość
+STR_RD_SPEED                                                    :Prędkość
+STR_RD_GRADE                                                    :Nachylenie
+STR_RD_CURVE                                                    :Krzywizna
+STR_RD_COST                                                     :Koszt
+STR_RD_CAPACITY                                                 :Pociągi/h
+STR_RD_HINT                                                     :Wybierz Wstaw i wskaż na mapie początek trasy.
+STR_RD_ERROR                                                    :Nie można zmienić projektu linii
+STR_RD_INVALID                                                  :Sprawdź geometrię, skrajnię i nachylenie.
+STR_RD_LIBERR                                                   :Nie można odczytać ani zapisać wzoru.
+STR_RD_PRICE                                                    :Razem {CURRENCY_LONG}   •   Do zapłaty {CURRENCY_LONG}
+STR_RD_INFO                                                     :Odcinek {NUM}/{NUM}   •   {NUM} pól   •   Z {STRING}
+STR_RD_LINK                                                     :Szablon {NUM}   •   Wersja {NUM}
+STR_RD_FREE                                                     :Niezależny
+STR_RD_TIP                                                      :{BLACK}Kliknij, aby zwiększyć. Przytrzymaj Ctrl, aby zmniejszyć.
+STR_RD_DRAG                                                     :{BLACK}Przeciągnij punkt końcowy, by zmienić wysokość lub długość. Kliknij dwukrotnie, aby wycentrować mapę.
+STR_RD_STORED                                                   :Szablon {NUM}   •   Wersja w bibliotece {NUM}
+STR_RD_RULE                                                     :{BLACK}Zmień stronę torów równoległych względem kotwicy.
+STR_RD_AUTO                                                     :Otwórz projekt lub wybierz Wstaw.
+STR_RD_RISE                                                     :{BLACK}Baza Z {STRING}
+STR_RD_EXTEND                                                   :{BLACK}Zaplanuj tor równoległy
+STR_RD_EXTTIP                                                   :{BLACK}Dodaj tor za ostatnim torem. Przytrzymaj Ctrl, by wybrać drugą stronę.
+STR_RD_STAGE                                                    :{BLACK}Podziel na etapy
+STR_RD_STAGETIP                                                 :{BLACK}Utwórz projekt dla prostych torów na jednym poziomie, na powierzchni, w tunelu lub na estakadzie.
+STR_RD_PICKTIP                                                  :{BLACK}Skopiuj tor. Przytrzymaj Ctrl, by edytować własny niezależny odcinek toru.
+STR_RD_DIST                                                     :{NUM} pól
+STR_RD_ALIGN                                                    :{BLACK}Dostosuj
+STR_RD_STOCK                                                    :{BLACK}Gotowe wzory

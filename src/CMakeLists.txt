@@ -582,6 +582,9 @@ add_files(
     investment.h
     investment.cpp
     investment_gui.cpp
+    rail_design.cpp
+    rail_design.h
+    rail_design_gui.cpp
     corridor.h
     corridor.cpp
     corridor_gui.cpp

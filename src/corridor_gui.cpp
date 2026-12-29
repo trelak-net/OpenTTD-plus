@@ -9,6 +9,8 @@
 
 #include "stdafx.h"
 #include "corridor.h"
+#include "rail_design.h"
+#include "investment.h"
 #include "bridge_map.h"
 #include "command_func.h"
 #include "company_func.h"
@@ -46,6 +48,7 @@ enum CorridorWidgets : WidgetID {
 	WID_MC_LINK,
 	WID_MC_BUILD,
 	WID_MC_REMOVE,
+	WID_MC_EXTEND,
 	WID_MC_PANEL,
 };
 
@@ -103,6 +106,7 @@ struct CorridorWindow : Window {
 		this->SetWidgetLoweredState(WID_MC_SIGNALS, this->spec.signals && this->spec.level == 0);
 		this->SetWidgetDisabledState(WID_MC_BUILD, !this->valid);
 		this->SetWidgetDisabledState(WID_MC_REMOVE, section == nullptr);
+		this->SetWidgetDisabledState(WID_MC_EXTEND, section == nullptr || section->spec.road || section->spec.Width() >= 8 || section->spec.Length() > 513);
 		this->SetWidgetDisabledState(WID_MC_LINK, section == nullptr);
 		this->SetWidgetLoweredState(WID_MC_LINK, section != nullptr && (section->lines & (1U << this->line)));
 		this->SetDirty();
@@ -256,6 +260,20 @@ struct CorridorWindow : Window {
 				}
 				break;
 			}
+			case WID_MC_EXTEND: {
+				const auto *c = _corridors.Get(this->selected);
+				if (!c) break;
+				const auto &base = c->spec;
+				RailLayout layout = RailLayout::FromCorridor(*c);
+				layout.spacing = layout.tracks = 1;
+				int offset = IsCtrlPressed() ? -1 : static_cast<int>(base.Offset(base.Width() - 1) + 1);
+				int coord = static_cast<int>(base.AlongX() ? TileY(base.first) : TileX(base.first)) + offset;
+				if (coord < 0 || coord >= static_cast<int>(base.AlongX() ? Map::SizeY() : Map::SizeX())) return;
+				layout.anchor = base.AlongX() ? TileXY(TileX(base.first), coord) : TileXY(coord, TileY(base.first));
+				auto next = _next_investment;
+				if (Command<Commands::ManageInvestment>::Post(STR_RD_ERROR, layout.anchor, 0, 0, to_underlying(ProjectAction::DesignQuote), 0, layout.Encode())) ShowInvestmentWindow(next);
+				return;
+			}
 			case WID_MC_PANEL:
 				if (s.first != INVALID_TILE) ScrollMainWindowToTile(s.first, true);
 				break;
@@ -332,6 +350,7 @@ static constexpr std::initializer_list<NWidgetPart> _main_widgets = {
 				NWidget(WWT_PUSHTXTBTN, Colours::Green, WID_MC_BUILD), SetMinimalSize(92, 20), SetFill(1, 1), SetStringTip(STR_MC_BUILD),
 				NWidget(WWT_PUSHTXTBTN, Colours::Red, WID_MC_REMOVE), SetMinimalSize(92, 20), SetFill(1, 1), SetStringTip(STR_MC_REMOVE),
 			EndContainer(),
+			NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_MC_EXTEND), SetMinimalSize(368, 20), SetFill(1, 1), SetStringTip(STR_RD_EXTEND, STR_RD_EXTTIP),
 			NWidget(WWT_EMPTY, Colours::Invalid,WID_MC_PANEL), SetMinimalSize(368,73), SetFill(1,1),
 		EndContainer(),
 	EndContainer(),

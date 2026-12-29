@@ -11,6 +11,7 @@
 #include "saveload.h"
 #include "saveload_error.hpp"
 #include "../investment.h"
+#include "../rail_design.h"
 #include "../company_base.h"
 #include "../string_func.h"
 #include "../safeguards.h"
@@ -167,6 +168,72 @@ struct InvestmentChunkHandler : ChunkHandler {
 	}
 };
 
+/** Keep the placed template version in the save, independent of the player's library. */
+struct RailDesignChunkHandler : ChunkHandler {
+	RailDesignChunkHandler() : ChunkHandler("DSGN", ChunkType::Riff) {}
+	bool ShouldSave() const override { return !_rail_projects.empty(); }
+
+	void Save() const override
+	{
+		std::vector<uint32_t> data{1, _next_rail_project, static_cast<uint32_t>(_rail_projects.size())};
+		for (const auto &[id, p] : _rail_projects) {
+			auto layout = p.layout.Pack();
+			data.insert(data.end(), {id, p.owner.base(), p.revision, static_cast<uint32_t>(p.paid.base() >> 32), static_cast<uint32_t>(p.paid.base()), static_cast<uint32_t>(layout.size())});
+			data.insert(data.end(), layout.begin(), layout.end());
+			data.push_back(static_cast<uint32_t>(p.installed.size()));
+			data.insert(data.end(), p.installed.begin(), p.installed.end());
+		}
+		SlSetLength(static_cast<uint32_t>(data.size() * sizeof(uint32_t)));
+		SlCopy<VarFileType::U32>(data);
+	}
+
+	void Load() const override
+	{
+		const auto bytes = SlGetFieldLength();
+		if (this->ShouldSave() || bytes % 4 != 0 || bytes > Investment::MAX_PROJECTS * 600 * 4) SlErrorCorrupt("Invalid design chunk size");
+		std::vector<uint32_t> data(bytes / 4);
+		SlCopy<VarFileType::U32>(data);
+		size_t pos = 0;
+		auto get = [&]() {
+			if (pos >= data.size()) SlErrorCorrupt("Truncated design");
+			return data[pos++];
+		};
+		if (get() != 1) SlErrorCorrupt("Unknown design format");
+		_next_rail_project = get();
+		const uint count = get();
+		if (!count || count > Investment::MAX_PROJECTS) SlErrorCorrupt("Invalid design count");
+		std::set<uint32_t> used;
+		for (uint n = 0; n < count; ++n) {
+			const auto id = get();
+			const auto owner = get();
+			if (!id || id >= _next_rail_project || _rail_projects.contains(id) || owner >= MAX_COMPANIES) SlErrorCorrupt("Invalid design ID");
+			RailProject p{id, CompanyID(static_cast<uint8_t>(owner))};
+			p.revision = get();
+			const auto high = get();
+			if (!Company::IsValidID(p.owner) || high > INT32_MAX) SlErrorCorrupt("Invalid design owner or cost");
+			p.paid = Money((static_cast<int64_t>(high) << 32) + get());
+			const auto size = get();
+			if (size > data.size() - pos) SlErrorCorrupt("Invalid design size");
+			auto layout = RailLayout::Unpack(std::span(data).subspan(pos, size));
+			if (!layout || !IsValidTile(layout->anchor)) SlErrorCorrupt("Invalid rail design");
+			p.layout = std::move(*layout);
+			pos += size;
+			const auto pieces = get();
+			if (pieces && pieces != p.layout.tracks * p.layout.legs.size()) SlErrorCorrupt("Invalid design track count");
+			for (uint i = 0; i < pieces; ++i) {
+				const auto key = get();
+				auto *track = _alignments.Get(key);
+				uint32_t previous = i % p.layout.legs.size() == 0 ? 0 : p.installed.back();
+				if (track == nullptr || track->owner != p.owner || track->spec.previous != previous || track->spec.block || track->spec.platform || track->spec.way != AlignmentWay::Rail || !used.insert(key).second) SlErrorCorrupt("Invalid design track reference");
+				p.installed.push_back(key);
+			}
+			_rail_projects.emplace(id, std::move(p));
+		}
+		if (pos != data.size()) SlErrorCorrupt("Trailing design data");
+	}
+};
+
+static const RailDesignChunkHandler DSGN;
 static const InvestmentChunkHandler PROJ;
-static const ChunkHandlerRef investment_chunks[] = {PROJ};
+static const ChunkHandlerRef investment_chunks[] = {PROJ, DSGN};
 extern const ChunkHandlerTable _investment_chunk_handlers(investment_chunks);

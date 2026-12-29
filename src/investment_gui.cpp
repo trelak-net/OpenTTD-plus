@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "investment.h"
+#include "rail_design.h"
 #include "textbuf_gui.h"
 #include "command_func.h"
 #include "company_func.h"
@@ -53,6 +54,7 @@ enum InvestmentWidgets : WidgetID {
 	WID_IP_BUILD,
 	WID_IP_ALL,
 	WID_IP_BUDGET,
+	WID_IP_DESIGN,
 	WID_IP_PANEL,
 };
 
@@ -130,6 +132,7 @@ struct InvestmentWindow : Window {
 		this->SetWidgetDisabledState(WID_IP_STRATEGY, !edit);
 		this->SetWidgetDisabledState(WID_IP_CALC, !edit || p->points.size() < 2);
 		this->SetWidgetDisabledState(WID_IP_STOP, !busy);
+		this->SetWidgetDisabledState(WID_IP_DESIGN, !route || busy);
 		this->SetWidgetDisabledState(WID_IP_REPRICE, !route || busy);
 		this->SetWidgetDisabledState(WID_IP_PLAY, !route || !p->visible || busy);
 		this->SetWidgetDisabledState(WID_IP_AUTO, !ready && !(p && p->automatic));
@@ -317,6 +320,9 @@ struct InvestmentWindow : Window {
 				this->Refresh();
 				MarkWholeScreenDirty();
 				break;
+			case WID_IP_DESIGN:
+				ShowRailDesign(p);
+				break;
 			case WID_IP_PANEL:
 				if (this->conflict != INVALID_TILE)
 					ScrollMainWindowToTile(this->conflict, true);
@@ -414,7 +420,8 @@ static constexpr std::initializer_list<NWidgetPart> _investment_widgets = {
 				NWidget(WWT_TEXTBTN, Colours::Grey, WID_IP_HIDE), SetMinimalSize(73, 20), SetFill(1, 1), SetStringTip(STR_IP_HIDE),
 				NWidget(WWT_TEXTBTN, Colours::Yellow, WID_IP_PLAY), SetMinimalSize(73, 20), SetFill(1, 1), SetStringTip(STR_IP_PLAY),
 			EndContainer(),
-   NWidget(WWT_EMPTY, Colours::Invalid, WID_IP_PANEL), SetMinimalSize(404, 160), SetFill(1,1),
+			NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_IP_DESIGN), SetMinimalSize(404, 20), SetFill(1, 1), SetStringTip(STR_RD_OPEN),
+			NWidget(WWT_EMPTY, Colours::Invalid, WID_IP_PANEL), SetMinimalSize(404, 160), SetFill(1,1),
 			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
 				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_IP_LIMIT), SetMinimalSize(122, 20), SetFill(1, 1), SetStringTip(STR_IP_LIMIT, STR_IP_TIP),
 				NWidget(WWT_PUSHTXTBTN, Colours::Orange, WID_IP_RESERVE), SetMinimalSize(122, 20), SetFill(1, 1), SetStringTip(STR_IP_RESERVE),
@@ -431,9 +438,13 @@ static constexpr std::initializer_list<NWidgetPart> _investment_widgets = {
 static WindowDesc _investment_desc(WindowPosition::Automatic,"investment_projects",0,0,WindowClass::UndergroundRail,WindowClass::BuildToolbar,WindowDefaultFlag::Construction,_investment_widgets);
 // clang-format on
 
-void ShowInvestmentWindow()
+void ShowInvestmentWindow(uint32_t selected)
 {
-	AllocateWindowDescFront<InvestmentWindow, true>(_investment_desc, 2);
+	auto *w = AllocateWindowDescFront<InvestmentWindow, true>(_investment_desc, 2);
+	if (selected) {
+		w->selected = selected;
+		w->Refresh();
+	}
 	MarkWholeScreenDirty();
 }
 

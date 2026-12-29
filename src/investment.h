@@ -36,6 +36,11 @@ enum class ProjectAction : uint8_t {
 	Affordable,
 	Speed,
 	Visible,
+	DesignQuote,
+	DesignSave,
+	DesignAdopt,
+	DesignBuild,
+	DesignDelete,
 };
 enum class RouteStrategy : uint8_t {
 	Cheap,
@@ -130,7 +135,7 @@ bool ProjectHasFunds(Money cash, Money keep, Money price);
 bool ReservedSpace(TileIndex tile, int low, int high);
 void IndexReservations();
 TileIndex ProjectConflict(const Investment &p);
-void ShowInvestmentWindow();
+void ShowInvestmentWindow(uint32_t selected = 0);
 void DrawInvestments(ZoomLevel zoom);
 
 #endif /* INVESTMENT_H */

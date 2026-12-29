@@ -10,6 +10,7 @@
 #include "stdafx.h"
 #include <ranges>
 #include "investment.h"
+#include "rail_design.h"
 #include "bridge_map.h"
 #include "cheat_type.h"
 #include "command_func.h"
@@ -83,6 +84,8 @@ void IndexReservations()
 
 void ClearInvestments()
 {
+	_rail_projects.clear();
+	_next_rail_project = 1;
 	_investments.clear();
 	_space_rights.clear();
 	_calculations.clear();
@@ -91,6 +94,7 @@ void ClearInvestments()
 
 void TransferInvestments(Owner from, Owner to)
 {
+	TransferRailProjects(from, to);
 	for (auto it = _investments.begin(); it != _investments.end();) {
 		auto current = it++;
 		if (current->second.owner != from) continue;
@@ -474,6 +478,50 @@ CommandCost CmdManageInvestment(DoCommandFlags flags, TileIndex tile, uint32_t i
 {
 	if (!Company::IsValidID(_current_company) || _networking) return CMD_ERROR;
 	const auto action = static_cast<ProjectAction>(op);
+	if (action >= ProjectAction::DesignSave) return ManageRailDesign(flags, tile, id, revision, op, value, text);
+	if (action == ProjectAction::DesignQuote) {
+		auto layout = RailLayout::Decode(text);
+		if (!layout || layout->anchor != tile || !IsValidTile(tile) || layout->heading % 2 != 0 || layout->spacing != 1 || layout->z % Z16_LEVEL || layout->legs.size() >= Investment::MAX_POINTS || _investments.size() >= Investment::MAX_PROJECTS || _next_investment == UINT32_MAX) return CMD_ERROR;
+		Investment p{_next_investment, _current_company};
+		p.name = fmt::format("P{}", p.id);
+		p.width = layout->tracks;
+		const int level = layout->z / Z16_LEVEL;
+		p.level = level == 0 ? 1 : level < 0 ? 3
+											 : 2;
+		int x = TileX(tile), y = TileY(tile);
+		const bool along_x = layout->heading % 4 == 0;
+		const int sign = layout->heading < 4 ? 1 : -1;
+		const int side = (layout->traffic != layout->mirror ? -1 : 1) * sign * (along_x ? 1 : -1);
+		if (side < 0) (along_x ? y : x) -= static_cast<int>(p.width - 1);
+		if (x < 0 || y < 0) return CMD_ERROR;
+		p.points.push_back(TileXY(x, y));
+		for (const auto &leg : layout->legs) {
+			if (leg.shape != AlignmentShape::Line || std::ranges::any_of(std::span(leg.heights).first(p.width), [](int z) { return z != 0; })) return CMD_ERROR;
+			auto start = p.points.back();
+			const int end = (along_x ? x : y) + sign * leg.length;
+			if (end < 0 || static_cast<uint>(end) >= (along_x ? Map::SizeX() : Map::SizeY())) return CMD_ERROR;
+			if (along_x)
+				x = end;
+			else
+				y = end;
+			if (p.points.size() > 1) start = TileAddByDiagDir(start, along_x ? (sign > 0 ? DiagDirection::SW : DiagDirection::NE) : (sign > 0 ? DiagDirection::SE : DiagDirection::NW));
+			auto last = TileXY(x, y);
+			p.points.push_back(last);
+			CorridorSpec spec{std::min(start, last), std::max(start, last)};
+			spec.in = spec.out = p.width;
+			spec.signals = false;
+			spec.level = level;
+			p.stages.emplace_back(ConstructionStage{spec});
+		}
+		TileIndex error;
+		if (!QuoteRoute(p, error, true)) return CommandCost(STR_MC_BLOCKED);
+		if (flags.Test(DoCommandFlag::Execute)) {
+			_investments.emplace(_next_investment++, std::move(p));
+			InvalidateWindowData(WindowClass::UndergroundRail, 2);
+			MarkWholeScreenDirty();
+		}
+		return CommandCost();
+	}
 	auto it = _investments.find(id);
 	if (action != ProjectAction::New && (it == _investments.end() || it->second.owner != _current_company || it->second.revision != revision)) return CMD_ERROR;
 	const bool execute = flags.Test(DoCommandFlag::Execute);

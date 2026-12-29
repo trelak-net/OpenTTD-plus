@@ -11,6 +11,7 @@
 #include "corridor.h"
 #include "urban_rail.h"
 #include "alignment.h"
+#include "rail_design.h"
 #include "command_func.h"
 #include "company_base.h"
 #include "company_func.h"
@@ -230,6 +231,15 @@ bool Generate(TrackAlignment &piece, AlignmentPoint start, int span)
 				if (!Junction(path, s, span, route)) return false;
 				break;
 		}
+		if (s.rise16 != 0) {
+			const int length = static_cast<int>(path.size()) - 1;
+			if (std::abs(s.rise16) > length) return false;
+			const int grade = std::max(1, length / std::abs(s.rise16)) * (s.rise16 < 0 ? -1 : 1);
+			for (int i = 0; i <= length; i++) {
+				path[i].z16 += (i * s.rise16 + (s.rise16 < 0 ? -length / 2 : length / 2)) / length;
+				path[i].grade = grade;
+			}
+		}
 		Profile(path, s.grade, s.block != 0);
 	}
 	if (s.shape == AlignmentShape::Crossing) {
@@ -305,7 +315,7 @@ bool TrackAlignment::IsConcentricWith(const TrackAlignment &other) const
 }
 
 /** Generate the same path for a preview, a command and a restored game. */
-CommandCost AlignmentMap::Plan(TrackAlignment &piece, bool loading) const
+CommandCost AlignmentMap::Plan(TrackAlignment &piece, bool loading, const AlignmentMap *world, std::span<const uint32_t> replace, TileIndex *collision) const
 {
 	const auto &s = piece.spec;
 	if (piece.id < this->next_id || piece.id == UINT32_MAX || this->pieces.size() >= MAX_PIECES) return CommandCost(STR_UNDERGROUND_LIMIT);
@@ -314,6 +324,7 @@ CommandCost AlignmentMap::Plan(TrackAlignment &piece, bool loading) const
 	if (s.radius < 2 || s.radius > 32 || s.length < 1 || s.length > 512 || !ValidGrade(s.grade)) return CMD_ERROR;
 	const int upper = _settings_game.construction.map_height_limit * Z16_LEVEL;
 	if (s.z16 < UNDERGROUND_MIN_Z || s.z16 > upper) return CommandCost(STR_ALIGNMENT_BOUNDS);
+	if (s.rise16 != 0 && (s.grade != 0 || s.platform || s.block != 0 || s.shape == AlignmentShape::Crossing)) return CMD_ERROR;
 	if (s.platform && (s.grade != 0 || s.shape >= AlignmentShape::Crossing || s.way != AlignmentWay::Rail)) return CommandCost(STR_ALIGNMENT_PLATFORM_ERROR);
 	if (!loading && s.way == AlignmentWay::Rail && !HasRailTypeAvail(piece.owner, RAILTYPE_RAIL)) return CommandCost(STR_ERROR_INCOMPATIBLE_RAIL_TYPES);
 
@@ -361,24 +372,37 @@ CommandCost AlignmentMap::Plan(TrackAlignment &piece, bool loading) const
 			range.second = std::max(range.second, p.z16);
 		}
 	}
+	/* Only spatial conflicts leave a complete, bounded path for the design preview. */
 	for (const auto &[tile, range] : piece.heights) {
 		const auto [low, high] = range;
-		if (!loading && s.block == 0 && CorridorOccupied(tile, low, high)) return CommandCost(STR_MC_BLOCKED);
+		auto obstruction = [&](StringID reason) {
+			if (collision != nullptr) *collision = tile;
+			return CommandCost(reason);
+		};
+		if (!loading && s.block == 0 && CorridorOccupied(tile, low, high)) return obstruction(STR_MC_BLOCKED);
 		piece.low = std::min(low, piece.low);
 		piece.high = std::max(high, piece.high);
+		if (world != nullptr) {
+			for (uint32_t id : world->At(tile)) {
+				if (std::ranges::find(replace, id) != replace.end()) continue;
+				const auto &other = *world->Get(id);
+				const auto [bottom, top] = other.heights.at(tile);
+				if (bottom < high + Z16_LEVEL && top > low - Z16_LEVEL && !piece.IsConcentricWith(other)) return obstruction(STR_UNDERGROUND_COLLISION);
+			}
+		}
 		for (uint32_t id : this->At(tile)) {
 			if (id == s.previous && tile == s.tile) continue;
 			const auto &other = this->pieces.at(id);
 			const auto [bottom, top] = other.heights.at(tile);
-			if (bottom < high + Z16_LEVEL && top > low - Z16_LEVEL && !piece.IsConcentricWith(other)) return CommandCost(STR_UNDERGROUND_COLLISION);
+			if (bottom < high + Z16_LEVEL && top > low - Z16_LEVEL && !piece.IsConcentricWith(other)) return obstruction(STR_UNDERGROUND_COLLISION);
 		}
 		for (uint32_t id : _underground_rail.At(tile)) {
 			if (id == s.block) continue;
 			const auto z = _underground_rail.Get(id)->z16;
-			if (z < high + Z16_LEVEL && z > low - Z16_LEVEL) return CommandCost(STR_UNDERGROUND_COLLISION);
+			if (z < high + Z16_LEVEL && z > low - Z16_LEVEL) return obstruction(STR_UNDERGROUND_COLLISION);
 		}
-		if (_underground_rail.AtPortal(tile) != nullptr && high > -2 * Z16_LEVEL && low < Z16_LEVEL) return CommandCost(STR_UNDERGROUND_COLLISION);
-		if (!loading && low <= GetTileZ(tile) * Z16_LEVEL && high >= GetTileZ(tile) * Z16_LEVEL && !IsTileType(tile, TileType::Clear)) return CommandCost(STR_UNDERGROUND_COLLISION);
+		if (_underground_rail.AtPortal(tile) != nullptr && high > -2 * Z16_LEVEL && low < Z16_LEVEL) return obstruction(STR_UNDERGROUND_COLLISION);
+		if (!loading && low <= GetTileZ(tile) * Z16_LEVEL && high >= GetTileZ(tile) * Z16_LEVEL && !IsTileType(tile, TileType::Clear)) return obstruction(STR_UNDERGROUND_COLLISION);
 	}
 	const uint units = CeilDiv(piece.Samples() - static_cast<uint>(piece.paths.size()), TILE_SIZE);
 	Money unit = s.way == AlignmentWay::Rail ? RailBuildCost(RAILTYPE_RAIL) : _price[Price::BuildRoad] * 2;
@@ -414,6 +438,39 @@ void AlignmentMap::Erase(uint32_t id)
 	this->samples -= piece.Samples();
 	this->by_block.erase(piece.spec.block);
 	this->pieces.erase(id);
+}
+
+/** Validate replacement of independent design chains before removing any piece. */
+bool AlignmentMap::CanReplace(CompanyID owner, std::span<const uint32_t> ids, const AlignmentMap &plan) const
+{
+	std::set<uint32_t> replaced(ids.begin(), ids.end());
+	if (replaced.size() != ids.size()) return false;
+	uint old = 0;
+	for (auto id : ids) {
+		const auto *p = this->Get(id);
+		if (p == nullptr || p->owner != owner || p->spec.block != 0 || p->spec.platform || p->spec.way != AlignmentWay::Rail || (p->spec.previous && !replaced.contains(p->spec.previous))) return false;
+		old += p->Samples();
+	}
+	if (!ids.empty())
+		for (const auto &[id, p] : this->pieces)
+			if (replaced.contains(p.spec.previous) && !replaced.contains(id)) return false;
+	return this->samples - old + plan.samples <= MAX_SAMPLES && this->pieces.size() - ids.size() + plan.pieces.size() <= MAX_PIECES;
+}
+
+void AlignmentMap::InstallDesign(std::span<const uint32_t> ids, AlignmentMap plan, const std::map<uint32_t, uint32_t> &retained)
+{
+	std::set<uint32_t> unchanged;
+	for (const auto &[draft, existing] : retained) unchanged.insert(existing);
+	for (auto id : ids)
+		if (!unchanged.contains(id)) this->Erase(id);
+	for (auto &[id, p] : plan.pieces) {
+		if (retained.contains(id)) continue;
+		auto it = retained.find(p.spec.previous);
+		if (it != retained.end()) p.spec.previous = it->second;
+		this->Insert(std::move(p));
+	}
+	InvalidateWindowData(WindowClass::UndergroundRail, 0);
+	MarkWholeScreenDirty();
 }
 
 void AlignmentMap::RemoveBlock(uint32_t block)
@@ -473,6 +530,8 @@ CommandCost CmdRemoveAlignment(DoCommandFlags flags, TileIndex tile, uint32_t id
 	auto check = CheckAlignmentEdit(piece, tile);
 	if (check.Failed()) return check;
 	if (UrbanAt(piece->spec.block) != nullptr) return CommandCost(STR_URBAN_BUSY);
+	for (const auto &[key, project] : _rail_projects)
+		if (std::ranges::find(project.installed, id) != project.installed.end()) return CommandCost(STR_ALIGNMENT_LOCKED);
 	const auto spec = piece->spec;
 	const auto units = CeilDiv(piece->Samples() - static_cast<uint>(piece->paths.size()), TILE_SIZE);
 	const Money cost = _price[spec.way == AlignmentWay::Rail ? Price::ClearRail : Price::ClearRoad] * units;

@@ -54,6 +54,7 @@ struct AlignmentSpec {
 	bool left = false;
 	bool platform = false;
 	uint8_t route = 0;
+	int16_t rise16 = 0; ///< Fixed endpoint height change for a designed segment.
 };
 
 /** XY has eight fractional bits below a vehicle movement unit. Angles use 1024 units per turn. */
@@ -110,7 +111,9 @@ public:
 	const TrackAlignment *Block(uint32_t id) const;
 	std::span<const uint32_t> At(TileIndex tile) const;
 	bool Obstructs(TileIndex tile, int z16) const;
-	CommandCost Plan(TrackAlignment &piece, bool loading = false) const;
+	CommandCost Plan(TrackAlignment &piece, bool loading = false, const AlignmentMap *world = nullptr, std::span<const uint32_t> replace = {}, TileIndex *collision = nullptr) const;
+	bool CanReplace(CompanyID owner, std::span<const uint32_t> ids, const AlignmentMap &plan) const;
+	void InstallDesign(std::span<const uint32_t> ids, AlignmentMap plan, const std::map<uint32_t, uint32_t> &retained);
 	void Insert(TrackAlignment piece);
 	bool RestoreNextID(uint32_t id);
 	void ChangeOwner(Owner from, Owner to);
