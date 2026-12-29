@@ -15,11 +15,27 @@ Build each route with the tools on the railway toolbar. Check the preview on the
 
 | Stage | Feature | First playable check |
 |---|---|---|
-| 5 | Curves on slopes | Build a 90° turn with a height change of one level. Run a train in both directions. Save and reload with part of the train on the slope. |
+| 5.1 | Straight gradients | Build five tiles uphill at 1:8. Save and reload at a rise of 5/8 of a level. Extend the track by three tiles to reach the next level. Repeat downhill. |
+| 5.2 | Curves on slopes | Build a 90° turn with a height change of one level. Run a train in both directions. Save and reload with part of the train on the slope. |
 | 6 | Curved turnouts | Connect a branch to a curve. Send a train along each route and check conflicting reservations. |
 | 7 | Railway tunnels | Follow a train between two portals under a street. Save and reload with part of the train in a portal. |
 | 8 | Underground stations | Add a turnout and a level platform under the town. Check platform access and the return trip with two trains. |
 | 9 | Bridges and viaducts | Build an elevated route over an existing line. Check both train movements and the transitions at each end. |
+
+### Stage 5.1 · Proposed controls
+
+[![Toolbar concept with the gradient menu and a five-tile preview](images/straight-gradients.png)](images/straight-gradients.png)
+
+*Interaction study for discussion. The screenshot shows a mock-up.*
+
+1. Select the ramp beside the curve tool to reuse the last gradient. The proposed initial setting is **Uphill 1:8**. Open the arrow menu to select **Uphill** or **Downhill** and a ratio in one click. Select **Level** to keep the current track height.
+2. Start at the end of a track and drag in a straight line. The selected direction applies from the start of the drag. At 1:8, each eight tiles change the height by one level.
+3. Use blue outlines to find whole levels. Intermediate tiles are valid endpoints. Show the length, gradient, start and end heights and cost beside the pointer. Use yellow for a valid route and red for an obstruction.
+4. Release to build or press **Esc** to cancel. Continue at the exact end height. For example, after five tiles at 1:8, the next whole level is three tiles away.
+
+The mock-up illustrates one direction on the map. The construction cost and obstruction checks belong to the game. See [F04](03-Mapa.md) and [T07](08-Odbior.md) for the original gradient and save requirements.
+
+## Verification
 
 For each stage, record what the player can build, the regression results and the effect on existing saves. Include a sample game and a screenshot in the [README](../../README.md).
 

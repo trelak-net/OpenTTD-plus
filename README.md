@@ -105,7 +105,7 @@ Load the [nine updated layouts](docs/openttd-plus/curves/clearance/clear.sav) or
 
 ## Project guide
 
-- [OpenTTD++ roadmap](docs/openttd-plus/ROADMAP.md)
+- [OpenTTD++ roadmap](docs/openttd-plus/ROADMAP.md) · [Stage 5.1 toolbar mock-up](docs/openttd-plus/images/straight-gradients.png)
 - [Previous prototype, screenshots and test maps](https://github.com/trelak-net/OpenTTD-plus/blob/hallucinated-rejected-main/README.md)
 - [Original design documents](docs/openttd-plus/README.md) (Polish)
 - [Original OpenTTD README](README-original.md) (English)
