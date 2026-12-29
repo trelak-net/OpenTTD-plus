@@ -10,6 +10,7 @@
 #include "stdafx.h"
 
 #include "rail_curve.h"
+#include "rail_curve_gui.h"
 #include "rail_map.h"
 #include "window_gui.h"
 #include "engine_func.h"
@@ -65,6 +66,43 @@ static void FlatWorld()
 	TimerGameCalendar::SetDate(day, 0);
 	TimerGameEconomy::SetDate(TimerGameEconomy::Date{day.base()}, 0);
 	StartupEngines();
+}
+
+static void CheckCurveGuides()
+{
+	const auto a = TileXY(1, 1), b = TileXY(3, 3);
+	Viewport vp{};
+	vp.virtual_left = -1024;
+	vp.virtual_width = 2048;
+	vp.virtual_height = 1024;
+	const auto money = Company::Get(_current_company)->money;
+	UpdateRailCurveTargets(b, RAILTYPE_ELECTRIC, vp);
+	for (auto end : {a, TileXY(1, 5), TileXY(5, 1), TileXY(5, 5)}) {
+		Require(IsRailCurveHighlighted(end), "Missing curve destination");
+	}
+	Require(!IsRailCurveHighlighted(TileXY(3, 2)), "Off-axis destination");
+	const auto far = TileXY(10, 10);
+	Require(!IsRailCurveHighlighted(far), "Searched beyond the viewport");
+	vp.virtual_top += 512;
+	UpdateRailCurveTargets(b, RAILTYPE_ELECTRIC, vp);
+	Require(IsRailCurveHighlighted(far), "Missing destination after scrolling");
+	ClearRailCurvePreview();
+	Require(!IsRailCurveHighlighted(a) && !IsRailCurveHighlighted(b) && !IsRailCurveHighlighted(far), "Stale guides");
+	Require(Company::Get(_current_company)->money == money && _rail_curves.empty(), "Preview built a curve");
+
+	SetTileHeight(b, 2);
+	UpdateRailCurveTargets(a, RAILTYPE_RAIL, vp);
+	Require(!IsRailCurveHighlighted(b), "Highlighted a slope");
+	ClearRailCurvePreview();
+	SetTileHeight(b, 1);
+
+	for (const auto tile : {TileXY(1, 2), TileXY(2, 1)}) {
+		Require(Command<Commands::BuildRail>::Post(tile, RAILTYPE_RAIL, Track::X, false), "Block one side");
+		UpdateRailCurveTargets(a, RAILTYPE_RAIL, vp);
+		Require(IsRailCurveHighlighted(b) == (tile == TileXY(1, 2)), "Check both sides of the curve");
+		ClearRailCurvePreview();
+	}
+	Require(Command<Commands::ClearArea>::Post(TileXY(1, 1), TileXY(2, 2), false), "Clear obstacles");
 }
 
 static void CheckConstruction()
@@ -142,6 +180,7 @@ static VehicleID BuildService(uint radius)
 static void CheckService(const std::string &filename)
 {
 	FlatWorld();
+	CheckCurveGuides();
 	CheckConstruction();
 	const std::array trains{BuildService(3), BuildService(6), BuildService(9)};
 	std::array<int, 3> stops{};

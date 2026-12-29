@@ -16,6 +16,7 @@
 #include "zoom_type.h"
 
 enum class RailFenceOffset : uint8_t;
+enum RailType : uint8_t;
 struct CurvePoint;
 struct Viewport;
 struct RailCurve;
@@ -23,6 +24,9 @@ struct RailCurve;
 bool CurveCrossesFence(TileIndex tile, RailFenceOffset edge);
 void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp);
 void SetRailCurvePreview(const RailCurve *curve, bool valid);
+void UpdateRailCurveTargets(TileIndex start, RailType type, const Viewport &vp);
+bool IsRailCurveHighlighted(TileIndex tile);
+void ClearRailCurvePreview();
 void AddSurfacePylon(TileIndex tile, const CurvePoint &p, Point centre, int side);
 void AddSurfaceWire(const CurvePoint &a, const CurvePoint &b, Point from, Point to);
 void DrawSurfaceWire(Point from, Point to, ZoomLevel zoom);

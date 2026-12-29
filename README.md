@@ -7,9 +7,15 @@ OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD
 ## Build a level curve
 
 1. Open **Railroad Construction**. Select the arch between the four straight track buttons and **Autorail**.
-2. Drag across flat ground. Move the same number of tiles along each map axis. A drag from `(1, 1)` to `(3, 3)` gives a quarter turn with a radius of two tiles. A drag to `(3, 2)` marks the destination in red.
-3. Keep the mouse button down. For a horizontal drag on the screen, move the pointer to the upper or lower half of the last tile. For a vertical drag, use the left or right half. The yellow rails show the route.
-4. Release to build. Start each straight approach on the next free tile. You can build the curve with conventional or electric rail.
+2. Press and hold the left mouse button on flat ground. The white outline marks the start. Each blue outline marks a tile you can reach with at least one 90° curve.
+3. Drag to a blue tile. For a horizontal drag on the screen, move the pointer to the upper or lower half of the tile. For a vertical drag, use the left or right half. Yellow rails show a clear route. If the rails turn red, try the other half.
+4. Release the button to build or press **Esc** to cancel. Start each straight approach on the next free tile. You can build the curve with conventional or electric rail.
+
+The blue tiles have the same distance from the start along both map axes. A drag from `(1, 1)` to `(3, 3)` gives a radius of two tiles. A drag to `(3, 2)` marks the destination in red.
+
+| Available destinations | Invalid destination |
+|---|---|
+| [![Blue outlines in four directions from the white start tile](docs/openttd-plus/curves/guides.png)](docs/openttd-plus/curves/guides.png) | [![Red outline between two available destinations](docs/openttd-plus/curves/invalid.png)](docs/openttd-plus/curves/invalid.png) |
 
 | Upper half | Lower half |
 |---|---|
@@ -31,7 +37,7 @@ Use the [build instructions](COMPILING.md) to compile the game. Select **New Gam
 
 ## Check the curves
 
-With OpenGFX installed, run the construction, demolition and train tests from the project directory.
+With OpenGFX installed, run the preview, construction, demolition and train tests from the project directory.
 
 ```sh
 cmake -S . -B build -DOPTION_RAIL_CURVE_TEST=ON

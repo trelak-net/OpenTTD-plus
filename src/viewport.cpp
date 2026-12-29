@@ -1155,8 +1155,9 @@ static void HighlightTownLocalAuthorityTiles(const TileInfo *ti)
 /**
  * Checks if the specified tile is selected and if so draws selection using correct selectionstyle.
  * @param *ti TileInfo Tile that is being drawn
+ * @param curve_drag Show the guides in the main viewport during a curve drag.
  */
-static void DrawTileSelection(const TileInfo *ti)
+static void DrawTileSelection(const TileInfo *ti, bool curve_drag)
 {
 	/* Highlight tiles inside local authority of selected towns. */
 	HighlightTownLocalAuthorityTiles(ti);
@@ -1166,6 +1167,10 @@ static void DrawTileSelection(const TileInfo *ti)
 	if (is_redsq) DrawTileSelectionRect(ti, PALETTE_TILE_RED_PULSATING);
 
 	TileHighlightType tht = GetTileHighlightType(ti->tile);
+	if (curve_drag && !is_redsq && IsRailCurveHighlighted(ti->tile)) {
+		const auto start = TileVirtXY(_thd.selstart.x, _thd.selstart.y);
+		tht = ti->tile == start ? TileHighlightType::White : TileHighlightType::Blue;
+	}
 	DrawTileHighlightType(ti, tht);
 
 	/* No tile selection active? */
@@ -1245,9 +1250,12 @@ static int GetViewportY(Point tile)
 
 /**
  * Add the landscape to the viewport, i.e. all ground tiles and buildings.
+ * @param vp Viewport being drawn.
  */
-static void ViewportAddLandscape()
+static void ViewportAddLandscape(const Viewport &vp)
 {
+	const bool curve_drag = _thd.select_proc == DDSP_BUILD_RAIL_CURVE && (_thd.place_mode & HT_DRAG_MASK) == HT_SPECIAL &&
+			GetMainWindow() != nullptr && GetMainWindow()->viewport.get() == &vp;
 	assert(_vd.dpi.top <= _vd.dpi.top + _vd.dpi.height);
 	assert(_vd.dpi.left <= _vd.dpi.left + _vd.dpi.width);
 
@@ -1353,7 +1361,7 @@ static void ViewportAddLandscape()
 
 				_tile_type_procs[tile_type]->draw_tile_proc(&_cur_ti);
 				if (_cur_ti.tile != INVALID_TILE) {
-					DrawTileSelection(&_cur_ti);
+					DrawTileSelection(&_cur_ti, curve_drag);
 					if (!_rail_curves.empty()) {
 						if (const auto *curve = GetRailCurve(_cur_ti.tile)) _vd.curves.insert(curve->start);
 					}
@@ -1880,7 +1888,7 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 	_vd.dpi.dst_ptr = BlitterFactory::GetCurrentBlitter()->MoveTo(_cur_dpi->dst_ptr, x - _cur_dpi->left, y - _cur_dpi->top);
 	AutoRestoreBackup dpi_backup(_cur_dpi, &_vd.dpi);
 
-	ViewportAddLandscape();
+	ViewportAddLandscape(vp);
 	ViewportAddVehicles(&_vd.dpi);
 
 	ViewportAddKdtreeSigns(&_vd.dpi);

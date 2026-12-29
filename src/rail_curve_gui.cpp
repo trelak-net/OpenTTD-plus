@@ -8,12 +8,14 @@
 /** @file rail_curve_gui.cpp Ground, rails and fences for surface alignments. */
 
 #include "stdafx.h"
+#include <unordered_set>
 #include "rail_curve.h"
 #include "rail_curve_gui.h"
 #include "viewport_func.h"
 #include "window_func.h"
 #include "window_gui.h"
 #include "bridge_map.h"
+#include "command_func.h"
 #include "company_func.h"
 #include "core/backup_type.hpp"
 #include "elrail_func.h"
@@ -21,6 +23,7 @@
 #include "landscape.h"
 #include "palette_func.h"
 #include "rail.h"
+#include "rail_cmd.h"
 #include "rail_map.h"
 #include "settings_type.h"
 #include "spritecache.h"
@@ -338,6 +341,60 @@ void DrawSurfaceWire(Point from, Point to, ZoomLevel zoom)
 
 static std::optional<RailCurve> _curve_preview;
 static bool _curve_valid;
+static std::unordered_set<TileIndex> _curve_targets;
+static std::array<int, 4> _checked_radii{};
+
+/** Test the four screen directions out to the viewport edges. Keep the results
+ * for this drag and extend them when the player scrolls or zooms out. */
+void UpdateRailCurveTargets(TileIndex start, RailType type, const Viewport &vp)
+{
+	if (_curve_targets.empty()) {
+		_curve_targets.insert(start);
+		MarkTileDirtyByTile(start);
+	}
+	const auto centre = RemapCoords(TileX(start) * TILE_SIZE + TILE_SIZE / 2, TileY(start) * TILE_SIZE + TILE_SIZE / 2, GetTilePixelZ(start));
+	const int x = centre.x - vp.virtual_left;
+	const int y = centre.y - vp.virtual_top;
+	constexpr int height = TILE_PIXELS * ZOOM_BASE;
+	constexpr int width = 2 * height;
+	auto check = [&](int &radius, int dx, int dy, int limit) {
+		/* Spread long searches over multiple drag events at distant zoom levels. */
+		int budget = 256;
+		while (radius < limit && budget > 0) {
+			++radius;
+			const auto end = TileAddWrap(start, dx * radius, dy * radius);
+			if (end == INVALID_TILE) {
+				radius = limit;
+				break;
+			}
+			budget -= radius;
+			if (GetTileZ(start) != GetTileZ(end) || GetTileSlope(end) != SLOPE_FLAT) continue;
+			if (Command<Commands::BuildRailCurve>::Do(DoCommandFlag::Auto, end, start, type, false).Succeeded() ||
+					Command<Commands::BuildRailCurve>::Do(DoCommandFlag::Auto, end, start, type, true).Succeeded()) {
+				_curve_targets.insert(end);
+				MarkTileDirtyByTile(end);
+			}
+		}
+	};
+	check(_checked_radii[0], -1, -1, y / height + 1);
+	check(_checked_radii[1], 1, 1, (vp.virtual_height - y) / height + 1);
+	check(_checked_radii[2], 1, -1, x / width + 1);
+	check(_checked_radii[3], -1, 1, (vp.virtual_width - x) / width + 1);
+}
+
+bool IsRailCurveHighlighted(TileIndex tile)
+{
+	return _curve_targets.contains(tile);
+}
+
+/** Remove the route and all destination outlines on release or cancellation. */
+void ClearRailCurvePreview()
+{
+	SetRailCurvePreview(nullptr, false);
+	for (auto tile : _curve_targets) MarkTileDirtyByTile(tile);
+	_curve_targets.clear();
+	_checked_radii.fill(0);
+}
 
 /** Invalidate the old path even if the pointer only moved inside the end tile. */
 void SetRailCurvePreview(const RailCurve *curve, bool valid)

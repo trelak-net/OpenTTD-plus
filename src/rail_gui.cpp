@@ -460,6 +460,7 @@ struct BuildRailToolbarWindow : Window {
 
 	void Close([[maybe_unused]] int data = 0) override
 	{
+		if (this->IsWidgetLowered(WID_RAT_CURVE)) ClearRailCurvePreview();
 		if (this->IsWidgetLowered(WID_RAT_BUILD_STATION)) SetViewportCatchmentStation(nullptr, true);
 		if (this->IsWidgetLowered(WID_RAT_BUILD_WAYPOINT)) SetViewportCatchmentWaypoint(nullptr, true);
 		if (_settings_client.gui.link_terraform_toolbar) CloseWindowById(WindowClass::ScenarioGenerateLandscape, 0, false);
@@ -752,6 +753,7 @@ struct BuildRailToolbarWindow : Window {
 					}
 				} else {
 					VpStartPlaceSizing(tile, VPM_X_AND_Y, DDSP_BUILD_RAIL_CURVE);
+					UpdateRailCurveTargets(tile, this->railtype, *GetMainWindow()->viewport);
 				}
 				break;
 
@@ -799,6 +801,7 @@ struct BuildRailToolbarWindow : Window {
 	{
 		if (select_proc == DDSP_BUILD_RAIL_CURVE) {
 			const auto start = TileVirtXY(_thd.selstart.x, _thd.selstart.y);
+			UpdateRailCurveTargets(start, this->railtype, *GetMainWindow()->viewport);
 			const auto end = pt.x == -1 ? INVALID_TILE : TileVirtXY(pt.x, pt.y);
 			const auto previous = _thd.selend;
 			_thd.selend = pt;
@@ -829,7 +832,7 @@ struct BuildRailToolbarWindow : Window {
 	void OnPlaceMouseUp([[maybe_unused]] ViewportPlaceMethod select_method, ViewportDragDropSelectionProcess select_proc, [[maybe_unused]] Point pt, TileIndex start_tile, TileIndex end_tile) override
 	{
 		if (select_proc == DDSP_BUILD_RAIL_CURVE) {
-			SetRailCurvePreview(nullptr, false);
+			ClearRailCurvePreview();
 			SetSelectionRed(false);
 			if (pt.x != -1 && start_tile != end_tile) {
 				Command<Commands::BuildRailCurve>::Post(STR_ERROR_CAN_T_BUILD_RAILROAD_TRACK, CcPlaySound_CONSTRUCTION_RAIL,
@@ -899,7 +902,7 @@ struct BuildRailToolbarWindow : Window {
 
 	void OnPlaceObjectAbort() override
 	{
-		SetRailCurvePreview(nullptr, false);
+		ClearRailCurvePreview();
 		if (this->IsWidgetLowered(WID_RAT_BUILD_STATION)) SetViewportCatchmentStation(nullptr, true);
 		if (this->IsWidgetLowered(WID_RAT_BUILD_WAYPOINT)) SetViewportCatchmentWaypoint(nullptr, true);
 
