@@ -4,15 +4,15 @@ OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD
 
 **Early development.** You can edit railway geometry in plan and profile views, save a template and try it on another map. See the [development roadmap](docs/openttd-plus/01-Etapy.md) and [acceptance scenarios](docs/openttd-plus/08-Odbior.md) in Polish.
 
-## Surface rails and fences
+## Run a train over a curve
 
-A curve now uses the same pixel scale as the conventional railway. The two views show the same map at maximum zoom. On the left side of the bend, the straight track continues past the curve. The fence follows the outside of the bend and leaves the rails clear.
+Build a 90° turn or two 45° turns on flat ground in **Rail design**. Use **Railroad Construction** to extend the track from the first free tile at each end. Connect a station to each approach and give the train orders for both stations.
 
-| Before PT-007 and PT-008 | After the track and fence changes |
+| Train window and main map | Two 45° turns and a conventional approach |
 |---|---|
-| [![Bright curve over conventional rails and a fence](docs/openttd-plus/Playtest/approach-before.png)](docs/openttd-plus/Playtest/approach-before.png) | [![Curve with darker sleepers and a fence around the bend](docs/openttd-plus/Playtest/approach-after.png)](docs/openttd-plus/Playtest/approach-after.png) |
+| [![Train on the same curve in both views](docs/openttd-plus/Playtest/curve-service.png)](docs/openttd-plus/Playtest/curve-service.png) | [![Train leaving the bend for M1 Transfer](docs/openttd-plus/Playtest/curve-return.png)](docs/openttd-plus/Playtest/curve-return.png) |
 
-[Inspect the curve up close](docs/openttd-plus/Playtest/curve.png). Full detail controls the fences on both types of track. Each post uses the company colour. [Rail design](docs/openttd-plus/M6.md) stores its own geometry. The change to the map display leaves train routing unchanged.
+The train uses the standard routing and reservation system. The [rails and fences](docs/openttd-plus/Playtest/curve-tangents.png) follow the curve. A drag across it stops at the occupied track. Press **A** to [bring the construction toolbar forward](docs/openttd-plus/Playtest/toolbar-front.png). See the [playtest results and sample game commands](docs/openttd-plus/Playtest.md#repeat-the-surface-checks).
 
 ## First playtest · Build a curve
 

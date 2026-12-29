@@ -16,8 +16,14 @@
 #include "company_func.h"
 #include "rail.h"
 #include "rail_cmd.h"
-#include "surface_rail_gui.h"
+#include "openttd.h"
+#include "order_cmd.h"
+#include "station_cmd.h"
+#include "station_map.h"
+#include "train.h"
+#include "vehicle_cmd.h"
 #include "rail_map.h"
+#include "clear_map.h"
 #include "saveload/saveload_func.h"
 #include "viewport_func.h"
 #include "safeguards.h"
@@ -43,32 +49,156 @@ static Money Build(const RailLayout &layout, uint32_t id)
 	return plan.cost;
 }
 
-/** Reproduce the playtest view with a conventional railway at each end of a curve. */
-void CreateSurfaceRailExample(const std::string &input, const std::string &output)
+/** Run a locomotive and two coaches between stations with no alternative route. */
+static void CheckCurveService(const std::string &input, const std::string &output, bool split)
 {
 	LoadGame(input);
 	Company::Get(_current_company)->money = 1000000;
+	auto site = [split](uint x, uint y) { return TileXY(x, split ? 36 - y : y); };
+	RailLayout turn{site(24, 22), 0, split ? 6U : 2U};
+	if (split)
+		turn.legs = {{Shape::Arc45, 5, 5, true}, {Shape::Arc45, 5, 5, true}};
+	else
+		turn.legs = {{Shape::Arc90, 5, 5}};
+	const auto crossing = site(24, 23);
 	auto rail = [](TileIndex tile, Track track) {
-		Require(Command<Commands::BuildRail>::Post(tile, RAILTYPE_RAIL, track, false), "Build conventional approach");
-		SetRailGroundType(tile, track == Track::X ? RailGroundType::FenceSENW : RailGroundType::FenceNESW);
+		Require(Command<Commands::BuildRail>::Post(tile, RAILTYPE_RAIL, track, false), "Build conventional track");
 	};
-	RailLayout turn{TileXY(24, 22), 0, 2};
-	turn.legs = {{Shape::Arc90, 5, 5}};
+	rail(crossing, Track::Left);
+	Require(!PlanRailDesign(turn, _current_company).valid, "Curve over conventional track");
+	Require(Command<Commands::RemoveRail>::Post(crossing, Track::Left), "Clear test tile");
 	Build(turn, 0);
-	for (uint y = 16; y <= 25; ++y) rail(TileXY(24, y), Track::Y);
-	for (uint x = 14; x <= 19; ++x) rail(TileXY(x, 27), Track::X);
-	auto check = [] {
-		Require(SurfaceRailCrossesFence(TileXY(24, 23), RailFenceOffset::FlatYNE), "Fence across curve");
-		Require(SurfaceRailCrossesFence(TileXY(24, 25), RailFenceOffset::FlatYNE), "Fence across the edge of a bend");
-		Require(!SurfaceRailCrossesFence(TileXY(24, 23), RailFenceOffset::FlatYSW), "Outer fence lost");
-		Require(!SurfaceRailCrossesFence(TileXY(19, 27), RailFenceOffset::FlatXNW), "Tangent fence lost");
-		Require(GetTrackBits(TileXY(24, 23)) == TrackBits{Track::Y} && GetRailGroundType(TileXY(24, 23)) == RailGroundType::FenceNESW, "Rendering changed conventional track");
+	auto check = [&] {
+		Require(IsSurfaceRail(crossing) && IsPlainRailTile(crossing) && GetTrackBits(crossing) == Track::Y, "Missing surface connection");
+		const auto balance = Company::Get(_current_company)->money;
+		for (Track track : TRACK_BIT_ALL) {
+			Require(!Command<Commands::BuildRail>::Post(crossing, RAILTYPE_RAIL, track, false), "Conventional rail over curve");
+		}
+		Require(!Command<Commands::BuildRailLong>::Post(site(26, 23), site(22, 23), RAILTYPE_RAIL, Track::X, false, true), "Drag crossed curve");
+		Require(!Command<Commands::BuildRailLong>::Post(site(26, 25), site(22, 21), RAILTYPE_RAIL, split ? Track::Upper : Track::Left, false, true), "45 degree drag crossed curve");
+		Require(!Command<Commands::RemoveRail>::Post(crossing, Track::Y), "Removed a single curve tile");
+		Require(Company::Get(_current_company)->money == balance && GetTrackBits(crossing) == Track::Y, "Failed rail command changed the game");
 	};
 	check();
-	ScrollMainWindowToTile(TileXY(22, 25), true);
+	const auto depot = site(6, 27);
+	const auto a = site(10, 27);
+	const auto b = site(24, split ? 16 : 13);
+	Require(Command<Commands::BuildRailDepot>::Post(depot, RAILTYPE_RAIL, DiagDirection::SW), "Build depot");
+	Require(Command<Commands::BuildRailStation>::Post(a, RAILTYPE_RAIL, Axis::X, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Build station A");
+	Require(Command<Commands::BuildRailStation>::Post(b, RAILTYPE_RAIL, Axis::Y, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Build station B");
+	for (uint y = 17; y < 22; ++y) rail(site(24, y), Track::Y);
+	for (uint x = 7; x < 19; ++x) {
+		if (x < 10 || x > 13) rail(site(x, 27), Track::X);
+	}
+	for (uint16_t engine : {27, 27, 8}) {
+		Require(Command<Commands::BuildVehicle>::Post(depot, EngineID(engine), true, INVALID_CARGO, ClientID::Invalid), "Buy rolling stock");
+	}
+	const Train *train = Train::Get(VehicleID(2));
+	for (auto station : {a, b}) {
+		Order order;
+		order.MakeGoToStation(GetStationIndex(station));
+		Require(Command<Commands::InsertOrder>::Post(depot, train->index, train->GetNumOrders(), order), "Insert order");
+	}
+	Require(Command<Commands::StartStopVehicle>::Post(depot, train->index, true), "Start train");
+	ScrollMainWindowToTile(site(22, 25), true);
+	bool saved = false;
+	uint stops = 0;
+	uint cars = 0;
+	for (int tick = 0; tick < 5000 && stops < 3; ++tick) {
+		StateGameLoop();
+		if (train->current_order.IsType(OT_LOADING) && train->last_station_visited == GetStationIndex(stops == 1 ? b : a)) {
+			Require(stops == 0 || cars == 7, "Some cars missed the curve");
+			fmt::print("Surface stop {} at tick {}\n", ++stops, tick);
+			cars = 0;
+		}
+		uint i = 0;
+		for (auto *part = train; part; part = part->Next(), ++i) {
+			if (!IsSurfaceRail(part->tile)) continue;
+			Require(SurfaceTrainPoint(*part) != nullptr && !part->vehstatus.Test(VehState::Hidden), "Missing surface car");
+			cars |= 1U << i;
+		}
+		if (!saved && cars == 7 && TileX(train->tile) >= 23) {
+			auto upgrade = turn;
+			upgrade.legs.back().radius = 6;
+			Require(!PlanRailDesign(upgrade, _current_company, &_rail_projects.at(1)).valid, "Replace occupied curve");
+			SaveCopy(output);
+			LoadGame(output);
+			train = Train::Get(VehicleID(2));
+			check();
+			saved = true;
+		}
+	}
+	Require(saved && stops == 3, "Train did not return over the curve");
+}
+
+static void CheckSurfaceEditing(const std::string &input, const std::string &output)
+{
+	LoadGame(input);
+	Company::Get(_current_company)->money = 1000000;
+	RailLayout turn{TileXY(16, 16), 0, 0};
+	for (uint heading : {0, 2, 4, 6}) {
+		for (bool left : {false, true}) {
+			for (Shape shape : {Shape::Arc45, Shape::Arc90}) {
+				turn.heading = heading;
+				turn.legs = {{shape, 5, 5, left}};
+				auto plan = PlanRailDesign(turn, _current_company);
+				Require(plan.valid && !plan.surface.tracks.empty(), "Missing flat curve");
+				const auto &line = plan.surface.lines.front();
+				Require(line.steps.front().track == (heading % 4 == 0 ? Track::X : Track::Y), "Wrong entry direction");
+				Require(IsDiagonalTrack(line.steps.back().track) == (shape == Shape::Arc90), "Wrong exit direction");
+			}
+		}
+	}
+	turn.heading = 0;
+	turn.tracks = 2;
+	turn.legs = {{Shape::Line, 3}, {Shape::Arc90, 5, 5}, {Shape::Line, 3}};
+	const auto original = Company::Get(_current_company)->infrastructure.rail[RAILTYPE_RAIL];
+	Build(turn, 0);
+	const auto old_end = _alignments.Get(_rail_projects.at(1).installed[2])->Active().back().Tile();
+	Require(IsSurfaceRail(old_end), "Missing parallel route");
+	turn.legs[1].radius = 7;
+	Build(turn, 1);
+	Require(!IsSurfaceRail(old_end) && IsTileType(old_end, TileType::Clear), "Upgrade left obsolete rails");
+	auto plan = PlanRailDesign(turn, _current_company, &_rail_projects.at(1));
+	Require(plan.valid && plan.cost == 0, "Cannot reopen surface route");
+	uint count = 0;
+	for (const auto &[tile, bits] : plan.surface.tracks) {
+		count += bits.Count();
+		Require(IsSurfaceRail(tile) && GetTrackBits(tile) == bits, "Wrong parallel route");
+	}
+	Require(Company::Get(_current_company)->infrastructure.rail[RAILTYPE_RAIL] == original + count, "Rail maintenance count");
 	SaveCopy(output);
 	LoadGame(output);
-	check();
+	Require(IsSurfaceRail(turn.anchor) && Company::Get(_current_company)->infrastructure.rail[RAILTYPE_RAIL] == original + count, "Lost parallel route on reload");
+	/* Recreate the map representation used before PT-012. The old save
+	 * has the geometry but no track bits on the ground. */
+	for (const auto &[tile, bits] : plan.surface.tracks) MakeClear(tile, ClearGround::Grass, 3);
+	SaveCopy(output + ".legacy.sav");
+	LoadGame(output + ".legacy.sav");
+	for (const auto &[tile, bits] : plan.surface.tracks) {
+		Require(IsSurfaceRail(tile) && GetTrackBits(tile) == bits, "Legacy curve did not connect");
+	}
+	Require(Send(turn, Action::DesignDelete, 1), "Discard project record");
+	SaveCopy(output + ".detached.sav");
+	LoadGame(output + ".detached.sav");
+	Require(IsSurfaceRail(turn.anchor) && _rail_projects.empty(), "Lost detached curve");
+	/* A mouse drag can build up to the obstacle. Only the two clear
+	 * tiles before the curve are chargeable. */
+	const auto price = Command<Commands::BuildRailLong>::Do({}, TileXY(17, 15), TileXY(17, 14), RAILTYPE_RAIL, Track::Y, false, false);
+	const auto funds = Company::Get(_current_company)->money;
+	Require(price.Succeeded() && Command<Commands::BuildRailLong>::Post(TileXY(17, 19), TileXY(17, 14), RAILTYPE_RAIL, Track::Y, false, false), "Drag up to a curve");
+	Require(Company::Get(_current_company)->money == funds - price.GetCost() && IsTileType(TileXY(17, 18), TileType::Clear), "Drag charged for blocked track");
+	RailLayout deep{TileXY(14, 8), -Z16_LEVEL, 0};
+	deep.legs = {{Shape::Line, 4}};
+	Build(deep, 0);
+	Require(Command<Commands::BuildRail>::Post(deep.anchor, RAILTYPE_RAIL, Track::Y, false), "Vertical clearance lost");
+}
+
+void CreateSurfaceRailExample(const std::string &input, const std::string &output)
+{
+	CheckSurfaceEditing(input, output + ".parallel.sav");
+	CheckCurveService(input, output, false);
+	CheckCurveService(input, output + ".split.sav", true);
 }
 
 static RailLayout CheckProfile()

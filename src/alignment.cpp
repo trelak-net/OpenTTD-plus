@@ -408,7 +408,7 @@ CommandCost AlignmentMap::Plan(TrackAlignment &piece, bool loading, const Alignm
 			if (z < high + Z16_LEVEL && z > low - Z16_LEVEL) return obstruction(STR_UNDERGROUND_COLLISION);
 		}
 		if (_underground_rail.AtPortal(tile) != nullptr && high > -2 * Z16_LEVEL && low < Z16_LEVEL) return obstruction(STR_UNDERGROUND_COLLISION);
-		if (!loading && low <= GetTileZ(tile) * Z16_LEVEL && high >= GetTileZ(tile) * Z16_LEVEL && !IsTileType(tile, TileType::Clear)) return obstruction(STR_UNDERGROUND_COLLISION);
+		if (!loading && low <= GetTileZ(tile) * Z16_LEVEL && high >= GetTileZ(tile) * Z16_LEVEL && !IsTileType(tile, TileType::Clear) && !ReplacesSurfaceRail(tile, replace)) return obstruction(STR_UNDERGROUND_COLLISION);
 	}
 	const uint units = CeilDiv(piece.Samples() - static_cast<uint>(piece.paths.size()), TILE_SIZE);
 	Money unit = s.way == AlignmentWay::Rail ? RailBuildCost(RAILTYPE_RAIL) : _price[Price::BuildRoad] * 2;
@@ -490,6 +490,7 @@ void AlignmentMap::ChangeOwner(Owner from, Owner to)
 		auto &piece = (it++)->second;
 		if (piece.owner != from) continue;
 		if (to == INVALID_OWNER) {
+			ForgetSurfaceRail(std::span(&piece.id, 1));
 			this->Erase(piece.id);
 		} else {
 			piece.owner = to;
@@ -536,6 +537,7 @@ CommandCost CmdRemoveAlignment(DoCommandFlags flags, TileIndex tile, uint32_t id
 	auto check = CheckAlignmentEdit(piece, tile);
 	if (check.Failed()) return check;
 	if (UrbanAt(piece->spec.block) != nullptr) return CommandCost(STR_URBAN_BUSY);
+	if (SurfacePath(id) != nullptr) return CommandCost(STR_ALIGNMENT_LOCKED);
 	for (const auto &[key, project] : _rail_projects)
 		if (std::ranges::find(project.installed, id) != project.installed.end()) return CommandCost(STR_ALIGNMENT_LOCKED);
 	const auto spec = piece->spec;

@@ -10,7 +10,7 @@
 #ifndef RAIL_DESIGN_H
 #define RAIL_DESIGN_H
 
-#include "alignment.h"
+#include "surface_rail.h"
 #include "zoom_type.h"
 
 struct Investment;
@@ -87,6 +87,7 @@ struct ProfileSample {
 
 struct DesignPlan {
 	AlignmentMap geometry{};
+	SurfacePlan surface{};
 	Money cost = 0;
 	Money total = 0;
 	bool valid = false;

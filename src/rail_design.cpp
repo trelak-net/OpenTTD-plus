@@ -390,7 +390,7 @@ DesignPlan PlanRailDesign(const RailLayout &layout, CompanyID owner, const RailP
 				if (k != 0 || profile.empty()) {
 					int curve = a.limit == UINT16_MAX ? 0 : 1000 / s.radius;
 					int speed = std::min(200, static_cast<int>(a.limit)) * 1000 / (1000 + std::abs(gradient));
-					bool obstacle = IsBridgeAbove(tile) || !IsTileType(tile, TileType::Clear) || !_underground_rail.At(tile).empty() || !_corridors.At(tile).empty();
+					bool obstacle = IsBridgeAbove(tile) || (!IsTileType(tile, TileType::Clear) && !ReplacesSurfaceRail(tile, replace)) || !_underground_rail.At(tile).empty() || !_corridors.At(tile).empty();
 					profile.push_back({tile, distance + k, a.z16, speed, gradient, curve, std::max(1, speed * static_cast<int>(layout.tracks) / 4), ground, unit + civil, obstacle, index});
 				}
 				if (k == span) break;
@@ -427,6 +427,7 @@ DesignPlan PlanRailDesign(const RailLayout &layout, CompanyID owner, const RailP
 			last = sample.speed;
 		}
 	}
+	if (plan.conflict == INVALID_TILE) PlanSurfaceRail(plan, layout.legs.size(), previous);
 	plan.valid = plan.conflict == INVALID_TILE && _alignments.CanReplace(owner, replace, plan.geometry);
 	return plan;
 }
@@ -457,8 +458,12 @@ CommandCost ManageRailDesign(DoCommandFlags flags, TileIndex tile, uint32_t id, 
 		RailProject adopted{_next_rail_project, _current_company};
 		adopted.layout = RailLayout::FromTrack(*piece);
 		adopted.installed.push_back(value);
-		if (!PlanRailDesign(adopted.layout, _current_company, &adopted).valid) return CMD_ERROR;
-		if (execute) _rail_projects.emplace(_next_rail_project++, std::move(adopted));
+		auto plan = PlanRailDesign(adopted.layout, _current_company, &adopted);
+		if (!plan.valid) return CMD_ERROR;
+		if (execute) {
+			InstallSurfaceRail(adopted, std::move(plan.surface), adopted.installed);
+			_rail_projects.emplace(_next_rail_project++, std::move(adopted));
+		}
 		return CommandCost();
 	}
 	if (action == ProjectAction::DesignDelete) {
@@ -480,7 +485,10 @@ CommandCost ManageRailDesign(DoCommandFlags flags, TileIndex tile, uint32_t id, 
 				_alignments.InstallDesign(project.installed, std::move(plan.geometry), plan.retained);
 				for (auto &key : plan.ids)
 					if (plan.retained.contains(key)) key = plan.retained.at(key);
+				auto old = std::move(project.installed);
 				project.installed = std::move(plan.ids);
+				project.layout = *d;
+				InstallSurfaceRail(project, std::move(plan.surface), old);
 				project.paid += plan.cost;
 			}
 		} else if (!project.installed.empty()) {

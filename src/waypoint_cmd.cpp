@@ -8,6 +8,7 @@
 /** @file waypoint_cmd.cpp %Command Handling for waypoints. */
 
 #include "stdafx.h"
+#include "surface_rail.h"
 
 #include "command_func.h"
 #include "landscape.h"
@@ -106,7 +107,7 @@ Axis GetAxisForNewRailWaypoint(TileIndex tile)
 	if (IsRailWaypointTile(tile)) return GetRailStationAxis(tile);
 
 	/* Non-plain rail type, no valid axis for waypoints. */
-	if (!IsTileType(tile, TileType::Railway) || GetRailTileType(tile) != RailTileType::Normal) return Axis::Invalid;
+	if (!IsTileType(tile, TileType::Railway) || GetRailTileType(tile) != RailTileType::Normal || IsSurfaceRail(tile)) return Axis::Invalid;
 
 	TrackBits bits = GetTrackBits(tile);
 	if (bits == Track::X) return Axis::X;

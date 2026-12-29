@@ -8,6 +8,7 @@
 /** @file train_cmd.cpp Handling of trains. */
 
 #include "stdafx.h"
+#include "surface_rail.h"
 #include "urban_rail.h"
 #include "alignment.h"
 #include "error.h"
@@ -437,6 +438,7 @@ int Train::GetCurrentMaxSpeed() const
 		}
 
 		if (u->alignment_step != 0) max_speed = std::min(max_speed, AlignmentSpeed(u));
+		if (const auto *p = SurfaceTrainPoint(*u)) max_speed = std::min<int>(max_speed, p->limit);
 
 		/* Vehicle is on the middle part of a bridge. */
 		if (u->track == Track::Wormhole && !u->vehstatus.Test(VehState::Hidden)) {
@@ -527,6 +529,13 @@ static SpriteID GetDefaultTrainSprite(uint8_t spritenum, Direction direction)
  */
 void Train::GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const
 {
+	if (image_type == EngineImageType::OnMap) {
+		if (const auto *p = SurfaceTrainPoint(*this)) {
+			const auto tangent = static_cast<Direction>((5 - (p->angle + 64) / 128) & 7);
+			const int delta = (to_underlying(direction) - to_underlying(tangent)) & 7;
+			direction = delta > 2 && delta < 6 ? ReverseDir(tangent) : tangent;
+		}
+	}
 	uint8_t spritenum = this->spritenum;
 
 	if (this->flags.Test(VehicleRailFlag::Flipped)) direction = ReverseDir(direction);
@@ -1605,6 +1614,10 @@ void Train::UpdateDeltaXY()
 			default:
 				NOT_REACHED();
 		}
+	}
+	if (const auto *p = SurfaceTrainPoint(*this)) {
+		this->bounds.offset.x += p->X() - this->x_pos;
+		this->bounds.offset.y += p->Y() - this->y_pos;
 	}
 }
 
@@ -3656,11 +3669,9 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 			}
 		}
 
-		/* update image of train, as well as delta XY */
-		v->UpdateDeltaXY();
-
 		v->x_pos = gp.x;
 		v->y_pos = gp.y;
+		v->UpdateDeltaXY();
 		v->UpdatePosition();
 
 		/* update the Z position of the vehicle */

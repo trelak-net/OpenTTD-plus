@@ -8,6 +8,8 @@
 /** @file rail_cmd.cpp Handling of rail tiles. */
 
 #include "stdafx.h"
+#include "surface_rail.h"
+#include "clear_func.h"
 #include "corridor.h"
 #include "surface_rail_gui.h"
 #include "bridge.h"
@@ -428,6 +430,7 @@ static inline bool ValParamTrackOrientation(Track track)
 CommandCost CmdBuildSingleRail(DoCommandFlags flags, TileIndex tile, RailType railtype, Track track, bool auto_remove_signals)
 {
 	if (CorridorPier(tile)) return CommandCost(STR_MC_BLOCKED);
+	if (IsSurfaceRail(tile) || _alignments.Obstructs(tile, GetTileZ(tile) * Z16_LEVEL)) return CommandCost(STR_UNDERGROUND_COLLISION);
 	CommandCost cost(ExpensesType::Construction);
 
 	if (!ValParamRailType(railtype) || !ValParamTrackOrientation(track)) return CMD_ERROR;
@@ -623,6 +626,7 @@ CommandCost CmdRemoveSingleRail(DoCommandFlags flags, TileIndex tile, Track trac
 	CommandCost cost(ExpensesType::Construction);
 	bool crossing = false;
 
+	if (IsSurfaceRail(tile) && !flags.Test(DoCommandFlag::Bankrupt)) return CommandCost(STR_UNDERGROUND_COLLISION);
 	if (!ValParamTrackOrientation(track)) return CMD_ERROR;
 
 	/* Need to read tile owner now because it may change when the rail is removed
@@ -1077,6 +1081,7 @@ CommandCost CmdBuildTrainDepot(DoCommandFlags flags, TileIndex tile, RailType ra
  */
 CommandCost CmdBuildSingleSignal(DoCommandFlags flags, TileIndex tile, Track track, SignalType sigtype, SignalVariant sigvar, bool convert_signal, bool skip_existing_signals, bool ctrl_pressed, SignalType cycle_start, SignalType cycle_stop, uint8_t num_dir_cycle, uint8_t signals_copy)
 {
+	if (IsSurfaceRail(tile)) return CommandCost(STR_UNDERGROUND_COLLISION);
 	if (sigtype >= SignalType::End || sigvar >= SignalVariant::End) return CMD_ERROR;
 	if (cycle_start > cycle_stop || cycle_stop >= SignalType::End) return CMD_ERROR;
 
@@ -1583,6 +1588,7 @@ CommandCost CmdConvertRail(DoCommandFlags flags, TileIndex tile, TileIndex area_
 
 	auto tilearea = CreateOrthoDiagonalArea(area_end, area_start, diagonal);
 	for (TileIndex cur_tile : tilearea) {
+		if (IsSurfaceRail(cur_tile)) continue;
 		TileType tt = GetTileType(cur_tile);
 
 		/* Check if there is any track on tile */
@@ -2492,9 +2498,12 @@ static void DrawTile_Rail(TileInfo *ti)
 	if (IsPlainRail(ti->tile)) {
 		TrackBits rails = GetTrackBits(ti->tile);
 
-		DrawTrackBits(ti, rails);
-
-		if (_display_opt.Test(DisplayOption::FullDetail)) DrawTrackDetails(ti, rti, pal);
+		if (IsSurfaceRail(ti->tile)) {
+			DrawClearLandTile(ti, 3);
+		} else {
+			DrawTrackBits(ti, rails);
+			if (_display_opt.Test(DisplayOption::FullDetail)) DrawTrackDetails(ti, rti, pal);
+		}
 
 		if (HasRailCatenaryDrawn(GetRailType(ti->tile))) DrawRailCatenary(ti);
 
@@ -3148,6 +3157,7 @@ static CommandCost TestAutoslopeOnRailTile(TileIndex tile, DoCommandFlags flags,
 /** @copydoc TerraformTileProc */
 static CommandCost TerraformTile_Rail(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new)
 {
+	if (IsSurfaceRail(tile)) return CommandCost(STR_UNDERGROUND_COLLISION);
 	auto [tileh_old, z_old] = GetTileSlopeZ(tile);
 	if (IsPlainRail(tile)) {
 		TrackBits rail_bits = GetTrackBits(tile);

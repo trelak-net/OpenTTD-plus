@@ -31,6 +31,7 @@
 #include "../tunnelbridge_map.h"
 #include "../underground.h"
 #include "../urban_rail.h"
+#include "../surface_rail.h"
 #include "../pathfinder/yapf/yapf_cache.h"
 #include "../elrail_func.h"
 #include "../signs_func.h"
@@ -3051,6 +3052,8 @@ bool AfterLoadGame()
 	}
 
 	/* Beyond this point, tile types which can be accessed by vehicles must be in a valid state. */
+
+	RestoreSurfaceRails();
 
 	/* Update all vehicles: Phase 2 */
 	AfterLoadVehiclesPhase2(true);

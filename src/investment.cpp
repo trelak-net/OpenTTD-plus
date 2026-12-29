@@ -83,6 +83,7 @@ void IndexReservations()
 
 void ClearInvestments()
 {
+	ClearSurfaceRail();
 	_rail_projects.clear();
 	_next_rail_project = 1;
 	_investments.clear();

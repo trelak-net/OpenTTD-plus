@@ -710,6 +710,8 @@ struct BuildRailToolbarWindow : Window {
 			ShowCorridorWindow();
 			return EventState::Handled;
 		}
+		/* Local shortcuts can select a tool while its toolbar is behind the editor. */
+		if (hotkey != WID_RAT_DESIGN) BringWindowToFrontById(this->window_class, this->window_number);
 		if (IsSpecialHotkey(hotkey)) return this->ChangeRailTypeOnHotkey(hotkey);
 		MarkTileDirtyByTile(TileVirtXY(_thd.pos.x, _thd.pos.y)); // redraw tile selection
 		return Window::OnHotkey(hotkey);

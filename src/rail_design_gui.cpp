@@ -147,7 +147,11 @@ struct RailDesignWindow : Window {
 	 * Apply this limit only on opening or a change of the usable screen area. */
 	void FitToView()
 	{
-		const int top = GetMainViewTop(), bottom = GetMainViewBottom();
+		int top = GetMainViewTop();
+		const int bottom = GetMainViewBottom();
+		/* Leave the construction tools accessible even while placing a design. */
+		const Window *bar = FindWindowById(WindowClass::BuildToolbar, TransportType::Rail);
+		if (bar != nullptr && bar->top <= top && bottom - bar->top - bar->height >= static_cast<int>(this->nested_root->smallest_y)) top = bar->top + bar->height;
 		const Point available{_screen.width, bottom - top};
 		if (available == this->last_view) return;
 		this->last_view = available;

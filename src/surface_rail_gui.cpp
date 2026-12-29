@@ -8,6 +8,7 @@
 /** @file surface_rail_gui.cpp Ground, rails and fences for surface alignments. */
 
 #include "stdafx.h"
+#include "surface_rail.h"
 #include "surface_rail_gui.h"
 #include "alignment.h"
 #include "company_func.h"
@@ -26,7 +27,21 @@ bool SurfaceRailCrossesFence(TileIndex tile, RailFenceOffset edge)
 {
 	if (_alignments.Pieces().empty()) return false;
 	const bool along_x = edge == RailFenceOffset::FlatXNW || edge == RailFenceOffset::FlatXSE;
-	if (!along_x && edge != RailFenceOffset::FlatYNE && edge != RailFenceOffset::FlatYSW) return false;
+	if (!along_x && edge != RailFenceOffset::FlatYNE && edge != RailFenceOffset::FlatYSW) {
+		/* The four corner sprites span two adjacent sides of the tile. */
+		switch (edge) {
+			case RailFenceOffset::FlatLeft:
+				return SurfaceRailCrossesFence(tile, RailFenceOffset::FlatYNE) || SurfaceRailCrossesFence(tile, RailFenceOffset::FlatXSE);
+			case RailFenceOffset::FlatRight:
+				return SurfaceRailCrossesFence(tile, RailFenceOffset::FlatYSW) || SurfaceRailCrossesFence(tile, RailFenceOffset::FlatXNW);
+			case RailFenceOffset::FlatUpper:
+				return SurfaceRailCrossesFence(tile, RailFenceOffset::FlatYSW) || SurfaceRailCrossesFence(tile, RailFenceOffset::FlatXSE);
+			case RailFenceOffset::FlatLower:
+				return SurfaceRailCrossesFence(tile, RailFenceOffset::FlatYNE) || SurfaceRailCrossesFence(tile, RailFenceOffset::FlatXNW);
+			default:
+				return false;
+		}
+	}
 	const bool high = edge == RailFenceOffset::FlatXSE || edge == RailFenceOffset::FlatYSW;
 	const int z = GetTileZ(tile) * Z16_LEVEL;
 	const int offset = high ? 1 : -1;
@@ -76,6 +91,22 @@ struct Section {
 	}
 };
 
+/** Test the bed and fence clearance against the same six conventional tracks. */
+bool NearTrack(TrackBits bits, int dx, int dy, int radius)
+{
+	if (bits.Test(Track::X) && std::abs(dx) <= TILE / 2 && std::abs(dy) <= radius) return true;
+	if (bits.Test(Track::Y) && std::abs(dy) <= TILE / 2 && std::abs(dx) <= radius) return true;
+	/* On the half-track axes both coordinates are scaled by sqrt(2). */
+	const int u = dx + dy, v = dx - dy;
+	auto near = [radius](int along, int across) {
+		return std::abs(along) <= TILE / 2 && across * across <= 2 * radius * radius;
+	};
+	if (bits.Test(Track::Left) && near(u, v - TILE / 2)) return true;
+	if (bits.Test(Track::Right) && near(u, v + TILE / 2)) return true;
+	if (bits.Test(Track::Upper) && near(v, u + TILE / 2)) return true;
+	return bits.Test(Track::Lower) && near(v, u - TILE / 2);
+}
+
 /** Keep the existing sleepers and running rails visible under a diverging curve. */
 bool OnConventionalTrack(int sx, int sy, int z)
 {
@@ -83,10 +114,8 @@ bool OnConventionalTrack(int sx, int sy, int z)
 	const int y = (2 * (sy + z) + sx) / (4 * UNIT);
 	if (x < 0 || y < 0 || x >= static_cast<int>(Map::SizeX() * TILE_SIZE) || y >= static_cast<int>(Map::SizeY() * TILE_SIZE)) return false;
 	const auto tile = TileVirtXY(x, y);
-	if (!IsPlainRailTile(tile) || GetTilePixelZ(tile) * UNIT != z) return false;
-	const auto tracks = GetTrackBits(tile);
-	auto on_bed = [](int v) { return std::abs(2 * (v % TILE) + 1 - TILE) <= 6; };
-	return (tracks.Test(Track::X) && on_bed(y)) || (tracks.Test(Track::Y) && on_bed(x));
+	if (IsSurfaceRail(tile) || !IsPlainRailTile(tile) || GetTilePixelZ(tile) * UNIT != z) return false;
+	return NearTrack(GetTrackBits(tile), x % TILE - TILE / 2, y % TILE - TILE / 2, 3);
 }
 
 /** Index only the visible surface samples. A fence needs clearance on both sides. */
@@ -97,7 +126,7 @@ struct FenceClearance {
 	static bool ExistingFence(const AlignmentPoint &p, Point n, int side)
 	{
 		const auto tile = p.Tile();
-		if (!IsPlainRailTile(tile)) return false;
+		if (IsSurfaceRail(tile) || !IsPlainRailTile(tile)) return false;
 		const auto ground = GetRailGroundType(tile);
 		const bool along_x = std::abs(n.y) > std::abs(n.x);
 		if (!GetTrackBits(tile).Test(along_x ? Track::X : Track::Y)) return false;
@@ -110,10 +139,12 @@ struct FenceClearance {
 		return !SurfaceRailCrossesFence(tile, high ? RailFenceOffset::FlatYSW : RailFenceOffset::FlatYNE);
 	}
 
-	bool Clear(const AlignmentPoint &p, int side) const
+	bool Clear(const AlignmentPoint &p, int side, bool joined) const
 	{
 		const auto n = p.Normal();
-		if (ExistingFence(p, n, side)) return false;
+		/* At an exact edge p.Tile() can refer to the next conventional tile.
+		 * The first span still belongs to the design. */
+		if (!joined && ExistingFence(p, n, side)) return false;
 		/* Look just beyond the fence. This also excludes the gap between adjacent tracks. */
 		const int x = RoundDivSU(p.x + side * 11 * n.x, UNIT);
 		const int y = RoundDivSU(p.y + side * 11 * n.y, UNIT);
@@ -123,11 +154,8 @@ struct FenceClearance {
 				if (tx < 0 || ty < 0 || tx >= static_cast<int>(Map::SizeX()) || ty >= static_cast<int>(Map::SizeY())) continue;
 				const auto tile = TileXY(tx, ty);
 				if (GetTileZ(tile) * Z16_LEVEL != p.z16) continue;
-				const int dx = std::abs(x - (tx * TILE + TILE / 2)), dy = std::abs(y - (ty * TILE + TILE / 2));
-				if (IsPlainRailTile(tile)) {
-					const auto bits = GetTrackBits(tile);
-					if ((bits.Test(Track::X) && dx <= TILE / 2 && dy <= radius) || (bits.Test(Track::Y) && dy <= TILE / 2 && dx <= radius)) return false;
-				}
+				const int dx = x - (tx * TILE + TILE / 2), dy = y - (ty * TILE + TILE / 2);
+				if (IsPlainRailTile(tile) && !IsSurfaceRail(tile) && NearTrack(GetTrackBits(tile), dx, dy, radius)) return false;
 				if (auto it = this->tracks.find(tile); it != this->tracks.end()) {
 					for (const Point &q : it->second) {
 						if ((x - q.x) * (x - q.x) + (y - q.y) * (y - q.y) <= radius * radius) return false;
@@ -137,6 +165,11 @@ struct FenceClearance {
 		}
 		return true;
 	}
+};
+
+struct RailPixel {
+	Point position;
+	PixelColour colour;
 };
 
 /** Paint at the same 64 by 32 pixel tile resolution as the base railway sprites. */
@@ -178,7 +211,7 @@ struct SurfaceRailPainter {
 
 	/** Sample across the bed between the two perpendiculars at the ends of the chord.
 	 * Inverse isometric projection gives the along-track and lateral distances in world units. */
-	void Track(const Section &a, const Section &b, std::vector<Point> &rails) const
+	void Track(const Section &a, const Section &b, std::vector<RailPixel> &rails) const
 	{
 		const Point p = a.Pixel(), q = b.Pixel();
 		const int left = std::min(p.x, q.x) - 11, top = std::min(p.y, q.y) - 6;
@@ -198,12 +231,15 @@ struct SurfaceRailPainter {
 				if (d > 3.65) continue;
 				const double rail = std::abs(d - 1.5);
 				const uint noise = TileHash(x * 299U, y * 137U);
-				if (rail < 0.48) {
-					rails.push_back({x, y});
+				if (rail < 0.5) {
+					/* Keep one continuous highlight and shade the edges of the head.
+					 * In the straight sprite the two rows alternate 7/5 and 4/7. */
+					const auto shade = rail < 0.25 ? 7 : (rail < 0.4 ? 5 : 4);
+					rails.push_back({{x, y}, GREY_SCALE(shade)});
 				} else if (OnConventionalTrack(sx, sy, a.z)) {
 					continue;
 				} else if (rail < 0.76) {
-					this->Pixel(x, y, GREY_SCALE(2));
+					this->Pixel(x, y, GREY_SCALE(1 + (noise & 1)));
 				} else if (d < 3.15 && t < 0.47) {
 					this->Pixel(x, y, PixelColour{0x46});
 				} else if (d < 3.15 + (noise & 7) / 14.0) {
@@ -219,27 +255,31 @@ struct SurfaceRailPainter {
 void DrawSurfaceRails(const std::set<uint32_t> &ids, ZoomLevel zoom, const Rect &rect)
 {
 	const SurfaceRailPainter painter(zoom, rect);
-	std::vector<Point> rails;
+	std::vector<RailPixel> rails;
 	struct FenceSpan {
 		const AlignmentPoint &p, &q;
 		CompanyID owner;
 		bool post;
+		bool joined;
 	};
 	FenceClearance clearance;
 	std::vector<FenceSpan> fences;
 	const bool detail = _display_opt.Test(DisplayOption::FullDetail) && zoom <= ZoomLevel::Detail;
+	std::set<const AlignmentPath *> drawn;
 	for (auto id : ids) {
 		const auto &piece = *_alignments.Get(id);
 		if (piece.spec.way != AlignmentWay::Rail) continue;
-		for (const auto &path : piece.paths) {
+		const auto *joined = SurfacePath(id);
+		if (joined && !drawn.insert(joined).second) continue;
+		for (const auto &path : joined ? std::span(joined, 1) : std::span(piece.paths)) {
 			for (size_t i = 0; i + 1 < path.size(); i += 2) {
 				const auto &p = path[i];
 				const auto &q = path[std::min(i + 2, path.size() - 1)];
-				if (p.z16 < GetTileZ(p.Tile()) * Z16_LEVEL || q.z16 < GetTileZ(q.Tile()) * Z16_LEVEL) continue;
+				if (!joined && (p.z16 < GetTileZ(p.Tile()) * Z16_LEVEL || q.z16 < GetTileZ(q.Tile()) * Z16_LEVEL)) continue;
 				const Section a(p), b(q);
 				const auto xy = a.Pixel();
 				const Point centre{UnScaleByZoom(xy.x * ZOOM_BASE, zoom), UnScaleByZoom(xy.y * ZOOM_BASE, zoom)};
-				if (i % 12 == 0 && p.z16 > GetTileMaxZ(p.Tile()) * Z16_LEVEL) {
+				if (!joined && i % 12 == 0 && p.z16 > GetTileMaxZ(p.Tile()) * Z16_LEVEL) {
 					const Point ground = RemapCoords2(p.X(), p.Y());
 					const Point foot{UnScaleByZoom(ground.x, zoom), UnScaleByZoom(ground.y, zoom)};
 					GfxDrawLine(foot.x, foot.y, centre.x, centre.y, GREY_SCALE(4), UnScaleByZoom(6 * ZOOM_BASE, zoom));
@@ -256,18 +296,18 @@ void DrawSurfaceRails(const std::set<uint32_t> &ids, ZoomLevel zoom, const Rect 
 					}
 				}
 				painter.Track(a, b, rails);
-				if (detail && !piece.spec.platform && p.z16 == GetTileZ(p.Tile()) * Z16_LEVEL && p.z16 == q.z16 && q.z16 == GetTileZ(q.Tile()) * Z16_LEVEL) {
+				if (detail && !piece.spec.platform && (joined || (p.z16 == GetTileZ(p.Tile()) * Z16_LEVEL && p.z16 == q.z16 && q.z16 == GetTileZ(q.Tile()) * Z16_LEVEL))) {
 					clearance.tracks[p.Tile()].push_back({p.X(), p.Y()});
-					fences.push_back({p, q, piece.owner, i % 4 == 0});
+					fences.push_back({p, q, piece.owner, i % 4 == 0, joined != nullptr});
 				}
 			}
 		}
 	}
 	/* Keep both running rails visible where two branches share a bed. */
-	for (const auto &p : rails) painter.Pixel(p.x, p.y, GREY_SCALE(5 + (TileHash(p.x * 299U, p.y * 137U) & 1)));
-	for (const auto &[p, q, owner, post] : fences) {
+	for (const auto &[p, shade] : rails) painter.Pixel(p.x, p.y, shade);
+	for (const auto &[p, q, owner, post, joined] : fences) {
 		for (int side : {-1, 1}) {
-			if (!clearance.Clear(p, side)) continue;
+			if (!clearance.Clear(p, side, joined)) continue;
 			painter.Fence(Section(p).Fence(side), Section(q).Fence(side), owner, post);
 		}
 	}

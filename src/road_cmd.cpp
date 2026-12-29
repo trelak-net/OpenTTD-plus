@@ -8,6 +8,7 @@
 /** @file road_cmd.cpp Commands related to road tiles. */
 
 #include "stdafx.h"
+#include "surface_rail.h"
 #include "corridor.h"
 #include "bridge.h"
 #include "road.h"
@@ -727,7 +728,7 @@ CommandCost CmdBuildRoad(DoCommandFlags flags, TileIndex tile, RoadBits pieces, 
 				if (ret.Failed()) return ret;
 			}
 
-			if (GetRailTileType(tile) != RailTileType::Normal) goto do_clear;
+			if (GetRailTileType(tile) != RailTileType::Normal || IsSurfaceRail(tile)) goto do_clear;
 
 			if (RoadNoLevelCrossing(rt)) {
 				return CommandCost(STR_ERROR_CROSSING_DISALLOWED_ROAD);

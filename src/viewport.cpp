@@ -1839,6 +1839,13 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 	AutoRestoreBackup dpi_backup(_cur_dpi, &_vd.dpi);
 
 	UndergroundOverlay *underground = GetUndergroundOverlay(vp);
+	/* A vehicle or extra viewport has its own clip and zoom. Never inherit
+	 * the main window's underground level, preview or follow state. */
+	UndergroundOverlay surface;
+	if (underground == nullptr && !_alignments.Pieces().empty()) {
+		surface.view = UndergroundView::Surface;
+		underground = &surface;
+	}
 	ViewportAddLandscape(underground);
 	ViewportAddVehicles(&_vd.dpi);
 
@@ -1847,6 +1854,20 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 	DrawTextEffects(&_vd.dpi);
 
 	if (!_vd.tile_sprites_to_draw.empty()) ViewportDrawTileSprites(&_vd.tile_sprites_to_draw);
+
+	/* Ground rails must be below vehicles, signals and buildings. */
+	if (underground != nullptr && underground->view == UndergroundView::Surface) {
+		DrawPixelInfo ground = _vd.dpi;
+		const auto zoom = ground.zoom;
+		ground.left = UnScaleByZoom(ground.left, zoom);
+		ground.top = UnScaleByZoom(ground.top, zoom);
+		ground.width = UnScaleByZoom(ground.width, zoom);
+		ground.height = UnScaleByZoom(ground.height, zoom);
+		ground.zoom = ZoomLevel::Min;
+		AutoRestoreBackup ground_dpi(_cur_dpi, &ground);
+		underground->Draw(zoom);
+		underground = nullptr;
+	}
 
 	for (auto &psd : _vd.parent_sprites_to_draw) {
 		_vd.parent_sprites_to_sort.push_back(&psd);
