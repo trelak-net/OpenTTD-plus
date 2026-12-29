@@ -43,6 +43,8 @@ struct RailLayout {
 
 	bool operator==(const RailLayout &) const = default;
 	bool Valid() const;
+	int Offset(uint lane) const { return static_cast<int>(lane * this->spacing) * (this->mirror != this->traffic ? -1 : 1); }
+	bool ToStages(Investment &project) const;
 	void Reflect(bool x);
 	void Detach() { this->slot = this->version = 0; }
 	bool SetHeight(uint leg, uint lane, int height);

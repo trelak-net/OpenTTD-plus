@@ -6360,6 +6360,8 @@ STR_RD_COST                                                     :Cost
 STR_RD_CAPACITY                                                 :Trains/h
 STR_RD_HINT                                                     :Select Place and click the map to set the first point.
 STR_RD_ERROR                                                    :Cannot change rail design
+STR_RD_IMPORT                                                   :Copy requires parallel tracks with equal spacing and a common level.
+STR_RD_CONVERSION                                               :Stages need straight tracks at one whole level. Z=0 must follow the ground.
 STR_RD_INVALID                                                  :Check the geometry, clearance and grade.
 STR_RD_LIBERR                                                   :Cannot read or store this template.
 STR_RD_PRICE                                                    :Total {CURRENCY_LONG}   •   Due {CURRENCY_LONG}
@@ -6380,3 +6382,7 @@ STR_RD_PICKTIP                                                  :{BLACK}Copy a t
 STR_RD_DIST                                                     :{NUM} tiles
 STR_RD_ALIGN                                                    :{BLACK}Tune
 STR_RD_STOCK                                                    :{BLACK}Presets
+STR_URBAN_TERMINAL                                              :No through route at this terminal
+STR_URBAN_LENGTH                                                :Train too long for the underground stop (12 tiles)
+STR_URBAN_PATH                                                  :Waiting for both sectors and a clear exit
+STR_MC_SUPPORT                                                  :Support blocked at ({NUM}, {NUM})

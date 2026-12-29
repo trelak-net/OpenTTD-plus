@@ -6801,6 +6801,8 @@ STR_RD_COST                                                     :Koszt
 STR_RD_CAPACITY                                                 :Pociągi/h
 STR_RD_HINT                                                     :Wybierz Wstaw i wskaż na mapie początek trasy.
 STR_RD_ERROR                                                    :Nie można zmienić projektu linii
+STR_RD_IMPORT                                                   :Kopiowanie wymaga równoległych torów na jednym poziomie z równymi odstępami.
+STR_RD_CONVERSION                                               :Etapy wymagają prostych torów na jednym pełnym poziomie. Z=0 musi leżeć na gruncie.
 STR_RD_INVALID                                                  :Sprawdź geometrię, skrajnię i nachylenie.
 STR_RD_LIBERR                                                   :Nie można odczytać ani zapisać wzoru.
 STR_RD_PRICE                                                    :Razem {CURRENCY_LONG}   •   Do zapłaty {CURRENCY_LONG}
@@ -6821,3 +6823,7 @@ STR_RD_PICKTIP                                                  :{BLACK}Skopiuj 
 STR_RD_DIST                                                     :{NUM} pól
 STR_RD_ALIGN                                                    :{BLACK}Dostosuj
 STR_RD_STOCK                                                    :{BLACK}Gotowe wzory
+STR_URBAN_TERMINAL                                              :Brak przejazdu przez stację końcową
+STR_URBAN_LENGTH                                                :Skład za długi na postój pod ziemią (12 pól)
+STR_URBAN_PATH                                                  :Oczekiwanie na oba sektory i wolny wyjazd
+STR_MC_SUPPORT                                                  :Kolizja podpory na polu ({NUM}, {NUM})

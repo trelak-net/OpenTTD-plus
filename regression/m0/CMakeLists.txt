@@ -1,4 +1,5 @@
 # The probe uses the normal game objects and a separate, headless entry point.
+set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/corridor.cpp" DIRECTORY "${CMAKE_SOURCE_DIR}" APPEND PROPERTY COMPILE_DEFINITIONS WITH_M0_PROBE)
 add_executable(openttd_m0 tunnel.cpp underground.cpp portals.cpp geometry.cpp urban.cpp mainline.cpp investment.cpp design.cpp probe.h)
 target_include_directories(openttd_m0 PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(openttd_m0 PRIVATE openttd_lib openttd::media openttd::basesets)

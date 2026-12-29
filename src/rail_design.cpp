@@ -185,11 +185,24 @@ std::optional<RailLayout> RailLayout::Decode(std::string_view text)
 /** Convert the bends in a quoted single-track route to tangent quarter circles. */
 std::optional<RailLayout> RailLayout::FromInvestment(const Investment &p)
 {
-	if (p.points.size() < 2) return {};
+	if (p.points.size() < 2 || p.width == 0 || p.width > 8) return {};
 	RailLayout d;
 	d.anchor = p.points.front();
 	d.tracks = p.width;
-	d.z = p.stages.empty() ? GetTileMaxZ(d.anchor) * Z16_LEVEL : p.stages.front().spec.level * Z16_LEVEL;
+	if (!IsValidTile(d.anchor)) return {};
+	d.z = p.stages.empty() ? GetTileMaxZ(d.anchor) * Z16_LEVEL : p.stages.front().spec.Height16(d.anchor);
+	if (!p.stages.empty() && p.width > 1) d.spacing = p.stages.front().spec.Offset(1);
+	if (p.stages.empty() && p.level == 2) d.z = 3 * Z16_LEVEL;
+	if (p.stages.empty() && p.level == 3) d.z = -Z16_LEVEL;
+	for (const auto &stage : p.stages) {
+		const auto &s = stage.spec;
+		if (s.in != p.width || s.out != p.width || s.loop || s.road || s.level != p.stages.front().spec.level) return {};
+		for (uint lane = 0; lane < p.width; ++lane)
+			if (s.Offset(lane) != lane * d.spacing) return {};
+		bool level = true;
+		stage.ForEachSite([&](TileIndex t) { if (s.Height16(t) != d.z) level = false; });
+		if (!level) return {};
+	}
 	std::vector<TileIndex> points{d.anchor};
 	if (p.stages.empty())
 		points = p.points;
@@ -206,9 +219,21 @@ std::optional<RailLayout> RailLayout::FromInvestment(const Investment &p)
 		if (a == b || (TileX(a) != TileX(b) && TileY(a) != TileY(b))) return {};
 		uint h = TileX(a) == TileX(b) ? (b > a ? 2 : 6) : (b > a ? 0 : 4);
 		int length = DistanceManhattan(a, b);
-		if (i == 1)
+		if (p.stages.empty() && p.level <= 1) {
+			const RailAxis axis{a, h};
+			for (uint lane = 0; lane < p.width; ++lane) {
+				const int offset = (h == 2 || h == 4 ? -1 : 1) * static_cast<int>(lane);
+				for (int pos = 0; pos <= length; ++pos) {
+					const TileIndex tile = axis.At(pos, offset);
+					if (!IsValidTile(tile) || GetTileMaxZ(tile) * Z16_LEVEL != d.z) return {};
+				}
+			}
+		}
+		if (i == 1) {
 			d.heading = h;
-		else if (h != prev) {
+			d.traffic = d.tracks > 1 && (h == 2 || h == 4);
+		} else if (h != prev) {
+			if (p.width > 1) return {};
 			if ((h + 8 - prev) % 4 != 2 || d.legs.back().length <= 2 || length <= 2) return {};
 			d.legs.back().length -= 2;
 			d.legs.push_back({Shape::Arc90, 2, 2, (h + 8 - prev) % 8 == 6});
@@ -226,9 +251,11 @@ std::optional<RailLayout> RailLayout::FromInvestment(const Investment &p)
 RailLayout RailLayout::FromCorridor(const Corridor &c)
 {
 	const auto &s = c.spec;
-	RailLayout d{s.first, s.level * Z16_LEVEL, s.AlongX() ? 0U : 2U, s.Width(), s.group == 1 ? 1U + s.gap : 1U};
-	d.legs.push_back({Shape::Line, static_cast<int>(s.Length()) - 1});
-	return d;
+	Investment geometry{0, CompanyID::Invalid()};
+	geometry.width = s.Width();
+	geometry.points = {s.first, s.last};
+	geometry.stages.push_back({s});
+	return FromInvestment(geometry).value_or(RailLayout{});
 }
 
 RailLayout RailLayout::FromTrack(const TrackAlignment &track)
@@ -317,15 +344,12 @@ DesignPlan PlanRailDesign(const RailLayout &layout, CompanyID owner, const RailP
 	std::span<const uint32_t> replace;
 	if (previous != nullptr) replace = previous->installed;
 	if (!plan.geometry.RestoreNextID(_alignments.NextID())) return plan;
-	static constexpr int dx[] = {0, -1, -1, -1, 0, 1, 1, 1};
-	static constexpr int dy[] = {1, 1, 0, -1, -1, -1, 0, 1};
+	const RailAxis axis{layout.anchor, layout.heading};
 	for (uint lane = 0; lane < layout.tracks; ++lane) {
-		int offset = static_cast<int>(lane * layout.spacing) * (layout.mirror != layout.traffic ? -1 : 1);
-		int x = static_cast<int>(TileX(layout.anchor)) + offset * dx[layout.heading];
-		int y = static_cast<int>(TileY(layout.anchor)) + offset * dy[layout.heading];
-		if (x < 0 || y < 0 || x >= static_cast<int>(Map::SizeX()) || y >= static_cast<int>(Map::SizeY())) return plan;
+		const int offset = layout.Offset(lane);
 		AlignmentSpec s;
-		s.tile = TileXY(x, y);
+		s.tile = axis.At(0, offset);
+		if (!IsValidTile(s.tile)) return plan;
 		s.z16 = layout.z;
 		s.heading = layout.heading;
 		int distance = 0;

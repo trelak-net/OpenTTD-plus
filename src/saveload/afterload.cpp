@@ -30,6 +30,7 @@
 #include "../roadstop_base.h"
 #include "../tunnelbridge_map.h"
 #include "../underground.h"
+#include "../urban_rail.h"
 #include "../pathfinder/yapf/yapf_cache.h"
 #include "../elrail_func.h"
 #include "../signs_func.h"
@@ -3053,6 +3054,14 @@ bool AfterLoadGame()
 
 	/* Update all vehicles: Phase 2 */
 	AfterLoadVehiclesPhase2(true);
+
+	/* URST loads before the train cache and consist links have been restored. */
+	for (const auto &[id, hub] : _urban_stations) {
+		for (const auto &[key, request] : hub.requests) {
+			const auto *train = Train::Get(VehicleID(key));
+			if (train->gcache.cached_total_length != request.length) SlErrorCorrupt("Platform request length differs from consist");
+		}
+	}
 
 	/* The center of train vehicles was changed, fix up spacing. */
 	if (IsSavegameVersionBefore(SaveLoadVersion::VehicleCentreAndZPos)) FixupTrainLengths();

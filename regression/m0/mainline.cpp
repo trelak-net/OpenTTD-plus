@@ -17,6 +17,9 @@
 #include "openttd.h"
 #include "order_cmd.h"
 #include "rail_map.h"
+#include "rail_cmd.h"
+#include "road_cmd.h"
+#include "road_map.h"
 #include "saveload/saveload_func.h"
 #include "ship.h"
 #include "tile_cmd.h"
@@ -32,6 +35,60 @@ using MainCommand = Command<Commands::ManageCorridor>;
 static bool Change(const CorridorSpec &s, CorridorAction action = CorridorAction::Build, uint32_t id = 0, uint32_t value = 0)
 {
 	return MainCommand::Post(s.first, s.last, s.Pack(), id, to_underlying(action), value);
+}
+
+void CheckCrossings(std::string_view mode, const std::string &input, const std::string &output)
+{
+	LoadGame(input);
+	auto *company = Company::Get(_current_company);
+	const bool create = mode == "m4-cross-create";
+	const bool end = mode == "m4-cross-end";
+	const auto rail = company->infrastructure.rail[RAILTYPE_RAIL];
+	const auto road = company->infrastructure.road[ROADTYPE_ROAD];
+	for (bool x : {true, false}) {
+		CorridorSpec s{x ? TileXY(12, 12) : TileXY(22, 18), x ? TileXY(24, 12) : TileXY(22, 30)};
+		s.in = s.out = 1;
+		const auto t = s.At(6);
+		const auto axis = x ? Axis::Y : Axis::X;
+		const auto track = x ? Track::X : Track::Y;
+		if (end) {
+			Require(_corridors.At(t).empty() && (x ? IsTileType(t, TileType::Clear) : IsNormalRoadTile(t)), "Detached crossing");
+			continue;
+		}
+		if (create) {
+			Require(Change(s), "Surface section");
+			Require(Command<Commands::BuildRoad>::Post(t, AxisToRoadBits(axis), ROADTYPE_ROAD, DisallowedRoadDirections{}, TownID::Invalid()), "Crossing");
+		}
+		Require(IsLevelCrossingTile(t) && GetCrossingRailTrack(t) == track && GetCrossingRoadAxis(t) == axis && _corridors.At(t).size() == 1, "Lost crossing");
+		const auto id = _corridors.At(t).front();
+		Require(Command<Commands::RemoveRail>::Do(DoCommandFlag::QueryCost, t, track).Succeeded() && _corridors.Get(id), "Query detached section");
+		if (create) continue;
+		if (x) {
+			Require(Command<Commands::RemoveRoadLong>::Post(t, t, ROADTYPE_ROAD, axis, false, true) && IsPlainRailTile(t) && _corridors.Get(id), "Road removal");
+			Require(Command<Commands::RemoveRail>::Post(t, track), "Manual track removal");
+		} else {
+			Require(Change(s, CorridorAction::Remove, id) && IsNormalRoadTile(t), "Unsafe section removal");
+		}
+		Require(!_corridors.Get(id), "Stale section");
+	}
+	if (end) return;
+	if (create) {
+		Require(company->infrastructure.rail[RAILTYPE_RAIL] == rail + 24 + 2 * LEVELCROSSING_TRACKBIT_FACTOR && company->infrastructure.road[ROADTYPE_ROAD] == road + 4, "Infrastructure charge");
+	} else {
+		Require(company->infrastructure.rail[RAILTYPE_RAIL] + 12 + 2 * LEVELCROSSING_TRACKBIT_FACTOR == rail && company->infrastructure.road[ROADTYPE_ROAD] + 2 == road, "Infrastructure removal");
+	}
+	_savegame_format = "none";
+	SaveCopy(output);
+	if (create) {
+		const TileIndex tile = TileXY(18, 12);
+		SetTileOwner(tile, OWNER_NONE);
+		SaveCopy(output + ".owner");
+		SetTileOwner(tile, _current_company);
+		MakeRoadCrossing(tile, _current_company, OWNER_NONE, _current_company, Axis::X, RAILTYPE_RAIL, ROADTYPE_ROAD, INVALID_ROADTYPE, TownID::Invalid());
+		SaveCopy(output + ".axis");
+		MakeRoadNormal(tile, AxisToRoadBits(Axis::Y), ROADTYPE_ROAD, INVALID_ROADTYPE, TownID::Invalid(), _current_company, OWNER_NONE);
+		SaveCopy(output + ".missing");
+	}
 }
 
 static void Transitions()

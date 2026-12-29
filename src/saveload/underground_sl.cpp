@@ -185,7 +185,8 @@ struct URSTChunkHandler : ChunkHandler {
 	using Stop = std::array<uint32_t, 15>;
 	using Booking = std::array<uint32_t, 10>;
 	using Line = std::array<uint32_t, 8>;
-	static constexpr uint32_t VERSION = 1;
+	static constexpr uint32_t VERSION = 2;
+	static constexpr uint32_t TRANSIT = 4; ///< Only valid with both sectors and no stop state.
 
 	bool ShouldSave() const override
 	{
@@ -199,7 +200,10 @@ struct URSTChunkHandler : ChunkHandler {
 			length += sizeof(Stop) + h.entrances.size() * sizeof(uint32_t) + h.requests.size() * sizeof(Booking) + h.lines.size() * sizeof(Line);
 		}
 		SlSetLength(static_cast<uint32_t>(length));
-		Header header{VERSION, static_cast<uint32_t>(_urban_stations.size())};
+		const bool transit = std::ranges::any_of(_urban_stations, [](const auto &item) {
+			return std::ranges::any_of(item.second.requests, [](const auto &pair) { return pair.second.sectors == 3 && pair.second.length > 2 * UrbanStation::HALF; });
+		});
+		Header header{transit ? VERSION : 1, static_cast<uint32_t>(_urban_stations.size())};
 		SlCopy<VarFileType::U32>(header);
 		for (const auto &[id, h] : _urban_stations) {
 			Stop stop{id, h.station.base(), h.signals, h.group, h.running, h.progress, h.pause, h.next_line, h.transfers, h.onboard, h.terminal, h.hold,
@@ -210,7 +214,7 @@ struct URSTChunkHandler : ChunkHandler {
 				SlCopy<VarFileType::U32>(entrance);
 			}
 			for (const auto &[key, r] : h.requests) {
-				Booking record{key, r.length, r.forward, r.group, r.priority, r.wait, r.sectors, r.dwell, r.arrived, r.departed};
+				Booking record{key, r.length, r.forward, r.group, r.priority, r.wait, r.sectors | (r.sectors && r.length > 2 * UrbanStation::HALF ? TRANSIT : 0), r.dwell, r.arrived, r.departed};
 				SlCopy<VarFileType::U32>(record);
 			}
 			for (const auto &l : h.lines) {
@@ -230,7 +234,7 @@ struct URSTChunkHandler : ChunkHandler {
 		};
 		Header header;
 		read(header);
-		if (this->ShouldSave() || header[0] != VERSION || header[1] == 0 || header[1] > _underground_rail.Sections().size()) SlErrorCorrupt("Invalid station header");
+		if (this->ShouldSave() || (header[0] != 1 && header[0] != VERSION) || header[1] == 0 || header[1] > _underground_rail.Sections().size()) SlErrorCorrupt("Invalid station header");
 		for (uint32_t i = 0; i < header[1]; ++i) {
 			Stop stop;
 			read(stop);
@@ -262,12 +266,15 @@ struct URSTChunkHandler : ChunkHandler {
 			for (uint32_t j = 0; j < requests; ++j) {
 				Booking b;
 				read(b);
-				const auto &[key, length, direction, train_group, priority, wait, mask, dwell, arrived, departed] = b;
+				const auto &[key, length, direction, train_group, priority, wait, bits, dwell, arrived, departed] = b;
+				const bool transit = header[0] == VERSION && bits == (TRANSIT | 3);
+				const auto mask = transit ? 3U : bits;
+				if (transit && (!section->portals || h.terminal || length <= 2 * UrbanStation::HALF || dwell || arrived || departed)) SlErrorCorrupt("Invalid transit");
 				const auto *t = Train::GetIfValid(VehicleID(key));
 				if (t == nullptr || !t->IsFrontEngine() || t->owner != section->owner || h.requests.contains(key) ||
 						length == 0 || direction > 1 || priority < 1 || priority > 5 || mask > 3 || h.Occupant(mask) != nullptr ||
 						dwell > UrbanStation::DWELL || arrived > 1 || departed > arrived || (arrived && mask == 0) || (dwell && (!arrived || departed)) ||
-						(mask && length > (mask == 3 ? 2 : 1) * UrbanStation::HALF)) SlErrorCorrupt("Invalid platform reservation");
+						(mask && !transit && length > (mask == 3 ? 2 : 1) * UrbanStation::HALF)) SlErrorCorrupt("Invalid platform reservation");
 				h.requests.emplace(key, PlatformRequest{key, length, direction != 0, train_group, priority, wait, mask, dwell, arrived != 0, departed != 0});
 			}
 			for (uint32_t j = 0; j < lines; ++j) {
@@ -338,9 +345,9 @@ struct MainLineChunkHandler : ChunkHandler {
 					(spec.level < 0) != (tunnel != 0) || (spec.level > 0) != (piers >= 2) || piers == 1 || piers > spec.Length()) SlErrorCorrupt("Invalid cross section");
 			for (const auto &[tile, tracks] : c.tracks) {
 				if (!IsValidTile(tile)) SlErrorCorrupt("Invalid track position");
-				const int z = (spec.level == 0 ? GetTileMaxZ(tile) : spec.level) * Z16_LEVEL;
+				const int z = spec.Height16(tile);
 				if (CorridorOccupied(tile, z, z)) SlErrorCorrupt("Overlapping main lines");
-				if (spec.level == 0 && (!IsPlainRailTile(tile) || !IsTileOwner(tile, c.owner) || GetTrackBits(tile) != tracks)) SlErrorCorrupt("Missing surface track");
+				if (spec.level == 0 && !MatchesSurfaceTrack(tile, c.owner, tracks)) SlErrorCorrupt("Missing surface track");
 			}
 			c.tunnel = tunnel;
 			if (tunnel != 0) {

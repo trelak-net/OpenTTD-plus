@@ -3560,6 +3560,8 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 					chosen_track &= bits;
 				}
 
+				if (!_urban_stations.empty() && v->IsMovingFront() && !AdmitUrbanTrain(*first, gp.new_tile)) return false;
+
 				/* Update XY to reflect the entrance to the new tile, and select the direction to use */
 				Direction chosen_dir = VehicleEnterTileCoordinates(gp, enterdir, TrackBitsToTrack(chosen_track));
 
@@ -4114,6 +4116,10 @@ static bool TrainLocoHandler(Train *consist, bool mode)
 
 	if (consist->current_order.IsType(OT_LOADING)) return true;
 
+	if (!_urban_stations.empty() && consist->gcache.cached_total_length > 2 * UrbanStation::HALF && TurnAtUrbanStation(consist)) {
+		ReverseTrainDirection(consist);
+		return true;
+	}
 	if (!_urban_stations.empty() && UrbanTrainStop(consist)) return true;
 	if (!_urban_stations.empty() && TurnAtUrbanStation(consist)) {
 		ReverseTrainDirection(consist);

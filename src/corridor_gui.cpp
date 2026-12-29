@@ -59,6 +59,7 @@ struct CorridorWindow : Window {
 	bool all_levels = true;
 	CorridorSpec spec{};
 	TileIndex conflict = INVALID_TILE;
+	StringID reason = STR_MC_CONFLICT;
 	TileIndex lift = INVALID_TILE;
 	uint pier = UINT32_MAX;
 	std::optional<Corridor> preview;
@@ -94,7 +95,9 @@ struct CorridorWindow : Window {
 		this->conflict = INVALID_TILE;
 		if (edit && this->spec.last != INVALID_TILE) {
 			this->preview.emplace(this->spec, _local_company, _corridors.next);
-			this->valid = PlanCorridor(*this->preview, this->conflict).Succeeded();
+			auto quoted = PlanCorridor(*this->preview, this->conflict);
+			this->valid = quoted.Succeeded();
+			this->reason = quoted.GetErrorMessage() == STR_MC_SUPPORT ? STR_MC_SUPPORT : STR_MC_CONFLICT;
 		}
 		for (WidgetID i = WID_MC_RAIL; i <= WID_MC_LOOP; ++i) this->SetWidgetDisabledState(i, !edit);
 		for (auto mode : {WID_MC_PICK, WID_MC_NEW, WID_MC_MOVE, WID_MC_BRIDGE}) this->SetWidgetLoweredState(mode, this->tool == mode);
@@ -292,7 +295,7 @@ struct CorridorWindow : Window {
 		} else if (this->tool == WID_MC_BRIDGE) {
 			label(0, GetString(STR_MC_LIFT));
 		} else if (this->conflict != INVALID_TILE) {
-			label(0, GetString(STR_MC_CONFLICT, TileX(this->conflict), TileY(this->conflict)));
+			label(0, GetString(this->reason, TileX(this->conflict), TileY(this->conflict)));
 			label(1, GetString(STR_MC_BAD));
 		} else if (c == nullptr) {
 			label(0, GetString(STR_MC_HINT));

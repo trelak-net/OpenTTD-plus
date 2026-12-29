@@ -20,6 +20,26 @@ def check(probe, directory):
     run(probe, "m11-create", directory / "before.sav", base)
     original = run(probe, "m3-create", base, city)
     loaded = run(probe, "m3-check", city)
+    moving = Path(str(city) + ".moving")
+    run(probe, "m3-check", moving)
+    run(probe, "m3-check", str(city) + ".waiting")
+    run(probe, "m3-check", str(city) + ".reverse")
+    transit = moving.read_bytes()
+    offset = transit.index(b"URST") + 8
+    if struct.unpack_from(">I", transit, offset)[0] != 2:
+        raise RuntimeError("Missing transit version")
+    booking = 2 + 15
+    for field, value in [
+        (0, 1),
+        (booking + 1, 201),
+        (booking + 6, 3),
+        (booking + 6, 5),
+        (booking + 8, 1),
+    ]:
+        invalid = bytearray(transit)
+        struct.pack_into(">I", invalid, offset + field * 4, value)
+        damaged.write_bytes(invalid)
+        run(probe, "m11-reject", damaged)
 
     def trace(lines):
         return [s for s in lines if s.startswith((b"step ", b"M3 "))]
@@ -38,7 +58,7 @@ def check(probe, directory):
     metro = booking + 2 * 10
     line = metro + 15 + 1
     for field, value in [
-        (0, 2),  # version
+        (0, 3),  # version
         (1, 0),  # number of levels
         (2, 0),  # section ID
         (3, 65535),  # missing station

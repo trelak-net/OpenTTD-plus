@@ -353,6 +353,10 @@ CommandCost CommandHelperBase::InternalExecuteProcessResult(Commands cmd, Comman
 		cur_company.Restore();
 	}
 
+	/* A construction batch can roll back on a nested failure. Keep the usual
+	 * top-level funds check and price assertion for successful commands. */
+	if ((cmd == Commands::ManageCorridor || cmd == Commands::ManageInvestment) && res_exec.Failed()) return res_exec;
+
 	/* If the test and execution can differ we have to check the
 	 * return of the command. Otherwise we can check whether the
 	 * test and execution have yielded the same result,

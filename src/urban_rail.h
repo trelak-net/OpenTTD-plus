@@ -97,6 +97,8 @@ UrbanStation *UrbanAt(uint32_t block);
 UrbanStation *UrbanAtPortal(TileIndex tile);
 void UrbanRailTick();
 void RemoveUrbanOwner(Owner owner);
+StringID UrbanEntryError(const Train &train, TileIndex portal);
+bool AdmitUrbanTrain(Train &train, TileIndex portal);
 bool UrbanTrainStop(Train *train);
 bool TurnAtUrbanStation(const Train *train);
 int UrbanTrainSpeed(const Train *train);

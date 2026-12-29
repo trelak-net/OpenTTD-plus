@@ -75,8 +75,7 @@ void IndexReservations()
 		for (const auto &stage : p.stages) {
 			if (stage.credit == 0 || stage.built != 0) continue;
 			stage.ForEachSite([&](TileIndex tile) {
-				int level = stage.spec.level == 0 ? GetTileMaxZ(tile) : stage.spec.level;
-				_space_rights[tile].push_back({id, level * Z16_LEVEL});
+				_space_rights[tile].push_back({id, stage.spec.Height16(tile)});
 			});
 		}
 	}
@@ -189,21 +188,24 @@ Forecast Investment::Predict() const
 }
 
 /** Check complete stages without installing any part of the route. */
-static bool QuoteStage(Investment &p, ConstructionStage &stage, Corridor &c, TileIndex &error, bool accept)
+static bool QuoteStage(Investment &p, ConstructionStage &stage, Corridor &c, TileIndex &error, bool accept, std::vector<RailOperation> *operations = nullptr)
 {
 	c.spec = stage.spec;
 	c.owner = p.owner;
 	AutoRestoreBackup current(_current_company, p.owner);
 	AutoRestoreBackup exempt(_building_project, p.id);
-	if (PlanCorridor(c, error).Failed()) return false;
+	if (PlanCorridor(c, error, operations).Failed()) return false;
 	Money cost = c.Cost();
 	if (stage.corner != INVALID_TILE) {
 		error = stage.corner;
-		if (ReservedSpace(stage.corner, GetTileMaxZ(stage.corner) * Z16_LEVEL, GetTileMaxZ(stage.corner) * Z16_LEVEL)) return false;
+		const int height = stage.spec.Height16(stage.corner);
+		if (CheckRailSpace(stage.corner, height, height, SpaceUse::Route)) return false;
 		if (!IsTileType(stage.corner, TileType::Clear) || GetTileSlope(stage.corner) != SLOPE_FLAT || CorridorPier(stage.corner)) return false;
-		auto price = Command<Commands::BuildRail>::Do(DoCommandFlag::QueryCost, stage.corner, RAILTYPE_RAIL, stage.curve, false);
+		RailOperation corner{RailOperation::Kind::Rail, stage.corner, stage.curve};
+		auto price = corner.Quote();
 		if (price.Failed()) return false;
-		cost += price.GetCost();
+		if (operations) operations->push_back(corner);
+		cost += corner.price;
 	}
 	if (cost < stage.credit) return false;
 	error = INVALID_TILE;
@@ -230,7 +232,13 @@ static bool QuoteRoute(Investment &p, TileIndex &error, bool accept)
 		if (stage.built != 0) {
 			const auto *built = _corridors.Get(stage.built);
 			if (built == nullptr || built->owner != p.owner || built->spec.first != stage.spec.first || built->spec.last != stage.spec.last || built->spec.Pack() != stage.spec.Pack()) return false;
-			if (stage.corner != INVALID_TILE && (!IsPlainRailTile(stage.corner) || !HasTrack(stage.corner, stage.curve) || GetTileOwner(stage.corner) != p.owner)) {
+			if (stage.spec.level == 0) {
+				for (const auto &[tile, tracks] : built->tracks) {
+					error = tile;
+					if (!MatchesSurfaceTrack(tile, p.owner, tracks)) return false;
+				}
+			}
+			if (stage.corner != INVALID_TILE && !MatchesSurfaceTrack(stage.corner, p.owner, stage.curve)) {
 				error = stage.corner;
 				return false;
 			}
@@ -349,9 +357,9 @@ static CommandCost Commission(Investment &p, ProjectAction action, bool execute)
 {
 	if (!CanBuildProject()) return CommandCost(STR_IP_PAUSE);
 	if (p.stages.empty() || p.done >= p.stages.size() || _calculations.contains(p.id) || p.failed) return CMD_ERROR;
-	if (ProjectConflict(p) != INVALID_TILE) return CommandCost(STR_IP_STALE);
 	const Company *company = Company::Get(p.owner);
 	if (action == ProjectAction::Reserve) {
+		if (ProjectConflict(p) != INVALID_TILE) return CommandCost(STR_IP_STALE);
 		const Money fee = p.Fee();
 		if (fee == 0 || !ProjectHasFunds(company->money, p.keep, fee)) return CommandCost(STR_IP_CASH);
 		if (execute) {
@@ -361,44 +369,58 @@ static CommandCost Commission(Investment &p, ProjectAction action, bool execute)
 		return CommandCost(ExpensesType::Construction, fee);
 	}
 
+	/* Validate the completed dependency chain and exactly the requested unit.
+	 * An obstacle in a later stage only limits an explicit budget prefix. */
+	if (p.done != 0) {
+		auto completed = p;
+		completed.stages.resize(p.done);
+		if (ProjectConflict(completed) != INVALID_TILE) return CommandCost(STR_IP_STALE);
+	}
 	Money cost = 0;
-	std::vector<Corridor> batch;
-	uint clear = 0, cells = 0, underground = 0, blocks = 0;
+	std::vector<CorridorWork> batch;
+	std::set<TileIndex> sites;
+	uint clear = 0, cells = 0, underground = 0, blocks = 0, length = 0;
 	for (size_t i = p.done; i < p.stages.size(); ++i) {
 		auto &stage = p.stages[i];
 		const Money due = stage.cost - stage.credit;
-		if (!ProjectHasFunds(company->money, p.keep, cost + due)) {
-			if (action == ProjectAction::Affordable && !batch.empty()) break;
-			return CommandCost(STR_IP_CASH);
-		}
 		const auto id = _corridors.next + static_cast<uint32_t>(batch.size());
-		if (id < _corridors.next) return CMD_ERROR;
-		Corridor c{stage.spec, p.owner, id, 1U << ((p.id - 1) % 8)};
-		TileIndex conflict;
-		if (!QuoteStage(p, stage, c, conflict, false)) return CommandCost(STR_IP_STALE);
-		cost += due;
-		cells += c.tracks.size();
-		if (c.spec.level == 0) clear += c.tracks.size() + (stage.corner != INVALID_TILE);
-		if (c.spec.level < 0) {
-			underground += c.tracks.size();
-			blocks += c.spec.Width();
+		CorridorWork work{{stage.spec, p.owner, id, 1U << ((p.id - 1) % 8)}};
+		auto &c = work.section;
+		auto validate = [&]() -> CommandCost {
+			if (!ProjectHasFunds(company->money, p.keep, cost + due)) return CommandCost(STR_IP_CASH);
+			TileIndex conflict;
+			if (id < _corridors.next || !QuoteStage(p, stage, c, conflict, false, &work.operations)) return CommandCost(STR_IP_STALE);
+			length += stage.Length();
+			bool duplicate = false;
+			stage.ForEachSite([&](TileIndex tile) {
+				if (!sites.insert(tile).second || (c.spec.level == 0 && tile == p.excluded)) duplicate = true;
+			});
+			if (duplicate || length > Investment::MAX_LENGTH) return CommandCost(STR_IP_STALE);
+			cells += c.tracks.size();
+			if (c.spec.level == 0) clear += c.tracks.size() + (stage.corner != INVALID_TILE);
+			if (c.spec.level < 0) {
+				underground += c.tracks.size();
+				blocks += c.spec.Width();
+			}
+			if (clear > (company->clear_limit >> 16)) return CommandCost(STR_ERROR_CLEARING_LIMIT_REACHED);
+			if (cells > CorridorMap::MAX_CELLS - _corridors.cells || !_underground_rail.HasRoom(underground) || blocks > UINT32_MAX - _underground_rail.NextID() || blocks + _underground_rail.Sections().size() > UndergroundRailMap::MAX_SECTIONS) return CommandCost(STR_UNDERGROUND_LIMIT);
+			return CommandCost();
+		};
+		auto result = validate();
+		if (result.Failed()) {
+			if (action == ProjectAction::Affordable && !batch.empty()) break;
+			return result;
 		}
-		batch.push_back(std::move(c));
+		cost += due;
+		batch.push_back(std::move(work));
 		if (action == ProjectAction::Stage) break;
 	}
-	if (clear > (company->clear_limit >> 16)) return CommandCost(STR_ERROR_CLEARING_LIMIT_REACHED);
-	if (cells > CorridorMap::MAX_CELLS - _corridors.cells || !_underground_rail.HasRoom(underground) || blocks > UINT32_MAX - _underground_rail.NextID() || blocks + _underground_rail.Sections().size() > UndergroundRailMap::MAX_SECTIONS) return CommandCost(STR_UNDERGROUND_LIMIT);
 	if (execute) {
 		AutoRestoreBackup exempt(_building_project, p.id);
-		for (auto &c : batch) {
-			auto &stage = p.stages[p.done++];
-			stage.built = c.id;
-			InstallCorridor(std::move(c), DoCommandFlag::Execute);
-			if (stage.corner != INVALID_TILE) {
-				const auto built = Command<Commands::BuildRail>::Do(DoCommandFlag::Execute, stage.corner, RAILTYPE_RAIL, stage.curve, false);
-				assert(built.Succeeded());
-			}
-		}
+		const auto first = _corridors.next;
+		auto built = InstallCorridors(batch);
+		if (built.Failed()) return built;
+		for (uint i = 0; i < batch.size(); ++i) p.stages[p.done++].built = first + i;
 		if (p.done == p.stages.size()) p.automatic = false;
 	}
 	return CommandCost(ExpensesType::Construction, cost);
@@ -474,6 +496,52 @@ static CommandCost ChangeProject(Investment &p, TileIndex tile, ProjectAction ac
 	return CommandCost();
 }
 
+/** Convert only when MAIN can reproduce every lane at the requested absolute Z16. */
+bool RailLayout::ToStages(Investment &p) const
+{
+	if (!this->Valid() || !IsValidTile(this->anchor) || this->heading % 2 || this->z % Z16_LEVEL || this->legs.size() >= Investment::MAX_POINTS) return false;
+	const RailAxis axis{this->anchor, this->heading};
+	const int edge = this->Offset(this->tracks - 1);
+	const auto first = axis.At(0, edge);
+	if (!IsValidTile(first)) return false;
+	const int offset = first < this->anchor ? edge : 0;
+	p.width = this->tracks;
+	p.points = {axis.At(0, offset)};
+	p.stages.clear();
+	int distance = 0;
+	bool surface = true;
+	for (const auto &leg : this->legs) {
+		if (leg.shape != AlignmentShape::Line || std::ranges::any_of(std::span(leg.heights).first(p.width), [](int z) { return z != 0; })) return false;
+		const int begin = distance + (distance != 0);
+		distance += leg.length;
+		const auto start = axis.At(begin, offset), end = axis.At(distance, offset);
+		if (start == end || !IsValidTile(start) || !IsValidTile(end)) return false;
+		p.points.push_back(end);
+		CorridorSpec spec{std::min(start, end), std::max(start, end)};
+		spec.in = spec.out = p.width;
+		spec.signals = false;
+		if (this->spacing > 1) {
+			spec.group = 1;
+			spec.gap = this->spacing - 1;
+		}
+		for (uint lane = 0; lane < p.width; ++lane) {
+			for (int i = begin; i <= distance; ++i) {
+				const TileIndex tile = axis.At(i, this->Offset(lane));
+				const uint target = offset == 0 ? lane : p.width - 1 - lane;
+				if (!IsValidTile(tile) || tile != spec.At(start < end ? i - begin : distance - i, spec.Offset(target))) return false;
+				if (GetTileSlope(tile) != SLOPE_FLAT || spec.Height16(tile) != this->z) surface = false;
+			}
+		}
+		p.stages.push_back({spec});
+		p.stages.back().locked = leg.locked;
+	}
+	if (!surface && this->z == 0) return false;
+	p.level = surface ? 1 : this->z < 0 ? 3
+										: 2;
+	for (auto &stage : p.stages) stage.spec.level = surface ? 0 : this->z / Z16_LEVEL;
+	return true;
+}
+
 CommandCost CmdManageInvestment(DoCommandFlags flags, TileIndex tile, uint32_t id, uint32_t revision, uint8_t op, uint32_t value, const std::string &text)
 {
 	if (!Company::IsValidID(_current_company) || _networking) return CMD_ERROR;
@@ -481,38 +549,10 @@ CommandCost CmdManageInvestment(DoCommandFlags flags, TileIndex tile, uint32_t i
 	if (action >= ProjectAction::DesignSave) return ManageRailDesign(flags, tile, id, revision, op, value, text);
 	if (action == ProjectAction::DesignQuote) {
 		auto layout = RailLayout::Decode(text);
-		if (!layout || layout->anchor != tile || !IsValidTile(tile) || layout->heading % 2 != 0 || layout->spacing != 1 || layout->z % Z16_LEVEL || layout->legs.size() >= Investment::MAX_POINTS || _investments.size() >= Investment::MAX_PROJECTS || _next_investment == UINT32_MAX) return CMD_ERROR;
+		if (!layout || layout->anchor != tile || _investments.size() >= Investment::MAX_PROJECTS || _next_investment == UINT32_MAX) return CMD_ERROR;
 		Investment p{_next_investment, _current_company};
 		p.name = fmt::format("P{}", p.id);
-		p.width = layout->tracks;
-		const int level = layout->z / Z16_LEVEL;
-		p.level = level == 0 ? 1 : level < 0 ? 3
-											 : 2;
-		int x = TileX(tile), y = TileY(tile);
-		const bool along_x = layout->heading % 4 == 0;
-		const int sign = layout->heading < 4 ? 1 : -1;
-		const int side = (layout->traffic != layout->mirror ? -1 : 1) * sign * (along_x ? 1 : -1);
-		if (side < 0) (along_x ? y : x) -= static_cast<int>(p.width - 1);
-		if (x < 0 || y < 0) return CMD_ERROR;
-		p.points.push_back(TileXY(x, y));
-		for (const auto &leg : layout->legs) {
-			if (leg.shape != AlignmentShape::Line || std::ranges::any_of(std::span(leg.heights).first(p.width), [](int z) { return z != 0; })) return CMD_ERROR;
-			auto start = p.points.back();
-			const int end = (along_x ? x : y) + sign * leg.length;
-			if (end < 0 || static_cast<uint>(end) >= (along_x ? Map::SizeX() : Map::SizeY())) return CMD_ERROR;
-			if (along_x)
-				x = end;
-			else
-				y = end;
-			if (p.points.size() > 1) start = TileAddByDiagDir(start, along_x ? (sign > 0 ? DiagDirection::SW : DiagDirection::NE) : (sign > 0 ? DiagDirection::SE : DiagDirection::NW));
-			auto last = TileXY(x, y);
-			p.points.push_back(last);
-			CorridorSpec spec{std::min(start, last), std::max(start, last)};
-			spec.in = spec.out = p.width;
-			spec.signals = false;
-			spec.level = level;
-			p.stages.emplace_back(ConstructionStage{spec});
-		}
+		if (!layout->ToStages(p)) return CommandCost(STR_RD_CONVERSION);
 		TileIndex error;
 		if (!QuoteRoute(p, error, true)) return CommandCost(STR_MC_BLOCKED);
 		if (flags.Test(DoCommandFlag::Execute)) {

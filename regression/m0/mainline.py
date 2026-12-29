@@ -1,5 +1,6 @@
 """Check the movable bridge after loading and reject malformed main lines."""
 
+import shutil
 import struct
 import subprocess
 import sys
@@ -18,6 +19,16 @@ def check(probe, directory):
     sample = directory / "main.sav"
     damaged = directory / "broken.sav"
     run(probe, "m11-create", directory / "before.sav", base)
+    crossing = directory / "crossing.sav"
+    removed = directory / "removed.sav"
+    legacy = directory / "legacy.sav"
+    shutil.copyfile(Path(__file__).with_name("mainline-m6.sav"), legacy)
+    run(probe, "m4-cross-remove", legacy, directory / "legacy-removed.sav")
+    run(probe, "m4-cross-create", base, crossing)
+    run(probe, "m4-cross-remove", crossing, removed)
+    run(probe, "m4-cross-end", removed)
+    for suffix in (".owner", ".axis", ".missing"):
+        run(probe, "m11-reject", str(crossing) + suffix)
     first = run(probe, "m4-create", base, sample)
     second = run(probe, "m4-check", sample)
     if first[-1] != second[-1] or not first[-1].startswith(b"T15 "):

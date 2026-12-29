@@ -161,9 +161,9 @@ struct RailDesignWindow : Window {
 		this->SetWidgetDisabledState(WID_RD_REDO, this->history.redo.empty());
 		this->SetWidgetDisabledState(WID_RD_SAVE, d.anchor == INVALID_TILE || this->Built());
 		this->SetWidgetDisabledState(WID_RD_DELETE, this->selected == 0);
-		bool straight = d.z % Z16_LEVEL == 0 && d.spacing == 1 && d.heading % 2 == 0;
-		for (const auto &item : d.legs)
-			if (item.shape != Shape::Line || std::ranges::any_of(std::span(item.heights).first(d.tracks), [](int v) { return v != 0; })) straight = false;
+		Investment preview{0, _current_company};
+		const bool straight = d.ToStages(preview);
+		this->GetWidget<NWidgetCore>(WID_RD_STAGE)->SetToolTip(straight ? STR_RD_STAGETIP : STR_RD_CONVERSION);
 		this->SetWidgetDisabledState(WID_RD_STAGE, this->Built() || !straight || !this->plan.valid);
 		this->SetWidgetDisabledState(WID_RD_LOAD, !this->library.slots.contains(this->slot));
 		this->SetWidgetDisabledState(WID_RD_DETACH, d.slot == 0);
@@ -245,7 +245,7 @@ struct RailDesignWindow : Window {
 					return;
 				}
 			}
-			this->error = STR_RD_INVALID;
+			this->error = STR_RD_IMPORT;
 		} else if (mode == WID_RD_PLACE) {
 			d.anchor = tile;
 			if (this->Built())
@@ -851,7 +851,7 @@ void ShowRailDesign(const Investment *source)
 		if (d)
 			w->Open(*d);
 		else {
-			w->error = STR_RD_INVALID;
+			w->error = STR_RD_IMPORT;
 			w->SetDirty();
 		}
 	}

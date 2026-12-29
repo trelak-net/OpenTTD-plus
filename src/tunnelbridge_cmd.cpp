@@ -906,7 +906,7 @@ static CommandCost DoClearTunnel(TileIndex tile, DoCommandFlags flags)
 	CommandCost ret = CheckAllowRemoveTunnelBridge(tile);
 	if (ret.Failed()) return ret;
 
-	if (UrbanAtPortal(tile) != nullptr && Company::IsValidID(_current_company)) return CommandCost(STR_URBAN_BUSY);
+	if (UrbanAtPortal(tile) != nullptr) return CommandCost(STR_URBAN_BUSY);
 	TileIndex endtile = GetOtherTunnelEnd(tile);
 
 	ret = TunnelBridgeIsFree(tile, endtile);

@@ -28,6 +28,7 @@
 #include "vehicle_cmd.h"
 #include "viewport_func.h"
 
+#include "table/strings.h"
 #include "safeguards.h"
 
 static bool Change(uint32_t id, UrbanAction action, uint32_t value = 0, uint32_t option = 0, TileIndex tile = INVALID_TILE)
@@ -93,7 +94,7 @@ static void CheckCoverage(const Station &st)
 	Require(count == side * (side + 2), "Overlapping catchment counted twice");
 }
 
-static void Shuttle(bool east)
+static Train *Shuttle(bool east, uint cars = 3, StationID target = StationID::Invalid())
 {
 	auto depot = TileXY(east ? 57 : 6, 33);
 	auto station = TileXY(east ? 50 : 10, 33);
@@ -107,17 +108,21 @@ static void Shuttle(bool east)
 		if (x >= TileX(station) && x < TileX(station) + 4) continue;
 		Require(Command<Commands::BuildRail>::Post(TileXY(x, 33), RAILTYPE_RAIL, Track::X, false), "Shuttle approach");
 	}
-	for (uint16_t engine : {27, 27, 8}) {
+	for (uint i = 1; i <= cars; ++i) {
+		const uint16_t engine = i == cars ? 8 : 27;
 		Require(Command<Commands::BuildVehicle>::Post(depot, EngineID(engine), true, INVALID_CARGO, ClientID::Invalid), "Second train");
 	}
-	const Train *train = nullptr;
-	for (const Train *t : Train::Iterate()) {
+	Train *train = nullptr;
+	for (Train *t : Train::Iterate()) {
 		if (t->IsFrontEngine() && t->tile == depot) train = t;
 	}
 	Require(train != nullptr && train->IsFrontEngine(), "Second engine");
-	for (auto id : {GetStationIndex(station), _urban_stations.at(1).station}) {
+	if (target == StationID::Invalid()) target = _urban_stations.at(1).station;
+	for (auto id : {GetStationIndex(station), target}) {
+		if (cars > 3 && id != target) continue;
 		Order order;
 		order.MakeGoToStation(id);
+		if (id == target && id != _urban_stations.at(1).station) order.SetNonStopType(OrderNonStopFlag::NonStop);
 		if (id == _urban_stations.at(1).station) {
 			order.SetUnloadType(OrderUnloadType::Transfer);
 			order.SetLoadType(OrderLoadType::NoLoad);
@@ -125,6 +130,105 @@ static void Shuttle(bool east)
 		Require(Command<Commands::InsertOrder>::Post(depot, train->index, train->GetNumOrders(), order), "Second service");
 	}
 	Require(Command<Commands::StartStopVehicle>::Post(depot, train->index, true), "Start second train");
+	return train;
+}
+
+/** Early M1.1 fixtures put the entire map at sea level. Give these copies the
+ * same dry rim as m11-create before running a multi-year train simulation. */
+static void LoadCityFixture(const std::string &input)
+{
+	LoadGame(input);
+	Require(Map::SizeX() == 64 && Map::SizeY() == 64 && _urban_stations.empty(), "Expected the M1.1 test town");
+	for (uint y = 0; y < 64; ++y) {
+		for (uint x = 0; x < 64; ++x) {
+			if (x < 5 || x >= 59 || y < 5 || y >= 59) SetTileHeight(TileXY(x, y), 1);
+		}
+	}
+}
+
+/** Use the sole route on the map. The same consists run from each end. */
+static void CheckLength(const std::string &input, const std::string &output)
+{
+	for (uint cars : {25, 24}) {
+		for (bool terminal : {false, true}) {
+			for (bool stop : {true, false}) {
+				for (bool east : {false, true}) {
+					LoadCityFixture(input);
+					_settings_game.vehicle.max_train_length = 30;
+					Company::Get(_current_company)->money = 5000000;
+					Require(Command<Commands::BuildUndergroundPortals>::Post(TileXY(20, 33), 1) && Change(1, UrbanAction::Station, 1, 1), "Length fixture");
+					auto &hub = _urban_stations.at(1);
+					if (terminal) Require(Change(1, UrbanAction::ShortTurn, 1), "Terminal fixture");
+					for (uint x = 2; x <= 62; ++x) {
+						for (uint y : {33, 34}) SetTileHeight(TileXY(x, y), 0);
+					}
+					const auto destination = TileXY(east ? 3 : 57, 33);
+					Require(Command<Commands::BuildRailStation>::Post(destination, RAILTYPE_RAIL, Axis::X, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Through destination");
+					for (uint x = east ? 7 : 46; x < (east ? 19 : 57); ++x) Require(Command<Commands::BuildRail>::Post(TileXY(x, 33), RAILTYPE_RAIL, Track::X, false), "Exit");
+					auto *train = Shuttle(east, cars, stop ? hub.station : GetStationIndex(destination));
+					const auto train_id = train->index;
+					const bool denied = stop ? cars > 24 : terminal;
+					fmt::print(stderr, "length={} terminal={} stop={} east={}\n", train->gcache.cached_total_length, terminal, stop, east);
+					Require(train->gcache.cached_total_length == cars * 8, "Unexpected train length");
+					bool inside = false, arrived = false, completed = false, saved = false;
+					for (int tick = 0; tick < 6500; ++tick) {
+						StateGameLoop();
+						Require(Train::GetIfValid(train_id) == train, "Lost length test train");
+						if (train->GetMovingFront()->track == Track::Wormhole) {
+							Require(!denied, "Impossible order entered tunnel");
+							if (cars > 24) {
+								Require(hub.Occupant(3) && hub.Occupant(3)->sectors == 3, "Missing transit protection");
+								if (!east && !inside) {
+									/* Recreate the M6 wait just beyond the entry. */
+									_savegame_format = "none";
+									auto &booking = hub.requests.at(train->index.base());
+									booking.sectors = 0;
+									SaveCopy(output + ".waiting");
+									Order current;
+									current.AssignOrder(train->current_order);
+									train->current_order.MakeGoToStation(hub.station);
+									auto *order = train->GetOrder(train->cur_real_order_index);
+									order->AssignOrder(train->current_order);
+									SaveCopy(output + ".reverse");
+									order->AssignOrder(current);
+									train->current_order.AssignOrder(current);
+									booking.sectors = 3;
+								}
+								if (!east && !saved && hub.Position(*train->GetMovingFront()) >= hub.Span() / 2) {
+									SaveCopy(output + ".moving");
+									saved = true;
+								}
+							}
+							inside = true;
+						}
+						if (train->current_order.IsType(OT_LOADING) && train->last_station_visited == hub.station) arrived = true;
+						if (inside && cars > 24) {
+							for (const Train *part = train; part; part = part->Next()) {
+								if (part->track == Track::Wormhole) Require(hub.Occupant(3) && hub.Occupant(3)->sectors == 3, "Tail lost protection");
+							}
+						}
+						if (inside && hub.requests.empty() && (!stop || arrived)) {
+							completed = true;
+							break;
+						}
+						if (denied && tick > 2000 && train->cur_speed == 0 && train->tile == TileXY(east ? 46 : 18, 33)) {
+							const auto portal = east ? hub.Section().Exit() : hub.Section().Entry();
+							Require(hub.requests.empty() && UrbanEntryError(*train, portal) == (stop ? STR_URBAN_LENGTH : STR_URBAN_TERMINAL), "Denied request or reason");
+							if (stop && !terminal) {
+								train->current_order.MakeGoToStation(GetStationIndex(destination));
+								train->current_order.SetNonStopType(OrderNonStopFlag::NonStop);
+								Require(UrbanEntryError(*train, portal) == STR_NULL, "Order change did not release approach");
+							}
+							completed = true;
+							break;
+						}
+					}
+					if (!completed) fmt::print(stderr, "inside={} arrived={} requests={}\n", inside, arrived, hub.requests.size());
+					Require(completed && (denied || (inside && arrived == stop)), "Admission or clearance");
+				}
+			}
+		}
+	}
 }
 
 static void BuildCity()
@@ -190,11 +294,28 @@ static void CheckTransfersWithoutEntrances()
 
 void CheckUrban(const std::string &input, const std::string &output)
 {
-	LoadGame(input);
 	if (!output.empty()) {
+		CheckLength(input, output);
+		LoadCityFixture(input);
 		CheckTransfersWithoutEntrances();
-		LoadGame(input);
+		LoadCityFixture(input);
 		BuildCity();
+	} else {
+		LoadGame(input);
+	}
+	if (_urban_stations.size() == 1) {
+		auto &moving = _urban_stations.at(1);
+		Require(moving.requests.size() == 1, "Missing long train");
+		const auto &request = moving.requests.begin()->second;
+		const auto train_id = VehicleID(request.id);
+		const auto *train = Train::Get(train_id);
+		const bool reverse = train->current_order.ShouldStopAtStation(train, moving.station);
+		Require(request.length == 200 && (request.sectors == 3 || request.sectors == 0), "Lost transit");
+		for (int tick = 0; tick < 4500 && !moving.requests.empty(); ++tick) StateGameLoop();
+		Require(Train::GetIfValid(train_id) == train, "Lost transit train");
+		fmt::print("Transit reverse={} front={} remaining={}\n", reverse, TileX(train->GetMovingFront()->tile), moving.requests.size());
+		Require(moving.requests.empty() && (reverse ? TileX(train->GetMovingFront()->tile) < 19 : TileX(train->GetMovingFront()->tile) > 45), "Orphaned transit");
+		return;
 	}
 	auto &hub = _urban_stations.at(1);
 	auto &metro = _urban_stations.at(2);

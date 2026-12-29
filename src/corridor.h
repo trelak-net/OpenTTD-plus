@@ -22,6 +22,14 @@ enum class CorridorAction : uint8_t {
 	Lift
 };
 
+/** Distance and lateral offset are in tiles. Heading 0 is +X, 2 is +Y.
+ * A positive offset is on the right of the directed axis in map coordinates. */
+struct RailAxis {
+	TileIndex anchor;
+	uint heading;
+	TileIndex At(int distance, int offset = 0) const;
+};
+
 struct CorridorSpec {
 	TileIndex first = INVALID_TILE;
 	TileIndex last = INVALID_TILE;
@@ -37,6 +45,8 @@ struct CorridorSpec {
 
 	uint32_t Pack() const;
 	static CorridorSpec Unpack(TileIndex first, TileIndex last, uint32_t bits);
+	/** In MAIN and project records only, level zero means follow terrain. */
+	int Height16(TileIndex tile) const;
 	bool AlongX() const { return TileY(this->first) == TileY(this->last); }
 	uint Length() const { return DistanceManhattan(this->first, this->last) + 1; }
 	uint Width() const { return std::max(this->in, this->out) + this->loop; }
@@ -58,7 +68,7 @@ struct Corridor {
 	Money Cost() const { return this->track_cost + this->civil_cost; }
 	bool PierAt(TileIndex tile) const;
 	bool Layout();
-	bool CanSupport(uint distance) const;
+	bool CanSupport(uint distance, TileIndex *conflict = nullptr) const;
 	bool MovePier(uint from, uint to);
 };
 
@@ -77,8 +87,42 @@ struct CorridorMap {
 };
 
 extern CorridorMap _corridors;
-CommandCost PlanCorridor(Corridor &section, TileIndex &error);
-void InstallCorridor(Corridor section, DoCommandFlags flags);
+/** One native command in a quoted construction unit. A corner is a single rail operation. */
+struct RailOperation {
+	enum class Kind {
+		Rail,
+		Signal,
+		Tunnel
+	};
+	Kind kind;
+	TileIndex tile;
+	Track track = Track::Invalid;
+	TileIndex end = INVALID_TILE;
+	int z16 = 0;
+	Money price = 0;
+	CommandCost Run(DoCommandFlags flags) const;
+	CommandCost Quote(TrackBits previous = {});
+};
+
+struct CorridorWork {
+	Corridor section;
+	std::vector<RailOperation> operations{};
+};
+
+extern bool _installing_corridor;
+CommandCost PlanCorridor(Corridor &section, TileIndex &error, std::vector<RailOperation> *operations = nullptr);
+CommandCost InstallCorridors(std::span<CorridorWork> batch);
+bool MatchesSurfaceTrack(TileIndex tile, CompanyID owner, TrackBits tracks);
+enum class SpaceUse {
+	Alignment,
+	Route,
+	Pier
+};
+struct SpaceConflict {
+	TileIndex tile;
+	StringID reason;
+};
+std::optional<SpaceConflict> CheckRailSpace(TileIndex tile, int low, int high, SpaceUse use, uint32_t own = 0);
 bool CorridorOccupied(TileIndex tile, int low, int high);
 void DetachCorridor(TileIndex tile, int level);
 bool CorridorPier(TileIndex tile);

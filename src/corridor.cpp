@@ -21,6 +21,11 @@
 #include "rail_cmd.h"
 #include "viewport_func.h"
 #include "rail_map.h"
+#include "pathfinder/yapf/yapf_cache.h"
+#include "signal_func.h"
+#include "strings_func.h"
+#include "core/backup_type.hpp"
+#include "road_map.h"
 #include "ship.h"
 #include "sprite.h"
 #include "town.h"
@@ -34,6 +39,11 @@
 #include "table/strings.h"
 #include "safeguards.h"
 
+#ifdef WITH_M0_PROBE
+TileIndex _corridor_failure_tile = INVALID_TILE; ///< Fail a nested operation in the headless probe.
+#else
+static constexpr TileIndex _corridor_failure_tile = INVALID_TILE;
+#endif
 CorridorMap _corridors;
 std::map<TileIndex, LiftBridge> _lift_bridges;
 
@@ -47,9 +57,25 @@ CorridorSpec CorridorSpec::Unpack(TileIndex first, TileIndex last, uint32_t bits
 	return {first, last, static_cast<uint8_t>(bits & 15), static_cast<uint8_t>((bits >> 4) & 15), static_cast<uint8_t>((bits >> 8) & 15), static_cast<uint8_t>((bits >> 12) & 15), static_cast<int8_t>(bits >> 16), static_cast<uint8_t>((bits >> 24) & 15), (bits & (1U << 28)) != 0, (bits & (1U << 29)) != 0, (bits & (1U << 30)) != 0};
 }
 
+TileIndex RailAxis::At(int distance, int offset) const
+{
+	static constexpr int dx[] = {1, 1, 0, -1, -1, -1, 0, 1};
+	static constexpr int dy[] = {0, 1, 1, 1, 0, -1, -1, -1};
+	if (this->heading >= 8 || !IsValidTile(this->anchor)) return INVALID_TILE;
+	const int x = static_cast<int>(TileX(this->anchor)) + distance * dx[this->heading] - offset * dy[this->heading];
+	const int y = static_cast<int>(TileY(this->anchor)) + distance * dy[this->heading] + offset * dx[this->heading];
+	if (x < 0 || y < 0 || x >= static_cast<int>(Map::SizeX()) || y >= static_cast<int>(Map::SizeY())) return INVALID_TILE;
+	return TileXY(x, y);
+}
+
 TileIndex CorridorSpec::At(uint distance, uint offset) const
 {
-	return TileXY(TileX(this->first) + (this->AlongX() ? distance : offset), TileY(this->first) + (this->AlongX() ? offset : distance));
+	return RailAxis{this->first, this->AlongX() ? 0U : 2U}.At(distance, this->AlongX() ? static_cast<int>(offset) : -static_cast<int>(offset));
+}
+
+int CorridorSpec::Height16(TileIndex tile) const
+{
+	return (this->level == 0 ? GetTileMaxZ(tile) : this->level) * Z16_LEVEL;
 }
 
 /** Generate the actual rail pieces. Each turnout diverges from the previous lane, in order. */
@@ -173,15 +199,37 @@ bool CorridorPier(TileIndex tile)
 	return false;
 }
 
+/** Closed physical intervals in Z16. Exactly one level of separation is legal.
+ * A support touches the ground and its deck. Only another support at the
+ * same XY can carry a higher deck through a lower one. AlignmentMap checks
+ * its own replaced IDs, connected ends and concentric curves separately. */
+std::optional<SpaceConflict> CheckRailSpace(TileIndex tile, int low, int high, SpaceUse use, uint32_t own)
+{
+	const bool pier = use == SpaceUse::Pier;
+	if (!IsValidTile(tile) || low > high) return SpaceConflict{tile, STR_MC_BAD};
+	if (pier && (!IsTileType(tile, TileType::Clear) || IsBridgeAbove(tile))) return SpaceConflict{tile, STR_MC_BLOCKED};
+	if (ReservedSpace(tile, low, high)) return SpaceConflict{tile, STR_IP_SPACE};
+	auto overlaps = [&](int bottom, int top) { return low < top + Z16_LEVEL && high > bottom - Z16_LEVEL; };
+	for (auto id : _corridors.At(tile)) {
+		if (id == own) continue;
+		const auto &other = *_corridors.Get(id);
+		const int deck = other.spec.Height16(tile);
+		const bool supported = other.PierAt(tile);
+		if (pier && supported && deck < high) continue;
+		if (overlaps(supported ? GetTileMaxZ(tile) * Z16_LEVEL : deck, deck)) return SpaceConflict{tile, STR_MC_BLOCKED};
+	}
+	if (use != SpaceUse::Alignment) {
+		for (auto id : _alignments.At(tile)) {
+			const auto [bottom, top] = _alignments.Get(id)->heights.at(tile);
+			if (overlaps(bottom, top)) return SpaceConflict{tile, STR_UNDERGROUND_COLLISION};
+		}
+	}
+	return {};
+}
+
 bool CorridorOccupied(TileIndex tile, int low, int high)
 {
-	if (ReservedSpace(tile, low, high)) return true;
-	for (auto id : _corridors.At(tile)) {
-		const int level = _corridors.Get(id)->spec.level;
-		const int z = (level == 0 ? GetTileMaxZ(tile) : level) * Z16_LEVEL;
-		if (low < z + Z16_LEVEL && high > z - Z16_LEVEL) return true;
-	}
-	return false;
+	return CheckRailSpace(tile, low, high, SpaceUse::Alignment).has_value();
 }
 
 int HouseClearance(TileIndex tile, uint16_t house)
@@ -202,15 +250,16 @@ bool AllowsHouseHeight(TileIndex tile, int height)
 	return true;
 }
 
-bool Corridor::CanSupport(uint distance) const
+bool Corridor::CanSupport(uint distance, TileIndex *conflict) const
 {
 	const auto &s = this->spec;
+	if (distance >= s.Length() || s.level <= 0) return false;
 	for (uint lane = 0; lane < s.Width(); lane += s.group) {
 		const auto tile = s.At(distance, s.Offset(lane));
-		if (!IsTileType(tile, TileType::Clear) || IsBridgeAbove(tile)) return false;
-		for (auto id : _corridors.At(tile)) {
-			const auto &other = *_corridors.Get(id);
-			if (other.spec.level > 0 && other.spec.level < s.level && !other.PierAt(tile)) return false;
+		const auto blocked = CheckRailSpace(tile, GetTileMaxZ(tile) * Z16_LEVEL, s.Height16(tile), SpaceUse::Pier, this->id);
+		if (blocked) {
+			if (conflict) *conflict = blocked->tile;
+			return false;
 		}
 	}
 	return true;
@@ -237,26 +286,75 @@ static int SharedPercent(uint lanes, uint group)
 	return lanes / group * percent[group] + percent[lanes % group];
 }
 
+/** Save only flat, clear cells used by surface construction. */
+struct RailCell {
+	Tile tile;
+	uint8_t type, m1, m3, m4, m5, m6, m7;
+	uint16_t m2, m8;
+	explicit RailCell(Tile t) : tile(t), type(t.type()), m1(t.m1()), m3(t.m3()), m4(t.m4()), m5(t.m5()), m6(t.m6()), m7(t.m7()), m2(t.m2()), m8(t.m8()) {}
+	void Restore()
+	{
+		std::tie(tile.type(), tile.m1(), tile.m3(), tile.m4(), tile.m5(), tile.m6(), tile.m7(), tile.m2(), tile.m8()) = std::tie(type, m1, m3, m4, m5, m6, m7, m2, m8);
+	}
+};
+
+CommandCost RailOperation::Run(DoCommandFlags flags) const
+{
+	switch (this->kind) {
+		case Kind::Rail:
+			return Command<Commands::BuildRail>::Do(flags, this->tile, RAILTYPE_RAIL, this->track, false);
+		case Kind::Signal:
+			return Command<Commands::BuildSignal>::Do(flags, this->tile, this->track, SignalType::Path, SignalVariant::Electric, false, false, false, SignalType::Path, SignalType::Path, 0, 0);
+		case Kind::Tunnel:
+			return Command<Commands::BuildUndergroundRail>::Do(flags, this->tile, this->end, this->z16, UndergroundMode::Build);
+	}
+	return CMD_ERROR;
+}
+
+/** Present the result of earlier rail operations to the native command validator.
+ * Only one cell is overlaid during the synchronous query. No command executes here. */
+CommandCost RailOperation::Quote(TrackBits previous)
+{
+	RailCell original(this->tile);
+	if (previous.Any()) MakeRailNormal(this->tile, _current_company, previous, RAILTYPE_RAIL);
+	auto cost = this->Run(DoCommandFlag::QueryCost);
+	if (previous.Any()) original.Restore();
+	if (cost.Succeeded()) this->price = cost.GetCost();
+	return cost;
+}
+
 /** Quote the entire job before touching any tile. The same check is used by automatic construction. */
-CommandCost PlanCorridor(Corridor &c, TileIndex &error)
+CommandCost PlanCorridor(Corridor &c, TileIndex &error, std::vector<RailOperation> *operations)
 {
 	const auto &s = c.spec;
 	error = s.first;
 	c.track_cost = c.civil_cost = 0;
 	c.piers.clear();
+	if (operations) operations->clear();
+	auto quote = [&](RailOperation op, TrackBits previous = {}) {
+		auto result = op.Quote(previous);
+		if (result.Succeeded()) {
+			if (op.kind != RailOperation::Kind::Tunnel) c.track_cost += op.price;
+			if (operations) operations->push_back(op);
+		}
+		return result;
+	};
 	if (!Company::IsValidID(c.owner) || !c.Layout() || c.id == UINT32_MAX || c.tracks.size() > CorridorMap::MAX_CELLS - _corridors.cells) return CommandCost(STR_MC_BAD);
 	if (s.level == 0 && c.tracks.size() > (Company::Get(c.owner)->clear_limit >> 16)) return CommandCost(STR_ERROR_CLEARING_LIMIT_REACHED);
 	if (!s.road && !HasRailTypeAvail(c.owner, RAILTYPE_RAIL)) return CommandCost(STR_ERROR_INCOMPATIBLE_RAIL_TYPES);
 	for (const auto &[tile, bits] : c.tracks) {
 		error = tile;
 		if (!IsValidTile(tile)) return CommandCost(STR_MC_BAD);
-		const int z = (s.level == 0 ? GetTileMaxZ(tile) : s.level) * Z16_LEVEL;
-		if (CorridorOccupied(tile, z, z) || _alignments.Obstructs(tile, z)) return CommandCost(STR_MC_BLOCKED);
+		const int z = s.Height16(tile);
+		if (auto blocked = CheckRailSpace(tile, z, z, SpaceUse::Route)) return CommandCost(blocked->reason);
 		if (s.level == 0) {
 			if (!IsTileType(tile, TileType::Clear) || GetTileSlope(tile) != SLOPE_FLAT || CorridorPier(tile)) return CommandCost(STR_MC_BLOCKED);
-			auto price = Command<Commands::BuildRail>::Do(DoCommandFlag::QueryCost, tile, RAILTYPE_RAIL, *bits.begin(), false);
-			if (price.Failed()) return price;
-			c.track_cost += price.GetCost() + RailBuildCost(RAILTYPE_RAIL) * (bits.Count() - 1);
+			TrackBits previous;
+			for (auto track : bits) {
+				auto result = quote({RailOperation::Kind::Rail, tile, track}, previous);
+				if (result.Failed()) return result;
+				previous.Set(track);
+			}
 		} else if (s.level > 0) {
 			int top = GetTileMaxZ(tile);
 			if (IsTileType(tile, TileType::House)) top += HouseClearance(tile, GetHouseType(tile));
@@ -270,23 +368,34 @@ CommandCost PlanCorridor(Corridor &c, TileIndex &error)
 			UndergroundSection section{_underground_rail.NextID() + i, s.At(0, s.Offset(i)), s.At(s.Length() - 1, s.Offset(i)), s.level * Z16_LEVEL, c.owner};
 			auto check = _underground_rail.Check(section, UndergroundMode::Build, &error);
 			if (check.Failed()) return check;
+			auto price = quote({RailOperation::Kind::Tunnel, section.first, Track::Invalid, section.last, section.z16});
+			if (price.Failed()) return price;
 		}
 	}
 	if (s.level > 0) {
+		auto unsupported = [&]() {
+			CommandCost result(STR_MC_SUPPORT);
+			if (IsLocalCompany()) result.SetEncodedMessage(GetEncodedString(STR_MC_SUPPORT, TileX(error), TileY(error)));
+			return result;
+		};
 		for (uint pos = 0;;) {
 			error = s.At(pos);
-			if (!c.CanSupport(pos)) return CommandCost(STR_MC_BLOCKED);
+			if (!c.CanSupport(pos, &error)) return unsupported();
 			c.piers.push_back(pos);
 			if (pos == s.Length() - 1) break;
 			uint next = std::min(pos + s.span, s.Length() - 1);
 			if (next + 1 < s.Length() && next > pos + 2) --next;
-			while (next > pos && !c.CanSupport(next)) --next;
+			while (next > pos && !c.CanSupport(next, &error)) --next;
 			if (next == pos && pos + s.span < s.Length() && c.CanSupport(pos + s.span)) next = pos + s.span;
-			if (next == pos) return CommandCost(STR_MC_BLOCKED);
+			if (next == pos) return unsupported();
 			pos = next;
 		}
 	}
-	c.track_cost += _price[Price::BuildSignals] * static_cast<uint>(c.signals.size());
+	for (TileIndex tile : c.signals) {
+		error = tile;
+		auto price = quote({RailOperation::Kind::Signal, tile, s.AlongX() ? Track::X : Track::Y}, c.tracks.at(tile));
+		if (price.Failed()) return price;
+	}
 	if (s.level != 0) {
 		c.track_cost += (s.road ? _price[Price::BuildRoad] * 2 : RailBuildCost(RAILTYPE_RAIL)) * static_cast<uint>(c.tracks.size());
 		for (uint i = 0; i < s.Length(); ++i) {
@@ -299,28 +408,41 @@ CommandCost PlanCorridor(Corridor &c, TileIndex &error)
 	return CommandCost(ExpensesType::Construction, c.Cost());
 }
 
-void InstallCorridor(Corridor c, DoCommandFlags flags)
+bool _installing_corridor = false;
+
+/** The outer command owns payment. Defer publication, signal scans and path invalidation
+ * until every nested command has succeeded at its quoted price. */
+CommandCost InstallCorridors(std::span<CorridorWork> batch)
 {
-	const auto &s = c.spec;
-	if (s.level == 0) {
-		for (const auto &[tile, bits] : c.tracks) {
-			for (auto track : bits) {
-				auto built = Command<Commands::BuildRail>::Do(flags, tile, RAILTYPE_RAIL, track, false);
-				assert(built.Succeeded());
-			}
-		}
-		for (TileIndex tile : c.signals) {
-			auto built = Command<Commands::BuildSignal>::Do(flags, tile, s.AlongX() ? Track::X : Track::Y, SignalType::Path, SignalVariant::Electric, false, false, false, SignalType::Path, SignalType::Path, 0, 0);
-			assert(built.Succeeded());
-		}
-	} else if (s.level < 0) {
-		c.tunnel = _underground_rail.NextID();
-		for (uint i = 0; i < s.Width(); ++i) {
-			auto built = Command<Commands::BuildUndergroundRail>::Do(flags, s.At(0, s.Offset(i)), s.At(s.Length() - 1, s.Offset(i)), s.level * Z16_LEVEL, UndergroundMode::Build);
-			assert(built.Succeeded());
+	auto *company = Company::Get(_current_company);
+	const auto infrastructure = company->infrastructure;
+	const auto limit = company->clear_limit;
+	const auto next = _underground_rail.NextID();
+	std::vector<RailCell> journal;
+	AutoRestoreBackup defer(_installing_corridor, true);
+	for (auto &work : batch) {
+		if (work.section.spec.level < 0) work.section.tunnel = _underground_rail.NextID();
+		for (const auto &op : work.operations) {
+			if (op.kind == RailOperation::Kind::Rail && IsTileType(op.tile, TileType::Clear)) journal.emplace_back(op.tile);
+			auto result = op.tile == _corridor_failure_tile ? CommandCost(STR_MC_BLOCKED) : op.Run(DoCommandFlag::Execute);
+			if (result.Succeeded() && result.GetCost() == op.price) continue;
+			for (auto &cell : journal) cell.Restore();
+			while (_underground_rail.next_id > next) _underground_rail.Erase(--_underground_rail.next_id);
+			company->infrastructure = infrastructure;
+			company->clear_limit = limit;
+			if (result.Failed()) return result;
+			return CommandCost(STR_IP_STALE);
 		}
 	}
-	_corridors.Insert(std::move(c));
+	for (auto &work : batch) {
+		for (const auto &op : work.operations) {
+			if (op.kind != RailOperation::Kind::Rail) continue;
+			AddTrackToSignalBuffer(op.tile, op.track, _current_company);
+			YapfNotifyTrackLayoutChange(op.tile, op.track);
+		}
+		_corridors.Insert(std::move(work.section));
+	}
+	return CommandCost();
 }
 
 /** Ordinary track editing detaches the affected section from the main line register. */
@@ -334,13 +456,20 @@ void DetachCorridor(TileIndex tile, int level)
 	}
 }
 
+/** The tile owner of a level crossing is the railway company. Road ownership is independent. */
+bool MatchesSurfaceTrack(TileIndex tile, CompanyID owner, TrackBits tracks)
+{
+	if (IsPlainRailTile(tile)) return IsTileOwner(tile, owner) && GetTrackBits(tile) == tracks;
+	return IsLevelCrossingTile(tile) && IsTileOwner(tile, owner) && tracks == TrackBits{GetCrossingRailTrack(tile)};
+}
+
 static CommandCost RemoveCorridor(DoCommandFlags flags, const Corridor &c)
 {
 	const auto &s = c.spec;
 	CommandCost cost(ExpensesType::Construction);
 	if (s.level == 0) {
 		for (const auto &[tile, tracks] : c.tracks) {
-			if (!IsPlainRailTile(tile) || !IsTileOwner(tile, c.owner) || GetTrackBits(tile) != tracks || GetRailReservationTrackBits(tile).Any() || EnsureNoVehicleOnGround(tile).Failed()) return CommandCost(STR_MC_BUSY);
+			if (!MatchesSurfaceTrack(tile, c.owner, tracks) || (IsLevelCrossingTile(tile) ? HasCrossingReservation(tile) : GetRailReservationTrackBits(tile).Any()) || EnsureNoVehicleOnGround(tile).Failed()) return CommandCost(STR_MC_BUSY);
 			for (auto track : tracks) {
 				auto result = Command<Commands::RemoveRail>::Do({}, tile, track);
 				if (result.Failed()) return result;
@@ -458,10 +587,15 @@ CommandCost CmdManageCorridor(DoCommandFlags flags, TileIndex tile, TileIndex en
 	if (kind == CorridorAction::Build) {
 		auto spec = CorridorSpec::Unpack(tile, end, settings);
 		if (spec.Pack() != settings || value >= 8) return CMD_ERROR;
-		Corridor c{spec, _current_company, _corridors.next, 1U << value};
+		if (!CanBuildProject()) return CommandCost(STR_IP_PAUSE);
+		CorridorWork work{{spec, _current_company, _corridors.next, 1U << value}};
 		TileIndex conflict;
-		result = PlanCorridor(c, conflict);
-		if (result.Succeeded() && execute) InstallCorridor(std::move(c), flags);
+		result = PlanCorridor(work.section, conflict, &work.operations);
+		if (result.Succeeded() && execute) {
+			if (!ProjectHasFunds(Company::Get(_current_company)->money, 0, result.GetCost())) return CommandCost(STR_IP_CASH);
+			auto built = InstallCorridors(std::span(&work, 1));
+			if (built.Failed()) return built;
+		}
 	} else if (kind == CorridorAction::Lift) {
 		if (!IsWaterTile(tile) || !IsBridgeAbove(tile)) return CommandCost(STR_MC_BAD);
 		LiftBridge lift{tile, GetNorthernBridgeEnd(tile), GetSouthernBridgeEnd(tile)};

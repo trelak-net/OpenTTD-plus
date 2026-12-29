@@ -72,6 +72,7 @@ public:
 	bool Connect(uint32_t id);
 	void RemovePortalPair(TileIndex tile);
 
+	friend CommandCost InstallCorridors(std::span<struct CorridorWork> batch);
 	friend CommandCost CmdBuildUndergroundRail(DoCommandFlags, TileIndex, TileIndex, int32_t, UndergroundMode);
 	friend CommandCost CmdRemoveUndergroundRail(DoCommandFlags, TileIndex, uint32_t);
 };

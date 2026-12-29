@@ -17,9 +17,12 @@
 #include "company_func.h"
 #include "gfx_func.h"
 #include "group.h"
+#include "pbs.h"
 #include "station_base.h"
 #include "station_func.h"
 #include "train.h"
+#include "tile_cmd.h"
+#include "track_func.h"
 #include "tunnelbridge_map.h"
 #include "vehicle_func.h"
 #include "viewport_func.h"
@@ -165,6 +168,58 @@ void UrbanStation::Dispatch()
 	this->CheckCycles();
 }
 
+/** The approach decision also supplies the vehicle window status. */
+StringID UrbanEntryError(const Train &train, TileIndex portal)
+{
+	const auto *hub = UrbanAtPortal(portal);
+	if (hub == nullptr) return STR_NULL;
+	const bool stop = train.current_order.ShouldStopAtStation(&train, hub->station);
+	if (!stop && hub->terminal) return STR_URBAN_TERMINAL;
+	const bool long_train = train.gcache.cached_total_length > 2 * UrbanStation::HALF;
+	if (long_train && stop) return STR_URBAN_LENGTH;
+	if (hub->group != UINT32_MAX && hub->group != train.group_id.base()) return STR_URBAN_DENIED;
+	for (const auto &[id, other] : hub->requests) {
+		if (id != train.index.base() && (long_train || other.length > 2 * UrbanStation::HALF)) return STR_URBAN_PATH;
+	}
+	if (!long_train) return STR_NULL;
+
+	const auto &s = hub->Section();
+	const bool forward = portal == s.Entry();
+	const auto exit = forward ? s.Exit() : s.Entry();
+	for (TileIndex end : {s.Entry(), s.Exit()}) {
+		if (HasVehicleOnTile(end, [&](const Vehicle *v) { return v->type == VehicleType::Train && v->First() != &train; })) return STR_URBAN_PATH;
+	}
+	const auto dir = ReverseDiagDir(GetTunnelBridgeDirection(exit));
+	const auto next = TileAddByDiagDir(exit, dir);
+	if (!IsValidTile(next) || IsTileType(next, TileType::House) || IsTileType(next, TileType::Industry) || !IsTileOwner(next, train.owner)) return STR_URBAN_PATH;
+	const auto status = GetTileTrackStatus(next, TransportType::Rail, RoadTramType::Invalid, ReverseDiagDir(dir));
+	const auto reachable = status.trackdirs & DiagdirReachesTrackdirs(dir);
+	if (reachable.None() || status.signals.Any(reachable) || EnsureNoVehicleOnGround(next).Failed()) return STR_URBAN_PATH;
+	for (auto track : GetReservedTrackbits(next)) {
+		if (GetTrainForReservation(next, track) != &train) return STR_URBAN_PATH;
+	}
+	return STR_NULL;
+}
+
+/** Commit both halves at the portal boundary. A transit has no platform stop position. */
+bool AdmitUrbanTrain(Train &train, TileIndex portal)
+{
+	auto *hub = UrbanAtPortal(portal);
+	if (hub == nullptr) return true;
+	if (UrbanEntryError(train, portal) != STR_NULL) {
+		train.cur_speed = train.subspeed = 0;
+		train.progress = 255;
+		return false;
+	}
+	if (train.gcache.cached_total_length > 2 * UrbanStation::HALF) {
+		const auto id = train.index.base();
+		auto &r = hub->requests.try_emplace(id, PlatformRequest{id, train.gcache.cached_total_length, portal == hub->Section().Entry(), train.group_id.base()}).first->second;
+		r.sectors = 3;
+		r.aspect = UrbanAspect::Reserved;
+	}
+	return true;
+}
+
 static int DistanceToStop(const UrbanStation &hub, const PlatformRequest &r, const Train &front)
 {
 	const int half = hub.Span() / 2;
@@ -182,7 +237,7 @@ int UrbanTrainSpeed(const Train *train)
 	if (hub == nullptr || front->track != Track::Wormhole) return UINT16_MAX;
 	auto it = hub->requests.find(train->index.base());
 	if (it == hub->requests.end() || it->second.sectors == 0) return 0;
-	if (it->second.arrived) return UINT16_MAX;
+	if (it->second.arrived || it->second.length > 2 * UrbanStation::HALF) return UINT16_MAX;
 	return std::max(12, 2 * DistanceToStop(*hub, it->second, *front));
 }
 
@@ -202,6 +257,11 @@ bool UrbanTrainStop(Train *train)
 	if (hub == nullptr) return false;
 	const uint32_t id = train->index.base();
 	auto &r = hub->requests.try_emplace(id, PlatformRequest{id, train->gcache.cached_total_length, front->tile == hub->Section().Entry(), train->group_id.base()}).first->second;
+	if (r.length > 2 * UrbanStation::HALF) {
+		if (r.sectors == 3) return false;
+		/* A legacy train can already be waiting just inside the portal. */
+		return !AdmitUrbanTrain(*train, front->tile);
+	}
 	if (r.sectors == 0) {
 		r.group = train->group_id.base();
 		train->cur_speed = train->subspeed = 0;
@@ -235,9 +295,15 @@ bool TurnAtUrbanStation(const Train *train)
 	const Train *front = train->GetMovingFront();
 	if (front->track != Track::Wormhole) return false;
 	const auto *hub = UrbanAtPortal(front->tile);
-	if (hub == nullptr || !hub->terminal) return false;
+	if (hub == nullptr) return false;
 	auto it = hub->requests.find(train->index.base());
-	if (it == hub->requests.end() || !it->second.departed) return false;
+	if (it == hub->requests.end()) return false;
+	if (it->second.sectors == 0 && it->second.length > 2 * UrbanStation::HALF) {
+		/* A legacy train already at the mouth must either obtain a safe transit
+		 * or back out with its original order still active. */
+		return UrbanEntryError(*train, front->tile) != STR_NULL;
+	}
+	if (!hub->terminal || !it->second.departed) return false;
 	Direction dir = front->GetMovingDirection();
 	return it->second.forward == (dir == Direction::SW || dir == Direction::SE);
 }

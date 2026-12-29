@@ -81,6 +81,81 @@ static RailLayout CheckProfile()
 	return changed;
 }
 
+static void CheckConversions()
+{
+	bool height_ok = true, side_ok = true;
+	for (uint ground : {0, 3}) {
+		for (uint x = 10; x <= 40; ++x)
+			for (uint y = 10; y <= 40; ++y) SetTileHeight(TileXY(x, y), ground);
+		for (int level : {0, -1, 3}) {
+			if (level == 3 && ground == 3) continue;
+			for (bool along_x : {true, false}) {
+				for (uint width : {1, 2, 4, 8}) {
+					CorridorSpec spec{TileXY(10, 12), along_x ? TileXY(30, 12) : TileXY(10, 32)};
+					spec.in = spec.out = width;
+					spec.level = level;
+					spec.signals = false;
+					Corridor c{spec, _current_company, _corridors.next};
+					TileIndex error;
+					Require(PlanCorridor(c, error).Succeeded(), "Conversion source");
+					auto copy = RailLayout::FromCorridor(c);
+					const int z = (level == 0 ? static_cast<int>(ground) : level) * Z16_LEVEL;
+					if (copy.z != z) height_ok = false;
+					for (bool backward : {false, true}) {
+						Investment source{0, _current_company};
+						source.width = width;
+						source.points = {spec.first, spec.last};
+						if (backward) std::ranges::reverse(source.points);
+						source.stages.push_back({spec});
+						auto layout = RailLayout::FromInvestment(source);
+						Require(layout.has_value(), "Import straight stages");
+						if (layout->z != z) height_ok = false;
+						if (!backward) Require(copy == *layout, "Inconsistent importers");
+						auto reflected = *layout;
+						for (bool x : {false, true}) {
+							reflected.Reflect(x);
+							reflected.Reflect(x);
+							Require(reflected == *layout, "Reflection changed geometry");
+						}
+						auto plan = PlanRailDesign(*layout, _current_company);
+						Require(plan.lanes.size() == width, "Preview width");
+						for (uint lane = 0; lane < width; ++lane) {
+							for (const auto &sample : plan.lanes[lane]) {
+								if (sample.tile != spec.At(backward ? 20 - sample.distance / TILE_SIZE : sample.distance / TILE_SIZE, lane)) side_ok = false;
+							}
+						}
+						if (layout->z != z || !side_ok) continue;
+						Require(Send(*layout, Action::DesignQuote), "Requote");
+						const auto &p = _investments.rbegin()->second;
+						Require(p.points == source.points && p.stages[0].spec.level == level && p.Cost(false) == c.Cost() && RailLayout::FromInvestment(p) == layout, "Lost mode, cost or lane");
+						Require(Command<Commands::ManageInvestment>::Post(spec.first, p.id, p.revision, to_underlying(Action::Delete), 0, ""), "Remove quote");
+					}
+				}
+			}
+		}
+	}
+	fmt::print(stderr, "CR-002 height={} CR-003 side={}\n", height_ok, side_ok);
+	Require(height_ok && side_ok, "Conversion changed geometry");
+	RailLayout unsupported{TileXY(10, 12), 0, 2, 2};
+	unsupported.legs = {{Shape::Line, 20}};
+	Require(!Send(unsupported, Action::DesignQuote), "Absolute zero under ground");
+	unsupported.z = 47;
+	Require(!Send(unsupported, Action::DesignQuote), "Fractional height");
+	unsupported.z = 48;
+	unsupported.legs.front().heights[0] = 1;
+	Require(!Send(unsupported, Action::DesignQuote) && _investments.empty(), "Flattened profile");
+	CorridorSpec irregular{TileXY(10, 12), TileXY(10, 32)};
+	irregular.in = irregular.out = 4;
+	irregular.gap = 2;
+	Require(!RailLayout::FromCorridor({irregular, _current_company}).Valid(), "Lost group spacing");
+	irregular.gap = 0;
+	irregular.loop = true;
+	Require(!RailLayout::FromCorridor({irregular, _current_company}).Valid(), "Flattened passing loop");
+	irregular.loop = false;
+	irregular.out = 2;
+	Require(!RailLayout::FromCorridor({irregular, _current_company}).Valid(), "Flattened fan");
+}
+
 static void CheckIntegration()
 {
 	RailLayout flat{TileXY(10, 12), 0, 0, 2};
@@ -130,6 +205,8 @@ void CheckRailDesign(const std::string &input, const std::string &output)
 	LoadGame(input);
 	if (!output.empty()) {
 		const auto path = output + ".library";
+		CheckConversions();
+		LoadGame(input);
 		CheckIntegration();
 		LoadGame(input);
 		CopyGeometry(path);

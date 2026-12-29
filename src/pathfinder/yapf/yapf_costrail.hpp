@@ -621,6 +621,8 @@ no_entry_cost: // jump here at the beginning if the node has no parent (it is th
 
 			/* Station platform-length penalty. */
 			if (end_segment_reason.Test(EndSegmentReason::Station) && UrbanAtPortal(n.GetLastTile()) != nullptr) {
+				const auto *hub = UrbanAtPortal(n.GetLastTile());
+				if (v->gcache.cached_total_length > 2 * UrbanStation::HALF && v->current_order.ShouldStopAtStation(v, hub->station)) return false;
 				extra_cost += PlatformLengthPenalty(12);
 			} else if (end_segment_reason.Test(EndSegmentReason::Station)) {
 				const BaseStation *st = BaseStation::GetByTile(n.GetLastTile());

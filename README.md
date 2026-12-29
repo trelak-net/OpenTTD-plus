@@ -4,6 +4,16 @@ OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD
 
 **Early development.** You can edit railway geometry in plan and profile views, save a template and try it on another map. See the [development roadmap](docs/openttd-plus/01-Etapy.md) and [acceptance scenarios](docs/openttd-plus/08-Odbior.md) in Polish.
 
+## M6.1 · Main lines and level crossings
+
+A road can cross an unsignalled straight section of a surface main line. The railway stays in the main line register. You can reload the game and complete the next stage. These two saves show the same double track at terrain level 3. The second stage is still reserved.
+
+| First stage on the plateau | Same stage after road construction and reload |
+|---|---|
+| [![Two surface tracks at level 3](docs/openttd-plus/M6.1/plateau.png)](docs/openttd-plus/M6.1/plateau.png) | [![A road crosses both tracks](docs/openttd-plus/M6.1/road.png)](docs/openttd-plus/M6.1/road.png) |
+
+**Design** and **Copy track** keep the position and height of parallel tracks. The editor reports incompatible profiles and spacing. A train longer than 12 tiles waits outside an underground stop. A through service can use both sectors until its last car clears the tunnel.
+
 ## M6 · Rail design
 
 Press **Shift+D** to open the editor. Drag a point in the plan to change the length or curve radius. Drag it in the profile to change the height. Select one track to give it a separate grade. The map and the six charts follow the edit.

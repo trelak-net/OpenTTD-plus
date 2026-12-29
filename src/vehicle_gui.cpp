@@ -20,6 +20,7 @@
 #include "newgrf_debug.h"
 #include "roadveh.h"
 #include "train.h"
+#include "urban_rail.h"
 #include "aircraft.h"
 #include "depot_map.h"
 #include "group_gui.h"
@@ -3194,6 +3195,16 @@ public:
 			if (v->cur_speed != 0) return GetString(STR_VEHICLE_STATUS_TRAIN_STOPPING_VEL, PackVelocity(v->GetDisplaySpeed(), v->type));
 			if (Train::From(v)->gcache.cached_power == 0) return GetString(STR_VEHICLE_STATUS_TRAIN_NO_POWER);
 			return GetString(STR_VEHICLE_STATUS_STOPPED);
+		}
+
+		if (v->type == VehicleType::Train && !_urban_stations.empty() && v->cur_speed == 0) {
+			const auto *t = Train::From(v);
+			const auto *front = t->GetMovingFront();
+			const auto next = GetNewVehiclePos(front);
+			if (front->track != Track::Wormhole && next.new_tile != next.old_tile) {
+				const StringID reason = UrbanEntryError(*t, next.new_tile);
+				if (reason != STR_NULL) return GetString(reason);
+			}
 		}
 
 		if (v->IsInDepot() && v->IsWaitingForUnbunching()) return GetString(STR_VEHICLE_STATUS_WAITING_UNBUNCHING);

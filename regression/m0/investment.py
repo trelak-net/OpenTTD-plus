@@ -18,6 +18,17 @@ def check(probe, directory):
     sample = directory / "project.sav"
     damaged = directory / "broken.sav"
     run(probe, "m11-create", directory / "before.sav", base)
+    plateau = directory / "plateau.sav"
+    road = directory / "crossing.sav"
+    stage = run(probe, "m5-plateau", base, plateau)[-1]
+    crossing = run(probe, "m5-plateau", plateau, road)[-1]
+    complete = run(probe, "m5-plateau", road)[-1]
+    if (
+        not stage.startswith(b"TEST-001")
+        or not stage.split()[:3] == crossing.split()[:3] == complete.split()[:3]
+    ):
+        raise RuntimeError("Plateau quote changed")
+    print(stage.decode(), crossing.decode(), complete.decode())
     first = run(probe, "m5-create", base, sample)
     second = run(probe, "m5-check", sample)
     if first[-1] != second[-1] or not first[-1].startswith(b"M5 total="):
