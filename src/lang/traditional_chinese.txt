@@ -2275,8 +2275,8 @@ STR_VIDEO_DRIVER_ERROR_NO_HARDWARE_ACCELERATION                 :找不到相容
 STR_VIDEO_DRIVER_ERROR_HARDWARE_ACCELERATION_CRASH              :GPU 驅動程式導致遊戲崩潰。硬體加速已被停用
 
 # Intro window
-STR_INTRO_CAPTION                                               :{WHITE}OpenTTD
-STR_INTRO_VERSION                                               :OpenTTD {REV}
+STR_INTRO_CAPTION                                               :{WHITE}OpenTTD++
+STR_INTRO_VERSION                                               :OpenTTD++ {REV}
 
 STR_INTRO_NEW_GAME                                              :{BLACK}開新遊戲
 STR_INTRO_LOAD_GAME                                             :{BLACK}載入遊戲
@@ -3338,9 +3338,9 @@ STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS                 :公司總部
 STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND                   :公司所有土地
 
 # About OpenTTD window
-STR_ABOUT_OPENTTD                                               :{WHITE}關於 OpenTTD
+STR_ABOUT_OPENTTD                                               :{WHITE}關於 OpenTTD++
 STR_ABOUT_ORIGINAL_COPYRIGHT                                    :{BLACK}原著作權為 {COPYRIGHT} 1995 Chris Sawyer，保留所有權利
-STR_ABOUT_VERSION                                               :{BLACK}OpenTTD 版本 {REV}
+STR_ABOUT_VERSION                                               :{BLACK}OpenTTD++ 版本 {REV}
 STR_ABOUT_COPYRIGHT_OPENTTD                                     :{BLACK}OpenTTD {COPYRIGHT} 2002-{STRING} OpenTTD 開發小組
 
 # Framerate display window

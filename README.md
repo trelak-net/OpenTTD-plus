@@ -4,6 +4,21 @@ OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD
 
 **Early development.** You can edit railway geometry in plan and profile views, save a template and try it on another map. See the [development roadmap](docs/openttd-plus/01-Etapy.md) and [acceptance scenarios](docs/openttd-plus/08-Odbior.md) in Polish.
 
+## First playtest · Build a curve
+
+1. Open the railway construction toolbar. Click the blue **Design** button next to **Z-** or press **Shift+D**.
+2. Click **New**, then click a clear tile on the map to set the start of the track.
+3. Open **Straight / Curves** below the plan. Select **Curve 45°** or **Curve 90°**. Click **Radius** to make the curve wider. **Ctrl+click** decreases the radius.
+4. Check the yellow preview and the price. Click **Build**.
+
+Drag the lower right corner to resize the editor. Use the mouse wheel over the charts to scroll them. The controls stay in place.
+
+| Select a curve at 1280 × 720, 150% scale | Preview a 90° curve after resizing |
+|---|---|
+| [![Railway toolbar and open shape menu](docs/openttd-plus/Playtest/curves.png)](docs/openttd-plus/Playtest/curves.png) | [![Quarter turn with a radius of five tiles and the Build button in view](docs/openttd-plus/Playtest/preview.png)](docs/openttd-plus/Playtest/preview.png) |
+
+The [start screen](docs/openttd-plus/Playtest/intro.png) shows both plus signs and the build identifier. See the [playtest results](docs/openttd-plus/Playtest.md) for PT-001 to PT-005.
+
 ## M6.1 · Main lines and level crossings
 
 [Read the M6.1 verification report and connection graph decision](docs/openttd-plus/M6.1-report.md).

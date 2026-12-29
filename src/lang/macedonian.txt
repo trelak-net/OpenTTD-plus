@@ -1420,9 +1420,9 @@ STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS                 :Седиште�
 STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND                   :Компанија во сопственост на земјиштето
 
 # About OpenTTD window
-STR_ABOUT_OPENTTD                                               :{WHITE}За OpenTTD
+STR_ABOUT_OPENTTD                                               :{WHITE}За OpenTTD++
 STR_ABOUT_ORIGINAL_COPYRIGHT                                    :{BLACK}Оригинален copyright {COPYRIGHT} 1995 Chris Sawyer, Сите права се задржани
-STR_ABOUT_VERSION                                               :{BLACK}OpenTTD верзија {REV}
+STR_ABOUT_VERSION                                               :{BLACK}OpenTTD++ верзија {REV}
 STR_ABOUT_COPYRIGHT_OPENTTD                                     :{BLACK}OpenTTD {COPYRIGHT}2002-{STRING} OpenTTD тимот
 
 # Framerate display window

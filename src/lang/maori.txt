@@ -2237,8 +2237,8 @@ STR_VIDEO_DRIVER_ERROR_NO_HARDWARE_ACCELERATION                 :kāore he pūtu
 STR_VIDEO_DRIVER_ERROR_HARDWARE_ACCELERATION_CRASH              :I whakahingaia te kēmu e te pūtāhono pūtukatuka whakairoiro. Kua whakapokoa te whakahohoro pūmārō
 
 # Intro window
-STR_INTRO_CAPTION                                               :{WHITE}OpenTTD
-STR_INTRO_VERSION                                               :OpenTTD {REV}
+STR_INTRO_CAPTION                                               :{WHITE}OpenTTD++
+STR_INTRO_VERSION                                               :OpenTTD++ {REV}
 
 STR_INTRO_NEW_GAME                                              :{BLACK}Kēmu hou
 STR_INTRO_LOAD_GAME                                             :{BLACK}Utaina he kēmu
@@ -3295,9 +3295,9 @@ STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS                 :Whare whakahaer
 STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND                   :Whenua o te umanga
 
 # About OpenTTD window
-STR_ABOUT_OPENTTD                                               :{WHITE}Pārongo mō OpenTTD
+STR_ABOUT_OPENTTD                                               :{WHITE}Pārongo mō OpenTTD++
 STR_ABOUT_ORIGINAL_COPYRIGHT                                    :{BLACK}Manatārua taketake {COPYRIGHT} 1995 Chris Sawyer, Ka puritia ngā mōtika katoa
-STR_ABOUT_VERSION                                               :{BLACK}Whakaputanga {REV} o OpenTTD
+STR_ABOUT_VERSION                                               :{BLACK}Whakaputanga {REV} o OpenTTD++
 STR_ABOUT_COPYRIGHT_OPENTTD                                     :{BLACK}OpenTTD {COPYRIGHT} 2002-{STRING} Te kapa o OpenTTD
 
 # Framerate display window

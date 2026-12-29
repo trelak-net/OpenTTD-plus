@@ -2275,8 +2275,8 @@ STR_VIDEO_DRIVER_ERROR_NO_HARDWARE_ACCELERATION                 :no compatible G
 STR_VIDEO_DRIVER_ERROR_HARDWARE_ACCELERATION_CRASH              :GPU driver crashed the game. Hardware acceleration disabled
 
 # Intro window
-STR_INTRO_CAPTION                                               :{WHITE}OpenTTD
-STR_INTRO_VERSION                                               :OpenTTD {REV}
+STR_INTRO_CAPTION                                               :{WHITE}OpenTTD++
+STR_INTRO_VERSION                                               :OpenTTD++ {REV}
 
 STR_INTRO_NEW_GAME                                              :{BLACK}New Game
 STR_INTRO_LOAD_GAME                                             :{BLACK}Load Game
@@ -3338,9 +3338,9 @@ STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS                 :Company headqua
 STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND                   :Company-owned land
 
 # About OpenTTD window
-STR_ABOUT_OPENTTD                                               :{WHITE}About OpenTTD
+STR_ABOUT_OPENTTD                                               :{WHITE}About OpenTTD++
 STR_ABOUT_ORIGINAL_COPYRIGHT                                    :{BLACK}Original copyright {COPYRIGHT} 1995 Chris Sawyer, All rights reserved
-STR_ABOUT_VERSION                                               :{BLACK}OpenTTD version {REV}
+STR_ABOUT_VERSION                                               :{BLACK}OpenTTD++ version {REV}
 STR_ABOUT_COPYRIGHT_OPENTTD                                     :{BLACK}OpenTTD {COPYRIGHT} 2002-{RAW_STRING} The OpenTTD team
 
 # Framerate display window
@@ -6163,21 +6163,21 @@ STR_ALIGNMENT_FLAT                                              :{BLACK}Level
 STR_ALIGNMENT_HINT                                              :Select a start tile or a track with portals.
 STR_ALIGNMENT_DETAILS                                           :Length {RAW_STRING}   •   Z {RAW_STRING} to {RAW_STRING}   •   Δ {RAW_STRING}
 STR_ALIGNMENT_DETAILS_EMPTY                                     :Choose the grade, direction, length and radius.
-STR_ALIGNMENT_LINE                                              :{BLACK}Straight
-STR_ALIGNMENT_ARC45                                             :{BLACK}Curve 45°
-STR_ALIGNMENT_ARC90                                             :{BLACK}Curve 90°
-STR_ALIGNMENT_ARC135                                            :{BLACK}Curve 135°
-STR_ALIGNMENT_ARC180                                            :{BLACK}Curve 180°
-STR_ALIGNMENT_S                                                 :{BLACK}S-curve
-STR_ALIGNMENT_CROSSING                                          :{BLACK}Crossing
-STR_ALIGNMENT_CLASSIC                                           :{BLACK}Classic turnout
-STR_ALIGNMENT_TURN_LEFT                                         :{BLACK}Left turnout
-STR_ALIGNMENT_TURN_RIGHT                                        :{BLACK}Right turnout
-STR_ALIGNMENT_Y                                                 :{BLACK}Symmetric Y
-STR_ALIGNMENT_INNER                                             :{BLACK}Curved inner
-STR_ALIGNMENT_OUTER                                             :{BLACK}Curved outer
-STR_ALIGNMENT_THREE_WAY                                         :{BLACK}Three-way
-STR_ALIGNMENT_SLIP                                              :{BLACK}Double slip
+STR_ALIGNMENT_LINE                                              :Straight
+STR_ALIGNMENT_ARC45                                             :Curve 45°
+STR_ALIGNMENT_ARC90                                             :Curve 90°
+STR_ALIGNMENT_ARC135                                            :Curve 135°
+STR_ALIGNMENT_ARC180                                            :Curve 180°
+STR_ALIGNMENT_S                                                 :S-curve
+STR_ALIGNMENT_CROSSING                                          :Crossing
+STR_ALIGNMENT_CLASSIC                                           :Classic turnout
+STR_ALIGNMENT_TURN_LEFT                                         :Left turnout
+STR_ALIGNMENT_TURN_RIGHT                                        :Right turnout
+STR_ALIGNMENT_Y                                                 :Symmetric Y
+STR_ALIGNMENT_INNER                                             :Curved inner
+STR_ALIGNMENT_OUTER                                             :Curved outer
+STR_ALIGNMENT_THREE_WAY                                         :Three-way
+STR_ALIGNMENT_SLIP                                              :Double slip
 STR_URBAN_BUILD                                                 :{BLACK}Station
 STR_URBAN_TOOLTIP                                               :{BLACK}Build a 12-tile station on level rail. Use portals for trains or a separate track for metro. Ctrl adds a three-way turnout.
 STR_URBAN_REMOVE                                                :{BLACK}Remove station
@@ -6330,7 +6330,7 @@ STR_RD_WIDTH                                                    :{BLACK}Tracks {
 STR_RD_GAP                                                      :{BLACK}Pitch {NUM}
 STR_RD_LENGTH                                                   :{BLACK}Length {NUM}
 STR_RD_RADIUS                                                   :{BLACK}Radius {NUM}
-STR_RD_SHAPE                                                    :{BLACK}Shape
+STR_RD_SHAPE                                                    :{BLACK}Straight / Curves
 STR_RD_LEFT                                                     :{BLACK}Turn left
 STR_RD_RIGHT                                                    :{BLACK}Turn right
 STR_RD_FLAT                                                     :{BLACK}Level
@@ -6382,6 +6382,8 @@ STR_RD_PICKTIP                                                  :{BLACK}Copy a t
 STR_RD_DIST                                                     :{NUM} tiles
 STR_RD_ALIGN                                                    :{BLACK}Tune
 STR_RD_STOCK                                                    :{BLACK}Presets
+STR_RD_OPENTIP                                                  :{BLACK}Open Rail design to draw straight tracks and curves (Shift+D).
+STR_RD_SHAPETIP                                                 :{BLACK}Select a straight track, curve, crossing or turnout.
 STR_URBAN_TERMINAL                                              :No through route at this terminal
 STR_URBAN_LENGTH                                                :Train too long for the underground stop (12 tiles)
 STR_URBAN_PATH                                                  :Waiting for both sectors and a clear exit

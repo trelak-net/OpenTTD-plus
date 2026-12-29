@@ -8,9 +8,11 @@
 /** @file rail_design_gui.cpp Linked plan, vertical profile and template controls. */
 
 #include "stdafx.h"
+#include <utility>
 #include "rail_design.h"
 #include "investment.h"
 #include "fileio_func.h"
+#include "dropdown_func.h"
 #include "bridge_map.h"
 #include "command_func.h"
 #include "company_func.h"
@@ -71,18 +73,37 @@ enum RailDesignWidgets : WidgetID {
 	WID_RD_STAGE,
 	WID_RD_STOCK,
 	WID_RD_CANVAS,
+	WID_RD_SCROLLBAR,
 	WID_RD_STATUS,
 };
 
 namespace {
 using Shape = AlignmentShape;
 using Action = ProjectAction;
-static constexpr int LABEL = 94;
-static constexpr int PLAN = 140;
-static constexpr int HEIGHT = 76;
-static constexpr int ROW = 31;
 static constexpr int CHARTS = 6;
-static constexpr int PANEL = PLAN + HEIGHT + (CHARTS - 1) * ROW + 7;
+
+/** Keep all chart dimensions in screen pixels, including at fractional GUI scales. */
+static int LabelWidth()
+{
+	return ScaleGUITrad(94);
+}
+
+static int ProfileHeight()
+{
+	return ScaleGUITrad(76);
+}
+
+static int ChartHeight()
+{
+	return std::max(ScaleGUITrad(31), 2 * GetCharacterHeight(FontSize::Normal) + 6);
+}
+
+static int PlanHeight(const Rect &r)
+{
+	const int spare = r.Height() - ProfileHeight() - (CHARTS - 1) * ChartHeight();
+	return std::max(spare, std::min(r.Height(), ScaleGUITrad(140)));
+}
+
 static constexpr PixelColour colours[] = {PC_YELLOW, PC_LIGHT_BLUE, PC_GREEN, PC_ORANGE, PC_WHITE, PC_RED, PC_LIGHT_YELLOW, PC_GREY};
 
 std::string LevelLabel(int z)
@@ -107,6 +128,7 @@ struct RailDesignWindow : Window {
 	int drag = -1;
 	Point origin{};
 	Point pointer{};
+	Point last_view{};
 	uint elapsed = 0;
 	StringID error = STR_NULL;
 	std::string file = _personal_dir + "rail-templates.dat";
@@ -115,8 +137,41 @@ struct RailDesignWindow : Window {
 	{
 		this->history.layout.legs.emplace_back();
 		this->InitNested(number);
+		this->FitToView();
 		if (!this->library.Read(this->file)) this->error = STR_RD_LIBERR;
 		this->Next();
+	}
+
+	/** Leave map space for placement, even when the game moves to a smaller display.
+	 * Apply this limit only on opening or a change of the usable screen area. */
+	void FitToView()
+	{
+		const int top = GetMainViewTop(), bottom = GetMainViewBottom();
+		const Point available{_screen.width, bottom - top};
+		if (available == this->last_view) return;
+		this->last_view = available;
+		const int dx = std::min(0, available.x * 4 / 5 - this->width);
+		const int dy = std::min(0, available.y - this->height);
+		if (dx || dy) ResizeWindow(this, dx, dy, false, false);
+		this->SetDirty();
+		this->left = std::clamp(this->left, 0, std::max(0, available.x - this->width));
+		this->top = std::clamp(this->top, top, std::max(top, bottom - this->height));
+		this->SetDirty();
+	}
+
+	void OnResize() override
+	{
+		const auto r = this->GetWidget<NWidgetBase>(WID_RD_CANVAS)->GetCurrentRect();
+		auto *scroll = this->GetScrollbar(WID_RD_SCROLLBAR);
+		scroll->SetCapacity(r.Height());
+		scroll->SetStepSize(ChartHeight());
+		scroll->SetCount(PlanHeight(r) + ProfileHeight() + (CHARTS - 1) * ChartHeight());
+	}
+
+	/** The plan and profiles scroll together. Drawing, hit testing and dragging use the same origin. */
+	Rect ChartRect() const
+	{
+		return this->GetWidget<NWidgetBase>(WID_RD_CANVAS)->GetCurrentRect().Translate(0, -this->GetScrollbar(WID_RD_SCROLLBAR)->GetPosition());
 	}
 
 	void Close(int data = 0) override
@@ -152,6 +207,7 @@ struct RailDesignWindow : Window {
 		const bool locked = d.legs[this->leg].locked;
 		this->plan = PlanRailDesign(d, _local_company, this->Current());
 		this->hover = -1;
+		if (this->Profile().empty()) this->GetScrollbar(WID_RD_SCROLLBAR)->SetPosition(0);
 		this->SetWidgetLoweredState(WID_RD_LOCK, locked);
 		this->SetWidgetLoweredState(WID_RD_TRAFFIC, d.traffic);
 		this->SetWidgetLoweredState(WID_RD_PLACE, this->tool == WID_RD_PLACE);
@@ -180,6 +236,7 @@ struct RailDesignWindow : Window {
 		this->selected = id;
 		this->revision = id ? _rail_projects.at(id).revision : 0;
 		this->leg = this->lane = 0;
+		this->GetScrollbar(WID_RD_SCROLLBAR)->SetPosition(0);
 		if (layout.legs.empty()) layout.legs.emplace_back();
 		if (layout.slot) this->slot = layout.slot;
 		this->history = DesignHistory{std::move(layout)};
@@ -292,7 +349,7 @@ struct RailDesignWindow : Window {
 			case WID_RD_ZOOMY:
 				return GetString(STR_RD_ZOOMY, this->zoom_y);
 			case WID_RD_SHAPE:
-				return GetString(STR_ALIGNMENT_LINE + to_underlying(s.shape));
+				return GetString(s.shape == Shape::Line ? STR_RD_SHAPE : STR_ALIGNMENT_LINE + to_underlying(s.shape));
 			case WID_RD_LEFT:
 				return GetString(s.left ? STR_RD_LEFT : STR_RD_RIGHT);
 			case WID_RD_LENGTH:
@@ -306,11 +363,30 @@ struct RailDesignWindow : Window {
 		}
 	}
 
+	void OnDropdownSelect(WidgetID widget, int index, int) override
+	{
+		if (widget != WID_RD_SHAPE || index < 0 || index > to_underlying(Shape::Slip)) return;
+		auto d = this->history.layout;
+		auto &leg = d.legs[this->leg];
+		if (leg.locked || to_underlying(leg.shape) == index) return;
+		leg.shape = static_cast<Shape>(index);
+		this->history.Edit(std::move(d));
+		this->GetScrollbar(WID_RD_SCROLLBAR)->SetPosition(0);
+		this->Refresh();
+	}
+
 	/** Keep the edit local until the user requests a save or a construction quote. */
 	void OnClick(Point pt, WidgetID w, int count) override
 	{
-		if (this->tool != INVALID_WIDGET) ResetObjectToPlace();
 		this->error = STR_NULL;
+		if (w == WID_RD_SHAPE) {
+			DropDownList shapes;
+			for (int i = 0; i <= to_underlying(Shape::Slip); ++i) shapes.push_back(MakeDropDownListStringItem(STR_ALIGNMENT_LINE + i, i));
+			ShowDropDownList(this, std::move(shapes), to_underlying(this->history.layout.legs[this->leg].shape), w);
+			return;
+		}
+		const bool adjusting = w == WID_RD_LEFT || w == WID_RD_RADIUS || w == WID_RD_LENGTH || w == WID_RD_WIDTH || w == WID_RD_GAP || w == WID_RD_RISE || w == WID_RD_ROTATE;
+		if (this->tool != INVALID_WIDGET && !(this->tool == WID_RD_PLACE && adjusting)) ResetObjectToPlace();
 		if (w == WID_RD_CANVAS) {
 			this->ClickChart(pt, count);
 			return;
@@ -390,9 +466,6 @@ struct RailDesignWindow : Window {
 				break;
 			case WID_RD_RADIUS:
 				s.radius = cycle(s.radius, 2, 32);
-				break;
-			case WID_RD_SHAPE:
-				s.shape = static_cast<Shape>(cycle(to_underlying(s.shape), 0, to_underlying(Shape::Slip)));
 				break;
 			case WID_RD_LEFT:
 				s.left = !s.left;
@@ -478,8 +551,8 @@ struct RailDesignWindow : Window {
 
 	struct Plot {
 		int x, y, scale, low, high, maxdist;
-		int X(const Rect &r, int distance) const { return r.left + LABEL + static_cast<int>(static_cast<int64_t>(r.Width() - LABEL - 12) * distance / this->maxdist); }
-		int Y(const Rect &r, int z) const { return r.top + PLAN + HEIGHT - 6 - std::clamp((z - this->low) * (HEIGHT - 14) / (this->high - this->low), 0, HEIGHT - 14); }
+		int X(const Rect &r, int distance) const { return r.left + LabelWidth() + static_cast<int>(static_cast<int64_t>(r.Width() - LabelWidth() - 12) * distance / this->maxdist); }
+		int Y(const Rect &r, int z) const { return r.top + PlanHeight(r) + ProfileHeight() - 6 - std::clamp((z - this->low) * (ProfileHeight() - 14) / (this->high - this->low), 0, ProfileHeight() - 14); }
 		Point XY(int a, int b) const { return {this->x + a * this->scale / static_cast<int>(TILE_SIZE), this->y + b * this->scale / static_cast<int>(TILE_SIZE)}; }
 		Point XY(TileIndex t) const { return this->XY(TileX(t) * TILE_SIZE + 8, TileY(t) * TILE_SIZE + 8); }
 	};
@@ -502,22 +575,22 @@ struct RailDesignWindow : Window {
 			}
 		}
 		if (left == INT_MAX) left = top = 0;
-		int scale = std::max(1, std::min((r.Width() - 30) / (right - left + 2), (PLAN - 20) / (bottom - top + 2)) * static_cast<int>(this->zoom_x) / 2);
+		int scale = std::max(1, std::min((r.Width() - 30) / (right - left + 2), (PlanHeight(r) - 20) / (bottom - top + 2)) * static_cast<int>(this->zoom_x) / 2);
 		int span = std::max(16, (high - low + 16) * 2 / static_cast<int>(this->zoom_y));
 		low = (high + low - span) / 2;
-		return {(r.left + r.right - (right + left + 1) * scale) / 2, r.top + (PLAN - (bottom + top + 1) * scale) / 2, scale, low, low + span, maxdist};
+		return {(r.left + r.right - (right + left + 1) * scale) / 2, r.top + (PlanHeight(r) - (bottom + top + 1) * scale) / 2, scale, low, low + span, maxdist};
 	}
 
 	int Hit(Point pt) const
 	{
 		const auto &profile = this->Profile();
-		const auto r = this->GetWidget<NWidgetBase>(WID_RD_CANVAS)->GetCurrentRect();
+		const auto r = this->ChartRect();
 		const auto b = this->Bounds(r);
 		int best = INT_MAX, index = -1;
 		for (uint i = 0; i < profile.size(); ++i) {
 			const auto &a = profile[i];
 			auto p = b.XY(a.tile);
-			int distance = pt.y < r.top + PLAN ? std::abs(p.x - pt.x) + std::abs(p.y - pt.y) : std::abs(b.X(r, a.distance) - pt.x);
+			int distance = pt.y < r.top + PlanHeight(r) ? std::abs(p.x - pt.x) + std::abs(p.y - pt.y) : std::abs(b.X(r, a.distance) - pt.x);
 			if (distance < best) {
 				best = distance;
 				index = i;
@@ -544,6 +617,7 @@ struct RailDesignWindow : Window {
 		this->elapsed += ms;
 		if (this->elapsed >= 400) {
 			this->elapsed = 0;
+			this->FitToView();
 			this->SetWidgetDisabledState(WID_RD_BUILD, !this->plan.valid || !CanBuildProject() || (this->Built() && this->Current()->layout == this->history.layout));
 			this->GetWidget<NWidgetCore>(WID_RD_BUILD)->SetToolTip(CanBuildProject() ? STR_NULL : STR_IP_PAUSE);
 			this->SetWidgetDirty(WID_RD_BUILD);
@@ -573,10 +647,10 @@ struct RailDesignWindow : Window {
 			ScrollMainWindowToTile(sample.tile, true);
 			return;
 		}
-		const auto r = this->GetWidget<NWidgetBase>(WID_RD_CANVAS)->GetCurrentRect();
-		if (pt.y >= r.top + PLAN + HEIGHT || this->history.layout.legs[this->leg].locked) return;
+		const auto r = this->ChartRect();
+		if (pt.y >= r.top + PlanHeight(r) + ProfileHeight() || this->history.layout.legs[this->leg].locked) return;
 		SetObjectToPlaceWnd(SPR_CURSOR_MOUSE, PAL_NONE, HT_DRAG, this);
-		this->drag = pt.y < r.top + PLAN ? 0 : 1;
+		this->drag = pt.y < r.top + PlanHeight(r) ? 0 : 1;
 		this->origin = this->pointer = pt;
 		this->Hover(i);
 	}
@@ -589,13 +663,14 @@ struct RailDesignWindow : Window {
 
 	void OnDragDrop(Point pt, WidgetID w) override
 	{
-		if (this->drag < 0 || w != WID_RD_CANVAS) return;
-		const auto r = this->GetWidget<NWidgetBase>(WID_RD_CANVAS)->GetCurrentRect();
+		const int mode = std::exchange(this->drag, -1);
+		if (mode < 0 || w != WID_RD_CANVAS) return;
+		const auto r = this->ChartRect();
 		auto b = this->Bounds(r);
 		auto d = this->history.layout;
 		auto &leg = d.legs[this->leg];
-		if (this->drag == 1) {
-			int dy = (this->origin.y - pt.y) * (b.high - b.low) / (HEIGHT - 14);
+		if (mode == 1) {
+			int dy = (this->origin.y - pt.y) * (b.high - b.low) / (ProfileHeight() - 14);
 			d.SetHeight(this->leg, this->lane, leg.heights[this->Track()] + dy);
 		} else {
 			auto id = this->Track() * d.legs.size() + this->leg;
@@ -612,7 +687,6 @@ struct RailDesignWindow : Window {
 				leg.length = std::clamp(leg.length + delta, 1, 512);
 		}
 		this->history.Edit(std::move(d));
-		this->drag = -1;
 		this->Refresh();
 	}
 
@@ -622,7 +696,7 @@ struct RailDesignWindow : Window {
 		const auto &leg = d.legs[this->leg];
 		GfxFillRect(r, PC_VERY_DARK_BLUE);
 		auto line = [&](int row, const std::string &text, TextColour colour) {
-			DrawString(r.left + 3, r.right - 3, r.top + 3 + row * 16, text, colour, {AlignmentH::Centre});
+			DrawString(r.left + 3, r.right - 3, r.top + 3 + row * (r.Height() - 4) / 3, text, colour, {AlignmentH::Centre});
 		};
 		if (this->error != STR_NULL)
 			line(0, GetString(this->error), TextColour::Orange);
@@ -640,23 +714,24 @@ struct RailDesignWindow : Window {
 	}
 
 	/** Use the same physical distances in the six charts and on the map. */
-	void DrawWidget(const Rect &r, WidgetID w) const override
+	void DrawWidget(const Rect &bounds, WidgetID w) const override
 	{
 		if (w == WID_RD_STATUS) {
-			this->DrawStatus(r);
+			this->DrawStatus(bounds);
 			return;
 		}
 		if (w != WID_RD_CANVAS) return;
-		GfxFillRect(r, PC_VERY_DARK_BLUE);
+		GfxFillRect(bounds, PC_VERY_DARK_BLUE);
+		const auto r = this->ChartRect();
 		const auto &p = this->Profile();
 		if (p.empty()) {
-			DrawString(r.left, r.right, r.top + PLAN / 2, GetString(STR_RD_HINT), TextColour::White, {AlignmentH::Centre});
+			DrawString(r.left, r.right, bounds.top + bounds.Height() / 2, GetString(STR_RD_HINT), TextColour::White, {AlignmentH::Centre});
 			return;
 		}
 		const auto b = this->Bounds(r);
-		for (int x = r.left + 10; x < r.right; x += 20) GfxDrawLine(x, r.top, x, r.top + PLAN - 1, PC_DARK_BLUE);
-		for (int y = r.top + 10; y < r.top + PLAN; y += 20) GfxDrawLine(r.left, y, r.right, y, PC_DARK_BLUE);
-		auto inside = [&](Point a) { return a.x >= r.left + 4 && a.x < r.right - 4 && a.y >= r.top + 4 && a.y < r.top + PLAN - 4; };
+		for (int x = r.left + 10; x < r.right; x += 20) GfxDrawLine(x, r.top, x, r.top + PlanHeight(r) - 1, PC_DARK_BLUE);
+		for (int y = r.top + 10; y < r.top + PlanHeight(r); y += 20) GfxDrawLine(r.left, y, r.right, y, PC_DARK_BLUE);
+		auto inside = [&](Point a) { return a.x >= r.left + 4 && a.x < r.right - 4 && a.y >= r.top + 4 && a.y < r.top + PlanHeight(r) - 4; };
 		auto dot = [](Point a, PixelColour colour) {
 			GfxFillRect(a.x - 3, a.y - 3, a.x + 3, a.y + 3, PC_BLACK);
 			GfxFillRect(a.x - 2, a.y - 2, a.x + 2, a.y + 2, colour);
@@ -680,13 +755,13 @@ struct RailDesignWindow : Window {
 		}
 		DrawString(r.left + 6, r.right, r.top + 4, GetString(STR_RD_PLAN), TextColour::White);
 		for (uint track = 0; track < this->plan.lanes.size(); ++track) {
-			int y = r.top + 23 + track * 14;
+			int y = r.top + ScaleGUITrad(20 + track * 14);
 			GfxFillRect(r.left + 7, y + 3, r.left + 19, y + 6, colours[track]);
 			DrawString(r.left + 24, r.left + 80, y, fmt::format("{}", track + 1), TextColour::White);
 		}
 		const auto &last = p.back();
-		DrawString(r.right - 100, r.right - 4, r.top + 4, fmt::format("({},{})", TileX(p.front().tile), TileY(p.front().tile)), TextColour::LightBlue, {AlignmentH::End});
-		DrawString(r.right - 100, r.right - 4, r.top + PLAN - 18, fmt::format("({},{})", TileX(last.tile), TileY(last.tile)), TextColour::LightBlue, {AlignmentH::End});
+		DrawString(r.right - LabelWidth(), r.right - 4, r.top + 4, fmt::format("({},{})", TileX(p.front().tile), TileY(p.front().tile)), TextColour::LightBlue, {AlignmentH::End});
+		DrawString(r.right - LabelWidth(), r.right - 4, r.top + PlanHeight(r) - ScaleGUITrad(18), fmt::format("({},{})", TileX(last.tile), TileY(last.tile)), TextColour::LightBlue, {AlignmentH::End});
 		if (this->hover >= 0 && static_cast<size_t>(this->hover) < p.size()) {
 			Point a = b.XY(p[this->hover].tile);
 			if (inside(a)) dot(a, PC_ORANGE);
@@ -710,8 +785,8 @@ struct RailDesignWindow : Window {
 			}
 		};
 		for (int row = 0; row < CHARTS; ++row) {
-			int top = r.top + PLAN + (row ? HEIGHT + (row - 1) * ROW : 0);
-			int bottom = top + (row ? ROW : HEIGHT) - 2;
+			int top = r.top + PlanHeight(r) + (row ? ProfileHeight() + (row - 1) * ChartHeight() : 0);
+			int bottom = top + (row ? ChartHeight() : ProfileHeight()) - 2;
 			GfxDrawLine(r.left, top, r.right, top, PC_LIGHT_BLUE);
 			int limit = 1;
 			for (const auto &sample : p) limit = std::max(limit, std::abs(value(sample, row)));
@@ -722,7 +797,7 @@ struct RailDesignWindow : Window {
 														  : bottom - 3 - static_cast<int>(static_cast<int64_t>(n) * h / limit);
 				return Point{b.X(r, a.distance), y};
 			};
-			if (row == 2) GfxDrawLine(r.left + LABEL, top + 3 + (bottom - top - 6) / 2, r.right - 8, top + 3 + (bottom - top - 6) / 2, PC_GREY);
+			if (row == 2) GfxDrawLine(r.left + LabelWidth(), top + 3 + (bottom - top - 6) / 2, r.right - 8, top + 3 + (bottom - top - 6) / 2, PC_GREY);
 			int step = std::max(1, b.maxdist / (static_cast<int>(TILE_SIZE) * 10));
 			for (int d = 0; d <= b.maxdist; d += step * TILE_SIZE) {
 				int x = b.X(r, d);
@@ -751,14 +826,14 @@ struct RailDesignWindow : Window {
 					GfxDrawLine(a.x, a.y, c.x, c.y, colours[row], 2);
 				}
 			}
-			DrawString(r.left + 5, r.left + LABEL - 1, top + 3, GetString(STR_RD_Z + row), TextColour::White);
+			DrawString(r.left + 5, r.left + LabelWidth() - 1, top + 3, GetString(STR_RD_Z + row), TextColour::White);
 			std::string label = row == 0 ? LevelLabel(active.z) : fmt::format("{}", value(active, row));
 			if (row == 1) label += " km/h";
 			if (row == 2) label += " ‰";
 			if (row == 3) label += " /1000";
 			if (row == 4) label = GetString(STR_JUST_CURRENCY_LONG, active.cost);
-			DrawString(r.left + 5, r.left + LABEL - 1, top + 16, label, TextColour::Yellow);
-			if (row == 0) DrawString(r.left + 5, r.left + LABEL - 1, top + 40, GetString(STR_RD_DIST, active.distance / TILE_SIZE), TextColour::LightBlue);
+			DrawString(r.left + 5, r.left + LabelWidth() - 1, top + 4 + GetCharacterHeight(FontSize::Normal), label, TextColour::Yellow);
+			if (row == 0) DrawString(r.left + 5, r.left + LabelWidth() - 1, top + ScaleGUITrad(40), GetString(STR_RD_DIST, active.distance / TILE_SIZE), TextColour::LightBlue);
 			if (this->hover >= 0) {
 				auto a = point(active);
 				GfxDrawLine(a.x, top + 1, a.x, bottom, PC_WHITE);
@@ -772,74 +847,78 @@ struct RailDesignWindow : Window {
 };
 
 // clang-format off
-static constexpr std::initializer_list<NWidgetPart> _design_widgets={
- NWidget(NWID_HORIZONTAL),
-  NWidget(WWT_CLOSEBOX, Colours::DarkGreen),
-  NWidget(WWT_CAPTION, Colours::DarkGreen),SetStringTip(STR_RD_TITLE),
-  NWidget(WWT_DEFSIZEBOX, Colours::DarkGreen),
- EndContainer(),
- NWidget(WWT_PANEL, Colours::Grey),
-  NWidget(NWID_VERTICAL),SetPIP(4,2,4),SetPadding(4),
-			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
-				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_NEW), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_NEW),
-				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_NEXT), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_NEXT),
-				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_SAVE), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_SAVE),
-				NWidget(WWT_TEXTBTN, Colours::Yellow, WID_RD_PLACE), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_PLACE),
-				NWidget(WWT_TEXTBTN, Colours::Yellow, WID_RD_PICK), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_PICK, STR_RD_PICKTIP),
-				NWidget(WWT_PUSHTXTBTN, Colours::Red, WID_RD_DELETE), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_DELETE),
+static constexpr std::initializer_list<NWidgetPart> _design_widgets = {
+	NWidget(NWID_HORIZONTAL),
+		NWidget(WWT_CLOSEBOX, Colours::DarkGreen),
+		NWidget(WWT_CAPTION, Colours::DarkGreen), SetStringTip(STR_RD_TITLE),
+		NWidget(WWT_DEFSIZEBOX, Colours::DarkGreen),
+	EndContainer(),
+	NWidget(WWT_PANEL, Colours::Grey),
+		NWidget(NWID_VERTICAL), SetPIP(4, 2, 4), SetPadding(4),
+			NWidget(NWID_HORIZONTAL),
+				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_NEW), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_NEW),
+				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_NEXT), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_NEXT),
+				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_SAVE), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_SAVE),
+				NWidget(WWT_TEXTBTN, Colours::Yellow, WID_RD_PLACE), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_PLACE),
+				NWidget(WWT_TEXTBTN, Colours::Yellow, WID_RD_PICK), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_PICK, STR_RD_PICKTIP),
+				NWidget(WWT_PUSHTXTBTN, Colours::Red, WID_RD_DELETE), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_DELETE),
 			EndContainer(),
-			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_WIDTH), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_WIDTH, STR_RD_TIP),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_GAP), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_GAP, STR_RD_TIP),
-				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_LANE), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_LANE, STR_RD_TIP),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_RISE), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_RISE, STR_RD_TIP),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_ZOOMX), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_ZOOMX),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_ZOOMY), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_ZOOMY, STR_RD_DRAG),
+			NWidget(NWID_HORIZONTAL),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_WIDTH), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_WIDTH, STR_RD_TIP),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_GAP), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_GAP, STR_RD_TIP),
+				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_LANE), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_LANE, STR_RD_TIP),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_RISE), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_RISE, STR_RD_TIP),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_ZOOMX), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_ZOOMX),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_ZOOMY), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_ZOOMY, STR_RD_DRAG),
 			EndContainer(),
-   NWidget(WWT_EMPTY, Colours::Invalid,WID_RD_CANVAS),SetMinimalSize(528,PANEL),SetFill(1,1),SetStringTip(STR_NULL),
-			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_SHAPE), SetMinimalSize(73, 20), SetFill(1, 1), SetStringTip(STR_RD_SHAPE, STR_RD_TIP),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_LEFT), SetMinimalSize(73, 20), SetFill(1, 1), SetStringTip(STR_RD_LEFT),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_LENGTH), SetMinimalSize(73, 20), SetFill(1, 1), SetStringTip(STR_RD_LENGTH, STR_RD_TIP),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_RADIUS), SetMinimalSize(73, 20), SetFill(1, 1), SetStringTip(STR_RD_RADIUS, STR_RD_TIP),
-				NWidget(WWT_TEXTBTN, Colours::Yellow, WID_RD_LOCK), SetMinimalSize(73, 20), SetFill(1, 1), SetStringTip(STR_RD_LOCK),
+			NWidget(NWID_HORIZONTAL),
+				NWidget(WWT_EMPTY, Colours::Invalid, WID_RD_CANVAS), SetMinimalSize(0, 80), SetFill(1, 1), SetResize(1, 1), SetScrollbar(WID_RD_SCROLLBAR),
+				NWidget(NWID_VSCROLLBAR, Colours::Grey, WID_RD_SCROLLBAR),
 			EndContainer(),
-			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_ADD), SetMinimalSize(46, 20), SetFill(1, 1), SetStringTip(STR_RD_ADD),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_SPLIT), SetMinimalSize(46, 20), SetFill(1, 1), SetStringTip(STR_RD_SPLIT),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_MERGE), SetMinimalSize(46, 20), SetFill(1, 1), SetStringTip(STR_RD_MERGE),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_RAISE), SetMinimalSize(46, 20), SetFill(1, 1), SetStringTip(STR_RD_RAISE),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_LOWER), SetMinimalSize(46, 20), SetFill(1, 1), SetStringTip(STR_RD_LOWER),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_FLAT), SetMinimalSize(46, 20), SetFill(1, 1), SetStringTip(STR_RD_FLAT),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_FIT), SetMinimalSize(46, 20), SetFill(1, 1), SetStringTip(STR_RD_FIT),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_SMOOTH), SetMinimalSize(46, 20), SetFill(1, 1), SetStringTip(STR_RD_SMOOTH),
+			NWidget(NWID_HORIZONTAL),
+				NWidget(WWT_DROPDOWN, Colours::LightBlue, WID_RD_SHAPE), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_SHAPE, STR_RD_SHAPETIP),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_LEFT), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_LEFT),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_LENGTH), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_LENGTH, STR_RD_TIP),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_RADIUS), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_RADIUS, STR_RD_TIP),
+				NWidget(WWT_TEXTBTN, Colours::Yellow, WID_RD_LOCK), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_LOCK),
 			EndContainer(),
-   NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
-    NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_STOCK), SetMinimalSize(170, 20), SetFill(1, 1), SetStringTip(STR_RD_STOCK),
-    NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_STAGE), SetMinimalSize(170, 20), SetFill(1, 1), SetStringTip(STR_RD_STAGE, STR_RD_STAGETIP),
-   EndContainer(),
-   NWidget(WWT_EMPTY, Colours::Invalid,WID_RD_STATUS),SetMinimalSize(528,52),SetFill(1,1),
-			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
-				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_SLOT), SetMinimalSize(52, 20), SetFill(1, 1), SetStringTip(STR_RD_SLOT, STR_RD_TIP),
-				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_STORE), SetMinimalSize(52, 20), SetFill(1, 1), SetStringTip(STR_RD_STORE),
-				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_LOAD), SetMinimalSize(52, 20), SetFill(1, 1), SetStringTip(STR_RD_LOAD),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_ROTATE), SetMinimalSize(52, 20), SetFill(1, 1), SetStringTip(STR_RD_ROTATE),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_MX), SetMinimalSize(52, 20), SetFill(1, 1), SetStringTip(STR_RD_MX),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_MY), SetMinimalSize(52, 20), SetFill(1, 1), SetStringTip(STR_RD_MY),
-				NWidget(WWT_TEXTBTN, Colours::Grey, WID_RD_TRAFFIC), SetMinimalSize(52, 20), SetFill(1, 1), SetStringTip(STR_RD_TRAFFIC, STR_RD_RULE),
+			NWidget(NWID_HORIZONTAL),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_ADD), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_ADD),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_SPLIT), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_SPLIT),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_MERGE), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_MERGE),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_RAISE), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_RAISE),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_LOWER), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_LOWER),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_FLAT), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_FLAT),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_FIT), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_FIT),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_SMOOTH), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_SMOOTH),
 			EndContainer(),
-			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
-				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_REFRESH), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_REFRESH),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_DETACH), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_DETACH),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_EASE), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_EASE),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_UNDO), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_UNDO),
-				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_REDO), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_REDO),
-				NWidget(WWT_PUSHTXTBTN, Colours::Green, WID_RD_BUILD), SetMinimalSize(61, 20), SetFill(1, 1), SetStringTip(STR_RD_BUILD),
+			NWidget(NWID_HORIZONTAL),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_STOCK), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_STOCK),
+				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_STAGE), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_STAGE, STR_RD_STAGETIP),
 			EndContainer(),
-  EndContainer(),
- EndContainer(),
+			NWidget(WWT_EMPTY, Colours::Invalid, WID_RD_STATUS), SetMinimalSize(0, 50), SetFill(1, 1), SetResize(1, 0),
+			NWidget(NWID_HORIZONTAL),
+				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_SLOT), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_SLOT, STR_RD_TIP),
+				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_STORE), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_STORE),
+				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_LOAD), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_LOAD),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_ROTATE), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_ROTATE),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_MX), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_MX),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_MY), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_MY),
+				NWidget(WWT_TEXTBTN, Colours::Grey, WID_RD_TRAFFIC), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_TRAFFIC, STR_RD_RULE),
+			EndContainer(),
+			NWidget(NWID_HORIZONTAL),
+				NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RD_REFRESH), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_REFRESH),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_DETACH), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_DETACH),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_EASE), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_EASE),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_UNDO), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_UNDO),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RD_REDO), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_REDO),
+				NWidget(WWT_PUSHTXTBTN, Colours::Green, WID_RD_BUILD), SetMinimalSize(0, 18), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_RD_BUILD),
+				NWidget(WWT_RESIZEBOX, Colours::Grey), SetFill(0, 1),
+			EndContainer(),
+		EndContainer(),
+	EndContainer(),
 };
-static WindowDesc _design_desc(WindowPosition::Automatic,"rail_design",0,0,WindowClass::UndergroundRail,WindowClass::BuildToolbar,WindowDefaultFlag::Construction,_design_widgets);
+static WindowDesc _design_desc(WindowPosition::Automatic, "rail_design", 550, 610, WindowClass::UndergroundRail, WindowClass::BuildToolbar, WindowDefaultFlag::Construction, _design_widgets);
 // clang-format on
 } // namespace
 

@@ -470,9 +470,20 @@ struct BuildRailToolbarWindow : Window {
 
 	/** List of widgets to be disabled if infrastructure limit prevents building. */
 	static inline const std::initializer_list<WidgetID> can_build_widgets = {
-		WID_RAT_BUILD_NS, WID_RAT_BUILD_X, WID_RAT_BUILD_EW, WID_RAT_BUILD_Y, WID_RAT_AUTORAIL,
-		WID_RAT_BUILD_DEPOT, WID_RAT_BUILD_WAYPOINT, WID_RAT_BUILD_STATION, WID_RAT_BUILD_SIGNALS,
-		WID_RAT_BUILD_BRIDGE, WID_RAT_BUILD_TUNNEL, WID_RAT_UNDERGROUND, WID_RAT_CONVERT_RAIL,
+		WID_RAT_BUILD_NS,
+		WID_RAT_BUILD_X,
+		WID_RAT_BUILD_EW,
+		WID_RAT_BUILD_Y,
+		WID_RAT_AUTORAIL,
+		WID_RAT_BUILD_DEPOT,
+		WID_RAT_BUILD_WAYPOINT,
+		WID_RAT_BUILD_STATION,
+		WID_RAT_BUILD_SIGNALS,
+		WID_RAT_BUILD_BRIDGE,
+		WID_RAT_BUILD_TUNNEL,
+		WID_RAT_UNDERGROUND,
+		WID_RAT_DESIGN,
+		WID_RAT_CONVERT_RAIL,
 	};
 
 	void OnInvalidateData([[maybe_unused]] int data = 0, [[maybe_unused]] bool gui_scope = true) override
@@ -638,6 +649,10 @@ struct BuildRailToolbarWindow : Window {
 	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
 	{
 		if (widget < WID_RAT_BUILD_NS) return;
+		if (widget == WID_RAT_DESIGN) {
+			ShowRailDesign();
+			return;
+		}
 		if (widget == WID_RAT_UNDERGROUND) {
 			ShowUndergroundRailWindow();
 			return;
@@ -687,10 +702,6 @@ struct BuildRailToolbarWindow : Window {
 
 	EventState OnHotkey(int hotkey) override
 	{
-		if (hotkey == 1802) {
-			ShowRailDesign();
-			return EventState::Handled;
-		}
 		if (hotkey == 1801) {
 			ShowInvestmentWindow();
 			return EventState::Handled;
@@ -925,7 +936,7 @@ struct BuildRailToolbarWindow : Window {
 		Hotkey('S', "signal", WID_RAT_BUILD_SIGNALS),
 		Hotkey('B', "bridge", WID_RAT_BUILD_BRIDGE),
 		Hotkey('T', "tunnel", WID_RAT_BUILD_TUNNEL),
-		Hotkey('D' | WKC_SHIFT | WKC_GLOBAL_HOTKEY, "rail_design", 1802),
+		Hotkey('D' | WKC_SHIFT | WKC_GLOBAL_HOTKEY, "rail_design", WID_RAT_DESIGN),
 		Hotkey('P' | WKC_SHIFT | WKC_GLOBAL_HOTKEY, "projects", 1801),
 		Hotkey('M' | WKC_SHIFT | WKC_GLOBAL_HOTKEY, "mainlines", 1800),
 		Hotkey('U' | WKC_SHIFT | WKC_GLOBAL_HOTKEY, "underground", WID_RAT_UNDERGROUND),
@@ -939,6 +950,7 @@ struct BuildRailToolbarWindow : Window {
 	// clang-format on
 };
 
+// clang-format off
 static constexpr std::initializer_list<NWidgetPart> _nested_build_rail_widgets = {
 	NWidget(NWID_HORIZONTAL),
 		NWidget(WWT_CLOSEBOX, Colours::DarkGreen),
@@ -973,6 +985,8 @@ static constexpr std::initializer_list<NWidgetPart> _nested_build_rail_widgets =
 						SetFill(0, 1), SetToolbarMinimalSize(2), SetSpriteTip(SPR_IMG_BRIDGE, STR_RAIL_TOOLBAR_TOOLTIP_BUILD_RAILROAD_BRIDGE),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_BUILD_TUNNEL),
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_IMG_TUNNEL_RAIL, STR_RAIL_TOOLBAR_TOOLTIP_BUILD_RAILROAD_TUNNEL),
+		NWidget(WWT_PUSHTXTBTN, Colours::LightBlue, WID_RAT_DESIGN),
+						SetFill(0, 1), SetToolbarMinimalSize(2), SetStringTip(STR_RD_OPEN, STR_RD_OPENTIP),
 		NWidget(WWT_PUSHTXTBTN, Colours::DarkGreen, WID_RAT_UNDERGROUND),
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetStringTip(STR_UNDERGROUND_BUTTON, STR_UNDERGROUND_TIP),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_REMOVE),
@@ -981,6 +995,7 @@ static constexpr std::initializer_list<NWidgetPart> _nested_build_rail_widgets =
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_IMG_CONVERT_RAIL, STR_RAIL_TOOLBAR_TOOLTIP_CONVERT_RAIL),
 	EndContainer(),
 };
+// clang-format on
 
 /** Window definition for the rail toolbar. */
 static WindowDesc _build_rail_desc(

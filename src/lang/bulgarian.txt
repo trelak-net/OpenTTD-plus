@@ -3168,9 +3168,9 @@ STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS                 :централ�
 STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND                   :Земя, притежавана от компанията
 
 # About OpenTTD window
-STR_ABOUT_OPENTTD                                               :{WHITE}Относно OpenTTD
+STR_ABOUT_OPENTTD                                               :{WHITE}Относно OpenTTD++
 STR_ABOUT_ORIGINAL_COPYRIGHT                                    :{BLACK}Авторски права {COPYRIGHT} 1995 Крис Сойер (Chris Sawyer), Всички права са запазени
-STR_ABOUT_VERSION                                               :{BLACK}OpenTTD версия {REV}
+STR_ABOUT_VERSION                                               :{BLACK}OpenTTD++ версия {REV}
 STR_ABOUT_COPYRIGHT_OPENTTD                                     :{BLACK}OpenTTD {COPYRIGHT}2002-{STRING} The OpenTTD team
 
 # Framerate display window

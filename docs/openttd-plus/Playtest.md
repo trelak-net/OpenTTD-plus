@@ -1,33 +1,43 @@
 # OpenTTD++ playtest
 
+The first playtest covered the start screen and the steps to [build a curve with the mouse](M6.md#build-a-curve-with-the-mouse).
+
 ## PT-001 · Show OpenTTD++ in the game version
 
-The version shown at startup begins with `OpenTTD 2026…`. Use `OpenTTD++` as the game name and keep the generated build identifier.
+The version used to start with `OpenTTD 2026…`. The start screen, window title and version output now use `OpenTTD++` and keep the generated build identifier.
 
-- [ ] Start the game and verify that the version reads `OpenTTD++` followed by the current build identifier.
+- [x] Check the [start screen](Playtest/intro.png) and the window title. Both show the game name followed by the build identifier.
 
 ## PT-002 · Add both plus signs to the start screen logo
 
-The start screen logo reads `OPEN TTD`. Add two plus signs after the final `D` in the same style as the lettering.
+The logo used to end at the last `D`. The game now centres the letters and two gold plus signs above the menu.
 
-- [ ] Start the game and verify that the logo reads `OPEN TTD++` with both plus signs fully visible.
+- [x] Check that both plus signs are visible at 1280 × 800 (100%), 1280 × 720 (150%) and 2560 × 1371 (200%).
+
+[![Start screen with the OpenTTD++ logo and version](Playtest/intro.png)](Playtest/intro.png)
 
 ## PT-003 · Fit the Rail Design window on the screen
 
-The Rail Design window extends beyond the edge of the screen when it opens. The player cannot resize it to fit. Use the available game area and the current interface scale to set the initial window size. Keep the resize handle within reach.
+The editor used to extend below the screen. It now adjusts to the available area when it opens and when the game window changes size. The chart area has its own scrollbar. The controls stay in place when the charts scroll.
 
-- [ ] Press `Shift+D` at the affected resolution and interface scale. Verify that the whole window fits inside the game area when it opens.
-- [ ] Make the window smaller and verify that the player can still reach all controls, including **Build**.
+- [x] Open the editor with **Shift+D** at 2560 × 1371 (200%). Select a start tile and build a 90° curve.
+- [x] At 1280 × 720 (150%), drag the lower right corner to make the editor smaller. Scroll the charts with the mouse wheel. Click **Build**. The game charged £600 for the eight tiles in the [preview](Playtest/preview.png).
+- [x] At 100% scale, reduce the game window from 1280 × 800 to 640 × 480 with the editor open. Check that the map, resize handle and **Build** button are still visible.
 
 ## PT-004 · Open Rail Design from the railway construction toolbar
 
-The player has to know the `Shift+D` shortcut to open Rail Design directly. Add a visible **Rail Design** button to the railway construction toolbar. Keep the keyboard shortcut.
+The blue **Design** button (**Projektuj** in Polish) opens the editor next to the map.
 
-- [ ] Open the railway construction toolbar and click **Rail Design** using only the mouse. Verify that the editor opens.
-- [ ] Close the editor and press `Shift+D`. Verify that the same editor opens.
+- [x] Use only the mouse to open the railway construction toolbar and click **Design**.
+- [x] Open the same editor with **Shift+D**.
 
 ## PT-005 · Make the curve selector easy to find
 
-The player opened Rail Design but could not find how to create a curve. The shape button shows only the current shape, initially **Straight**. Make it clear that this button also selects curves.
+The old button showed only the current shape. The [**Straight / Curves** menu](Playtest/curves.png) lists the available shapes and angles.
 
-- [ ] Start a new design. Verify that a first-time player can find the shape selector, select a 45° or 90° curve and see the preview before construction.
+- [x] Start a new design, click a clear tile and select a curve. Check the preview on the plan and the map before construction.
+- [x] Build a [45° curve](Playtest/built.png) with the Polish controls and a [90° curve](Playtest/preview.png) with the English controls.
+
+## Regression checks
+
+CTest passed all 108 tests in Debug and all 108 tests in Release. The interface checks used separate game configurations, virtual displays and copies of the test map.

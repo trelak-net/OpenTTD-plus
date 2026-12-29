@@ -2422,9 +2422,9 @@ STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS                 :Ibu pejabat sya
 STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND                   :Tanah dimiliki syarikat
 
 # About OpenTTD window
-STR_ABOUT_OPENTTD                                               :{WHITE}Tentang OpenTTD
+STR_ABOUT_OPENTTD                                               :{WHITE}Tentang OpenTTD++
 STR_ABOUT_ORIGINAL_COPYRIGHT                                    :{BLACK}Hakcipta Asal {COPYRIGHT} 1995 Chris Sawyer, Hakcipta terpelihara
-STR_ABOUT_VERSION                                               :{BLACK}OpenTTD versi {REV}
+STR_ABOUT_VERSION                                               :{BLACK}OpenTTD++ versi {REV}
 STR_ABOUT_COPYRIGHT_OPENTTD                                     :{BLACK}OpenTTD {COPYRIGHT}2002-{STRING} The OpenTTD team
 
 # Framerate display window

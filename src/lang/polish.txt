@@ -2655,8 +2655,8 @@ STR_VIDEO_DRIVER_ERROR_NO_HARDWARE_ACCELERATION                 :nie znaleziono 
 STR_VIDEO_DRIVER_ERROR_HARDWARE_ACCELERATION_CRASH              :sterownik GPU spowodował awarię gry. Wyłączono przyspieszenie sprzętowe
 
 # Intro window
-STR_INTRO_CAPTION                                               :{WHITE}OpenTTD
-STR_INTRO_VERSION                                               :OpenTTD {REV}
+STR_INTRO_CAPTION                                               :{WHITE}OpenTTD++
+STR_INTRO_VERSION                                               :OpenTTD++ {REV}
 
 STR_INTRO_NEW_GAME                                              :{BLACK}Nowa Gra
 STR_INTRO_LOAD_GAME                                             :{BLACK}Wczytaj Grę
@@ -3718,9 +3718,9 @@ STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS                 :Siedziba firmy
 STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND                   :Teren w posiadaniu firmy
 
 # About OpenTTD window
-STR_ABOUT_OPENTTD                                               :{WHITE}OpenTTD
+STR_ABOUT_OPENTTD                                               :{WHITE}OpenTTD++
 STR_ABOUT_ORIGINAL_COPYRIGHT                                    :{BLACK}Pierwotne prawa autorskie {COPYRIGHT} 1995 Chris Sawyer, Wszelkie prawa zastrzeżone
-STR_ABOUT_VERSION                                               :{BLACK}OpenTTD wersja {REV}
+STR_ABOUT_VERSION                                               :{BLACK}OpenTTD++ wersja {REV}
 STR_ABOUT_COPYRIGHT_OPENTTD                                     :{BLACK}OpenTTD {COPYRIGHT}2002-{STRING} Zespół OpenTTD
 
 # Framerate display window
@@ -6604,21 +6604,21 @@ STR_ALIGNMENT_FLAT                                              :{BLACK}Poziomo
 STR_ALIGNMENT_HINT                                              :Wskaż początek lub odcinek z portalami.
 STR_ALIGNMENT_DETAILS                                           :Długość {STRING}   •   Z {STRING} do {STRING}   •   Δ {STRING}
 STR_ALIGNMENT_DETAILS_EMPTY                                     :Wybierz spadek, kierunek, długość i promień.
-STR_ALIGNMENT_LINE                                              :{BLACK}Prosta
-STR_ALIGNMENT_ARC45                                             :{BLACK}Łuk 45°
-STR_ALIGNMENT_ARC90                                             :{BLACK}Łuk 90°
-STR_ALIGNMENT_ARC135                                            :{BLACK}Łuk 135°
-STR_ALIGNMENT_ARC180                                            :{BLACK}Łuk 180°
-STR_ALIGNMENT_S                                                 :{BLACK}Eska
-STR_ALIGNMENT_CROSSING                                          :{BLACK}Skrzyżowanie
-STR_ALIGNMENT_CLASSIC                                           :{BLACK}Klasyczny
-STR_ALIGNMENT_TURN_LEFT                                         :{BLACK}Rozjazd lewy
-STR_ALIGNMENT_TURN_RIGHT                                        :{BLACK}Rozjazd prawy
-STR_ALIGNMENT_Y                                                 :{BLACK}Symetryczny Y
-STR_ALIGNMENT_INNER                                             :{BLACK}Łukowy wewn.
-STR_ALIGNMENT_OUTER                                             :{BLACK}Łukowy zewn.
-STR_ALIGNMENT_THREE_WAY                                         :{BLACK}Trójdrożny
-STR_ALIGNMENT_SLIP                                              :{BLACK}Angielski
+STR_ALIGNMENT_LINE                                              :Prosta
+STR_ALIGNMENT_ARC45                                             :Łuk 45°
+STR_ALIGNMENT_ARC90                                             :Łuk 90°
+STR_ALIGNMENT_ARC135                                            :Łuk 135°
+STR_ALIGNMENT_ARC180                                            :Łuk 180°
+STR_ALIGNMENT_S                                                 :Eska
+STR_ALIGNMENT_CROSSING                                          :Skrzyżowanie
+STR_ALIGNMENT_CLASSIC                                           :Klasyczny
+STR_ALIGNMENT_TURN_LEFT                                         :Rozjazd lewy
+STR_ALIGNMENT_TURN_RIGHT                                        :Rozjazd prawy
+STR_ALIGNMENT_Y                                                 :Symetryczny Y
+STR_ALIGNMENT_INNER                                             :Łukowy wewn.
+STR_ALIGNMENT_OUTER                                             :Łukowy zewn.
+STR_ALIGNMENT_THREE_WAY                                         :Trójdrożny
+STR_ALIGNMENT_SLIP                                              :Angielski
 STR_URBAN_BUILD                                                 :{BLACK}Dworzec
 STR_URBAN_TOOLTIP                                               :{BLACK}Zbuduj dworzec na 12 polach poziomego toru. Kolej wymaga portali, metro oddzielnego toru. Ctrl dodaje rozjazd trójdrożny.
 STR_URBAN_REMOVE                                                :{BLACK}Usuń dworzec
@@ -6771,7 +6771,7 @@ STR_RD_WIDTH                                                    :{BLACK}Tory {NU
 STR_RD_GAP                                                      :{BLACK}Rozstaw {NUM}
 STR_RD_LENGTH                                                   :{BLACK}Długość {NUM}
 STR_RD_RADIUS                                                   :{BLACK}Promień {NUM}
-STR_RD_SHAPE                                                    :{BLACK}Geometria
+STR_RD_SHAPE                                                    :{BLACK}Prosta / łuki
 STR_RD_LEFT                                                     :{BLACK}Skręt w lewo
 STR_RD_RIGHT                                                    :{BLACK}Skręt w prawo
 STR_RD_FLAT                                                     :{BLACK}Wypłaszcz
@@ -6823,6 +6823,8 @@ STR_RD_PICKTIP                                                  :{BLACK}Skopiuj 
 STR_RD_DIST                                                     :{NUM} pól
 STR_RD_ALIGN                                                    :{BLACK}Dostosuj
 STR_RD_STOCK                                                    :{BLACK}Gotowe wzory
+STR_RD_OPENTIP                                                  :{BLACK}Otwórz projektowanie linii, aby narysować proste i łuki (Shift+D).
+STR_RD_SHAPETIP                                                 :{BLACK}Wybierz prostą, łuk, skrzyżowanie lub rozjazd.
 STR_URBAN_TERMINAL                                              :Brak przejazdu przez stację końcową
 STR_URBAN_LENGTH                                                :Skład za długi na postój pod ziemią (12 pól)
 STR_URBAN_PATH                                                  :Oczekiwanie na oba sektory i wolny wyjazd

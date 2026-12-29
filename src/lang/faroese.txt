@@ -2418,9 +2418,9 @@ STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS                 :Fyritøku høvu
 STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND                   :Ogn hjá fyritøku
 
 # About OpenTTD window
-STR_ABOUT_OPENTTD                                               :{WHITE}Um OpenTTD
+STR_ABOUT_OPENTTD                                               :{WHITE}Um OpenTTD++
 STR_ABOUT_ORIGINAL_COPYRIGHT                                    :{BLACK}Upprunalig upphavsrættindi {COPYRIGHT} 1995 Chris Sawyer, Øll rættindi umbiðin
-STR_ABOUT_VERSION                                               :{BLACK}OpenTTD útgáva {REV}
+STR_ABOUT_VERSION                                               :{BLACK}OpenTTD++ útgáva {REV}
 STR_ABOUT_COPYRIGHT_OPENTTD                                     :{BLACK}OpenTTD {COPYRIGHT} 2002-{STRING} OpenTTD toymi
 
 # Framerate display window

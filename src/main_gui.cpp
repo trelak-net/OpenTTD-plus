@@ -205,6 +205,42 @@ enum GlobalHotKeys : int32_t {
 	GHK_CLOSE_ERROR,
 };
 
+/** Extend the gold title with two bevelled plus signs at the same sprite zoom. */
+static void DrawGameTitle(int width)
+{
+	static constexpr SpriteID letters[] = {SPR_OTTD_O, SPR_OTTD_P, SPR_OTTD_E, SPR_OTTD_N, SPR_OTTD_T, SPR_OTTD_T, SPR_OTTD_D};
+	const Window *menu = FindWindowById(WindowClass::SelectGame, 0);
+	int space = menu != nullptr ? menu->top : ScaleGUITrad(100);
+	ZoomLevel zoom = _gui_zoom;
+	while (zoom < ZoomLevel::Normal && (width < UnScaleByZoom(320 * ZOOM_BASE, zoom) || space < UnScaleByZoom(40 * ZOOM_BASE, zoom))) ++zoom;
+	const int unit = UnScaleByZoom(ZOOM_BASE, zoom);
+	const int gap = 10 * unit;
+	const int side = 24 * unit;
+	int title_width = 2 * side + (std::size(letters) + 1) * gap;
+	for (SpriteID letter : letters) title_width += GetSpriteSize(letter, nullptr, zoom).width;
+
+	int x = (width - title_width) / 2;
+	const int y = std::clamp((space - static_cast<int>(GetSpriteSize(SPR_OTTD_D, nullptr, zoom).height)) / 2, 0, ScaleGUITrad(50));
+	for (SpriteID letter : letters) {
+		DrawSprite(letter, PAL_NONE, x, y, nullptr, zoom);
+		x += GetSpriteSize(letter, nullptr, zoom).width + gap;
+	}
+
+	for (int i = 0; i < 2; ++i) {
+		auto cross = [&](int offset, PixelColour colour) {
+			int left = x + offset * unit, top = y + (6 + offset) * unit;
+			GfxFillRect(left + 9 * unit, top, left + 15 * unit - 1, top + side - 1, colour);
+			GfxFillRect(left, top + 9 * unit, left + side - 1, top + 15 * unit - 1, colour);
+		};
+		cross(2, PixelColour{0x46});
+		cross(1, PixelColour{0x36});
+		cross(0, PixelColour{0xC5});
+		GfxFillRect(x + 10 * unit, y + 7 * unit, x + 15 * unit - 1, y + 30 * unit - 1, PixelColour{0xC3});
+		GfxFillRect(x + unit, y + 16 * unit, x + side - 1, y + 21 * unit - 1, PixelColour{0xC3});
+		x += side + gap;
+	}
+}
+
 struct MainWindow : Window
 {
 	MainWindow(WindowDesc &desc) : Window(desc)
@@ -252,19 +288,7 @@ struct MainWindow : Window
 	{
 		this->DrawWidgets();
 		if (_game_mode == GameMode::Menu) {
-			static const std::initializer_list<SpriteID> title_sprites = {SPR_OTTD_O, SPR_OTTD_P, SPR_OTTD_E, SPR_OTTD_N, SPR_OTTD_T, SPR_OTTD_T, SPR_OTTD_D};
-			uint letter_spacing = ScaleGUITrad(10);
-			int name_width = static_cast<int>(std::size(title_sprites) - 1) * letter_spacing;
-
-			for (const SpriteID &sprite : title_sprites) {
-				name_width += GetSpriteSize(sprite).width;
-			}
-			int off_x = (this->width - name_width) / 2;
-
-			for (const SpriteID &sprite : title_sprites) {
-				DrawSprite(sprite, PAL_NONE, off_x, ScaleGUITrad(50));
-				off_x += GetSpriteSize(sprite).width + letter_spacing;
-			}
+			DrawGameTitle(this->width);
 
 			int text_y = this->height - GetCharacterHeight(FontSize::Normal) * 2;
 			DrawString(0, this->width - 1, text_y, STR_INTRO_VERSION, TextColour::White, {AlignmentH::Centre, AlignmentV::Middle});
