@@ -58,3 +58,17 @@ The three tests ran at 1280 × 720 with the interface scale set to 150%. Each sa
 | Build a straight and a 90° curve, then change the radius from 5 to 6 | The editor kept the second leg selected. The [preview](Playtest/change.png) highlighted the changed curve. The straight remained visible. |
 | Click **Undo**, **Redo** and **Upgrade** | The preview cleared, returned and cleared again. The new curve stayed visible. |
 | Run `m2_alignment` and `m6_design` | The geometry checks cover the gauge and direction of the sleepers. The design checks cover retained sections after loading and after an edit to both tracks. |
+
+## PT-007 · Match conventional track on the map
+
+The new curve has a wider, lighter ballast bed and brighter rails than the adjoining conventional track. The difference in pixel size becomes clear at maximum zoom.
+
+- [ ] Match the rail spacing, steel, sleepers and ballast of the standard railway at the tangent points.
+- [ ] Inspect a straight, a 90° turn and parallel curves at multiple zoom levels, including the point where a conventional track continues past a curve.
+
+## PT-008 · Follow the track with the railway fence
+
+The fence alongside a conventional track crosses the new curve. The new track has no matching fence.
+
+- [ ] Follow the outside edges of surface track with posts and wires. Check the spacing and colours next to conventional track.
+- [ ] Keep fences clear of rails and the gap between adjacent tracks. Check the junction, both sides of a curve and the full detail setting.
