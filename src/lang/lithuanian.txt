@@ -3276,9 +3276,9 @@ STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS                 :Kompanijos būs
 STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND                   :Kompanijos žemė
 
 # About OpenTTD window
-STR_ABOUT_OPENTTD                                               :{WHITE}Apie OpenTTD
+STR_ABOUT_OPENTTD                                               :{WHITE}Apie OpenTTD++
 STR_ABOUT_ORIGINAL_COPYRIGHT                                    :{BLACK}Pradinės versijos teisės priklauso {COPYRIGHT} 1995 Chris Sawyer, Visos teisės saugomos
-STR_ABOUT_VERSION                                               :{BLACK}OpenTTD versija {REV}
+STR_ABOUT_VERSION                                               :{BLACK}OpenTTD++ versija {REV}
 STR_ABOUT_COPYRIGHT_OPENTTD                                     :{BLACK}„OpenTTD“ {COPYRIGHT}2002-{STRING} „OpenTTD“ komanda
 
 # Framerate display window

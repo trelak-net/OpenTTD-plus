@@ -2021,7 +2021,7 @@ STR_CONFIG_ERROR_INVALID_BASE_MUSIC_NOT_FOUND                   :{WHITE}... מת
 STR_VIDEO_DRIVER_ERROR_NO_HARDWARE_ACCELERATION                 :{WHITE}... לא נמצא כרטיס מסך תואם, האצת חומרה מושבתת
 
 # Intro window
-STR_INTRO_CAPTION                                               :{WHITE}OpenTTD
+STR_INTRO_CAPTION                                               :{WHITE}OpenTTD++
 
 STR_INTRO_NEW_GAME                                              :{BLACK}משחק חדש
 STR_INTRO_LOAD_GAME                                             :{BLACK}טען משחק
@@ -2956,9 +2956,9 @@ STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS                 :מטה החבר
 STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND                   :שטח בבעלות חברה
 
 # About OpenTTD window
-STR_ABOUT_OPENTTD                                               :{WHITE}אודות OpenTTD
+STR_ABOUT_OPENTTD                                               :{WHITE}אודות OpenTTD++
 STR_ABOUT_ORIGINAL_COPYRIGHT                                    :{BLACK}כל הזכויות שמורות , {COPYRIGHT}1995 כריס סויר - זכויות יוצרים מקוריות
-STR_ABOUT_VERSION                                               :{BLACK}{REV} גירסה , OpenTTD
+STR_ABOUT_VERSION                                               :{BLACK}{REV} גירסה , OpenTTD++
 STR_ABOUT_COPYRIGHT_OPENTTD                                     :{BLACK}OpenTTD {COPYRIGHT}2002-{STRING} The OpenTTD team
 
 # Framerate display window

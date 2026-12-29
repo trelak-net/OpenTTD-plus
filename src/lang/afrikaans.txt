@@ -2703,9 +2703,9 @@ STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS                 :Maatskappy Hoof
 STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND                   :Maatskappy-besitte land
 
 # About OpenTTD window
-STR_ABOUT_OPENTTD                                               :{WHITE}Oor OpenTTD
+STR_ABOUT_OPENTTD                                               :{WHITE}Oor OpenTTD++
 STR_ABOUT_ORIGINAL_COPYRIGHT                                    :{BLACK}Oorspronklike kopiereg {COPYRIGHT} 1995 Chris Sawyer, Alle regte voorbehou
-STR_ABOUT_VERSION                                               :{BLACK}OpenTTD uitgawe {REV}
+STR_ABOUT_VERSION                                               :{BLACK}OpenTTD++ uitgawe {REV}
 STR_ABOUT_COPYRIGHT_OPENTTD                                     :{BLACK}OpenTTD {COPYRIGHT} 2002-{STRING} Die OpenTTD span
 
 # Framerate display window

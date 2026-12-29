@@ -2275,8 +2275,8 @@ STR_VIDEO_DRIVER_ERROR_NO_HARDWARE_ACCELERATION                 :yhteensopivaa g
 STR_VIDEO_DRIVER_ERROR_HARDWARE_ACCELERATION_CRASH              :Näytönohjaimen ajuri kaatoi pelin. Laitteistokiihdytys on poistettu käytöstä
 
 # Intro window
-STR_INTRO_CAPTION                                               :{WHITE}OpenTTD
-STR_INTRO_VERSION                                               :OpenTTD {REV}
+STR_INTRO_CAPTION                                               :{WHITE}OpenTTD++
+STR_INTRO_VERSION                                               :OpenTTD++ {REV}
 
 STR_INTRO_NEW_GAME                                              :{BLACK}Uusi peli
 STR_INTRO_LOAD_GAME                                             :{BLACK}Lataa peli
@@ -3338,9 +3338,9 @@ STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS                 :Yhtiön päära
 STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND                   :Yhtiön omistamaa maata
 
 # About OpenTTD window
-STR_ABOUT_OPENTTD                                               :{WHITE}Tietoja OpenTTD:stä
+STR_ABOUT_OPENTTD                                               :{WHITE}Tietoja OpenTTD++:stä
 STR_ABOUT_ORIGINAL_COPYRIGHT                                    :{BLACK}Alkuperäiset oikeudet {COPYRIGHT} 1995 Chris Sawyer, kaikki oikeudet pidätetään
-STR_ABOUT_VERSION                                               :{BLACK}OpenTTD-versio {REV}
+STR_ABOUT_VERSION                                               :{BLACK}OpenTTD++-versio {REV}
 STR_ABOUT_COPYRIGHT_OPENTTD                                     :{BLACK}OpenTTD {COPYRIGHT} 2002–{STRING} The OpenTTD team
 
 # Framerate display window

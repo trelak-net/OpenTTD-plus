@@ -2223,8 +2223,8 @@ STR_VIDEO_DRIVER_ERROR_NO_HARDWARE_ACCELERATION                 :{WHITE}... dim 
 STR_VIDEO_DRIVER_ERROR_HARDWARE_ACCELERATION_CRASH              :gyriant caledwedd graffig wedi chwalu'r gêm. Cyflymu caledwedd wedi'i analluogi
 
 # Intro window
-STR_INTRO_CAPTION                                               :{WHITE}OpenTTD
-STR_INTRO_VERSION                                               :OpenTTD {REV}
+STR_INTRO_CAPTION                                               :{WHITE}OpenTTD++
+STR_INTRO_VERSION                                               :OpenTTD++ {REV}
 
 STR_INTRO_NEW_GAME                                              :{BLACK}Gêm Newydd
 STR_INTRO_LOAD_GAME                                             :{BLACK}Llwytho Gêm
@@ -3279,9 +3279,9 @@ STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS                 :Pencadlys Cwmni
 STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND                   :Tir cwmni
 
 # About OpenTTD window
-STR_ABOUT_OPENTTD                                               :{WHITE}Gwybodaeth am OpenTTD
+STR_ABOUT_OPENTTD                                               :{WHITE}Gwybodaeth am OpenTTD++
 STR_ABOUT_ORIGINAL_COPYRIGHT                                    :{BLACK}Hawlfraint Wreiddiol {COPYRIGHT} 1995 Chris Sawyer, Holl cedwir pob hawl
-STR_ABOUT_VERSION                                               :{BLACK}fersiwn OpenTTD {REV}
+STR_ABOUT_VERSION                                               :{BLACK}fersiwn OpenTTD++ {REV}
 STR_ABOUT_COPYRIGHT_OPENTTD                                     :{BLACK}OpenTTD {COPYRIGHT}2002-{STRING} Y tîm OpenTTD
 
 # Framerate display window

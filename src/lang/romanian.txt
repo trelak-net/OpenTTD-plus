@@ -3183,9 +3183,9 @@ STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS                 :Sediu companie
 STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND                   :Teren în proprietatea unei companii
 
 # About OpenTTD window
-STR_ABOUT_OPENTTD                                               :{WHITE}Despre OpenTTD
+STR_ABOUT_OPENTTD                                               :{WHITE}Despre OpenTTD++
 STR_ABOUT_ORIGINAL_COPYRIGHT                                    :{BLACK}Copyright original {COPYRIGHT} 1995 Chris Sawyer, Toate drepturile rezervate
-STR_ABOUT_VERSION                                               :{BLACK}OpenTTD versiunea {REV}
+STR_ABOUT_VERSION                                               :{BLACK}OpenTTD++ versiunea {REV}
 STR_ABOUT_COPYRIGHT_OPENTTD                                     :{BLACK}OpenTTD {COPYRIGHT} 2002-{STRING} Echipa OpenTTD
 
 # Framerate display window

@@ -1189,7 +1189,7 @@ STR_LAI_OBJECT_DESCRIPTION_TRANSMITTER                          :Передат�
 STR_LAI_OBJECT_DESCRIPTION_LIGHTHOUSE                           :Маяк
 
 # About OpenTTD window
-STR_ABOUT_VERSION                                               :{BLACK}OpenTTD верси {REV}
+STR_ABOUT_VERSION                                               :{BLACK}OpenTTD++ верси {REV}
 
 # Framerate display window
 
