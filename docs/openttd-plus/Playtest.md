@@ -61,14 +61,27 @@ The three tests ran at 1280 × 720 with the interface scale set to 150%. Each sa
 
 ## PT-007 · Match conventional track on the map
 
-The new curve has a wider, lighter ballast bed and brighter rails than the adjoining conventional track. The difference in pixel size becomes clear at maximum zoom.
+At maximum zoom, the [original curve](Playtest/approach-before.png) had wider, brighter rails and a different pixel size. The [updated view](Playtest/approach-after.png) uses the base railway pixel scale. The surface renderer projects the rail spacing, sleepers and ballast along the curve.
 
-- [ ] Match the rail spacing, steel, sleepers and ballast of the standard railway at the tangent points.
-- [ ] Inspect a straight, a 90° turn and parallel curves at multiple zoom levels, including the point where a conventional track continues past a curve.
+- [x] Match the rail spacing, steel, sleepers and ballast of the standard railway at the tangent points.
+- [x] Inspect a straight, a 90° turn and parallel curves at multiple zoom levels, including the point where a conventional track continues past a curve.
 
 ## PT-008 · Follow the track with the railway fence
 
-The fence alongside a conventional track crosses the new curve. The new track has no matching fence.
+The conventional fence crossed the curve. The renderer now checks both sides of the boundary. It leaves space for the bend and keeps the fence on the far side of the straight. The [parallel tracks](Playtest/fenced-pair.png) share a perimeter. Turning off [full detail](Playtest/detail-off.png) hides both types of fence.
 
-- [ ] Follow the outside edges of surface track with posts and wires. Check the spacing and colours next to conventional track.
-- [ ] Keep fences clear of rails and the gap between adjacent tracks. Check the junction, both sides of a curve and the full detail setting.
+- [x] Follow the outside edges of surface track with posts and wires. Check the spacing and colours next to conventional track.
+- [x] Keep fences clear of rails and the gap between adjacent tracks. Check the junction, both sides of a curve and the full detail setting.
+
+### Repeat the surface checks
+
+Run these commands from the build directory with the [M0 test tools](M0.md#build-and-repeat). The example places a radius 5 curve and adds conventional rails at both ends. One straight continues past the bend.
+
+```sh
+sample=$(mktemp -d "$PWD/surface.XXXXXX")
+./openttd_m0 m11-create "$sample/before.sav" "$sample/base.sav"
+./openttd_m0 m6-surface "$sample/base.sav" "$sample/curve.sav"
+./openttd -X -x -c "$sample/openttd.cfg" -s null -m null -g "$sample/curve.sav"
+```
+
+The `m6_design` test checks the fence on both sides of the conventional track before saving and after loading. It also checks that the original track and ground type stay intact. The Debug and Release runs each passed all 108 tests. The same map area matched pixel for pixel in both builds at four zoom levels.

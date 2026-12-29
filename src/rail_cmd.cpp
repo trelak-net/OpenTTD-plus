@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "corridor.h"
+#include "surface_rail_gui.h"
 #include "bridge.h"
 #include "tilearea_type.h"
 #include "viewport_func.h"
@@ -1983,6 +1984,7 @@ static constexpr EnumIndexArray<FenceOffset, RailFenceOffset, RailFenceOffset::E
  */
 static void DrawTrackFence(const TileInfo *ti, const PalSpriteID &psid, uint num_sprites, RailFenceOffset rfo)
 {
+	if (ti->tileh == SLOPE_FLAT && SurfaceRailCrossesFence(ti->tile, rfo)) return;
 	int z = ti->z;
 	if (IsValidCorner(fence_offsets[rfo].height_ref)) {
 		z += GetSlopePixelZInCorner(RemoveHalftileSlope(ti->tileh), fence_offsets[rfo].height_ref);

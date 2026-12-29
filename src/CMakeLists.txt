@@ -588,6 +588,8 @@ add_files(
     corridor.h
     corridor.cpp
     corridor_gui.cpp
+    surface_rail_gui.cpp
+    surface_rail_gui.h
     underground_gui.cpp
     underground_gui.h
     vehicle.cpp

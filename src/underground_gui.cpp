@@ -18,7 +18,7 @@
 #include "underground_gui.h"
 #include "underground.h"
 #include "command_func.h"
-#include "core/random_func.hpp"
+#include "surface_rail_gui.h"
 #include "gfx_func.h"
 #include "landscape.h"
 #include "palette_func.h"
@@ -1067,100 +1067,6 @@ void UndergroundOverlay::Collect(TileIndex tile)
 	}
 }
 
-namespace {
-
-/** Project lateral offsets before rounding so the gauge follows the tangent through a curve. */
-struct RailCrossSection {
-	Point centre;
-	Point normal;
-	int scale;
-
-	RailCrossSection(const AlignmentPoint &p, ZoomLevel zoom) : scale(ScaleByZoom(AlignmentPoint::UNIT, zoom))
-	{
-		const auto n = p.Normal();
-		this->centre = RemapCoords(p.x, p.y, p.z16 * AlignmentPoint::UNIT * static_cast<int>(TILE_HEIGHT) / Z16_LEVEL);
-		this->normal = RemapCoords(n.x, n.y, 0);
-	}
-
-	Point At(int offset) const
-	{
-		return {RoundDivSU(this->centre.x + offset * this->normal.x, this->scale), RoundDivSU(this->centre.y + offset * this->normal.y, this->scale)};
-	}
-};
-
-/** Draw the installed track in layers. At turnouts the rails of both routes must stay visible. */
-void DrawSurfaceRail(const TrackAlignment &piece, ZoomLevel zoom, const Rect &rect)
-{
-	struct Span {
-		RailCrossSection a, b;
-	};
-	std::vector<Span> spans;
-	const int unit = UnScaleByZoom(ZOOM_BASE, zoom);
-	const Rect clip = rect.Expand(UnScaleByZoom(32 * ZOOM_BASE, zoom));
-	auto line = [](Point a, Point b, PixelColour colour, int width, int dy = 0) {
-		GfxDrawLine(a.x, a.y + dy, b.x, b.y + dy, colour, width);
-	};
-	for (const auto &path : piece.paths) {
-		/* The generator samples once per movement unit. Space the sleepers three units apart. */
-		for (size_t i = 0; i + 1 < path.size(); i += 3) {
-			const auto &p = path[i];
-			const auto &q = path[std::min(i + 3, path.size() - 1)];
-			if (p.z16 < GetTileZ(p.Tile()) * Z16_LEVEL || q.z16 < GetTileZ(q.Tile()) * Z16_LEVEL) continue;
-			const RailCrossSection a(p, zoom);
-			const Point centre = a.At(0);
-			if (i % 12 == 0 && p.z16 > GetTileMaxZ(p.Tile()) * Z16_LEVEL) {
-				const Point ground = RemapCoords2(p.X(), p.Y());
-				const Point foot{UnScaleByZoom(ground.x, zoom), UnScaleByZoom(ground.y, zoom)};
-				line(foot, centre, GREY_SCALE(4), UnScaleByZoom(6 * ZOOM_BASE, zoom));
-				line(foot, centre, GREY_SCALE(8), UnScaleByZoom(3 * ZOOM_BASE, zoom));
-			}
-			if (!clip.Contains(centre)) continue;
-			const RailCrossSection b(q, zoom);
-			if (piece.spec.platform) line(centre, b.At(0), PC_LIGHT_YELLOW, UnScaleByZoom(20 * ZOOM_BASE, zoom));
-			if (zoom > ZoomLevel::Detail) {
-				line(centre, b.At(0), GREY_SCALE(3), UnScaleByZoom(16 * ZOOM_BASE, zoom));
-				line(centre, b.At(0), PC_GREY, 1);
-				continue;
-			}
-			spans.push_back({a, b});
-		}
-	}
-
-	for (const auto &[a, b] : spans) {
-		const std::array bed{a.At(-5), a.At(5), b.At(5), b.At(-5)};
-		GfxFillPolygon(bed, GREY_SCALE(7));
-		for (int side : {-1, 1}) line(a.At(side * 5), b.At(side * 5), GREY_SCALE(5), unit);
-		if (zoom > ZoomLevel::Normal) continue;
-
-		/* Anchor the ballast texture to the track, independent of scrolling and game randomness. */
-		Randomizer gravel;
-		gravel.SetSeed(TileHash(a.centre.x, a.centre.y));
-		for (int offset = -5; offset <= 5; ++offset) {
-			const Point p = a.At(offset);
-			const Point q = b.At(offset);
-			for (int i = 0; i < 3; ++i) {
-				const uint32_t bits = gravel.Next();
-				const int t = GB(bits, 24, 8);
-				const int x = p.x + (q.x - p.x) * t / 256;
-				const int y = p.y + (q.y - p.y) * t / 256;
-				GfxFillRect(x, y, x + unit - 1, y + unit - 1, GREY_SCALE(4 + GB(bits, 15, 3)));
-			}
-		}
-	}
-	for (const auto &[a, b] : spans) {
-		line(a.At(-4), a.At(4), PixelColour{0x48}, UnScaleByZoom(3 * ZOOM_BASE, zoom));
-		line(a.At(-4), a.At(4), PixelColour{0x23}, unit, -unit);
-	}
-	for (int side : {-1, 1}) {
-		for (const auto &[a, b] : spans) line(a.At(side * 2), b.At(side * 2), GREY_SCALE(3), UnScaleByZoom(3 * ZOOM_BASE, zoom));
-		if (zoom < ZoomLevel::Normal) {
-			for (const auto &[a, b] : spans) line(a.At(side * 2), b.At(side * 2), GREY_SCALE(7), unit * 2, -unit / 2);
-		}
-		for (const auto &[a, b] : spans) line(a.At(side * 2), b.At(side * 2), GREY_SCALE(13), unit, -unit);
-	}
-}
-} // namespace
-
 /** Project the footprint onto the same surface tiles that the mouse picks. */
 void UndergroundOverlay::Draw(ZoomLevel zoom)
 {
@@ -1264,10 +1170,7 @@ void UndergroundOverlay::Draw(ZoomLevel zoom)
 	/* Draw complete paths from the sparse tile index. Draw the selected route last where branches overlap. */
 	auto draw_geometry = [&](const TrackAlignment &piece, bool preview) {
 		const auto &s = piece.spec;
-		if (surface && s.way == AlignmentWay::Rail) {
-			DrawSurfaceRail(piece, zoom, rect);
-			return;
-		}
+		if (surface && s.way == AlignmentWay::Rail) return;
 		const bool active = piece.InLevel(this->z16);
 		if (!preview && !active && !surface && this->view != UndergroundView::XRay) return;
 		if (const auto *block = _underground_rail.Get(s.block); block != nullptr && !surface) mouths.insert({block->Entry(), block->Exit()});
@@ -1320,6 +1223,7 @@ void UndergroundOverlay::Draw(ZoomLevel zoom)
 		}
 		draw_path(piece.Active(), true);
 	};
+	if (surface && !geometry_ids.empty()) DrawSurfaceRails(geometry_ids, zoom, rect);
 	for (uint32_t id : geometry_ids) draw_geometry(*_alignments.Get(id), false);
 	if (this->preview != nullptr && !surface) draw_geometry(*this->preview, true);
 	/* Draw the platform edge beside the rail. The two signal heads face the two approaches. */

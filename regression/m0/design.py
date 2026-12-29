@@ -18,6 +18,7 @@ def check(probe, directory):
     sample = directory / "design.sav"
     broken = directory / "invalid.sav"
     run(probe, "m11-create", directory / "before.sav", base)
+    run(probe, "m6-surface", base, directory / "surface.sav")
     first = run(probe, "m6-create", base, sample)
     # The next process must load the placed versions without the local library.
     (directory / "design.sav.library").rename(directory / "backup.dat")

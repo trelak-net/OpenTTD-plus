@@ -14,6 +14,9 @@
 #include "command_func.h"
 #include "company_base.h"
 #include "company_func.h"
+#include "rail.h"
+#include "rail_cmd.h"
+#include "surface_rail_gui.h"
 #include "rail_map.h"
 #include "saveload/saveload_func.h"
 #include "viewport_func.h"
@@ -38,6 +41,34 @@ static Money Build(const RailLayout &layout, uint32_t id)
 	Require(Send(layout, Action::DesignBuild, id, plan.cost.base()), "Build design");
 	Require(Company::Get(_current_company)->money == money - plan.cost, "Incorrect design charge");
 	return plan.cost;
+}
+
+/** Reproduce the playtest view with a conventional railway at each end of a curve. */
+void CreateSurfaceRailExample(const std::string &input, const std::string &output)
+{
+	LoadGame(input);
+	Company::Get(_current_company)->money = 1000000;
+	auto rail = [](TileIndex tile, Track track) {
+		Require(Command<Commands::BuildRail>::Post(tile, RAILTYPE_RAIL, track, false), "Build conventional approach");
+		SetRailGroundType(tile, track == Track::X ? RailGroundType::FenceSENW : RailGroundType::FenceNESW);
+	};
+	RailLayout turn{TileXY(24, 22), 0, 2};
+	turn.legs = {{Shape::Arc90, 5, 5}};
+	Build(turn, 0);
+	for (uint y = 16; y <= 25; ++y) rail(TileXY(24, y), Track::Y);
+	for (uint x = 14; x <= 19; ++x) rail(TileXY(x, 27), Track::X);
+	auto check = [] {
+		Require(SurfaceRailCrossesFence(TileXY(24, 23), RailFenceOffset::FlatYNE), "Fence across curve");
+		Require(SurfaceRailCrossesFence(TileXY(24, 25), RailFenceOffset::FlatYNE), "Fence across the edge of a bend");
+		Require(!SurfaceRailCrossesFence(TileXY(24, 23), RailFenceOffset::FlatYSW), "Outer fence lost");
+		Require(!SurfaceRailCrossesFence(TileXY(19, 27), RailFenceOffset::FlatXNW), "Tangent fence lost");
+		Require(GetTrackBits(TileXY(24, 23)) == TrackBits{Track::Y} && GetRailGroundType(TileXY(24, 23)) == RailGroundType::FenceNESW, "Rendering changed conventional track");
+	};
+	check();
+	ScrollMainWindowToTile(TileXY(22, 25), true);
+	SaveCopy(output);
+	LoadGame(output);
+	check();
 }
 
 static RailLayout CheckProfile()

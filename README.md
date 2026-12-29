@@ -4,6 +4,16 @@ OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD
 
 **Early development.** You can edit railway geometry in plan and profile views, save a template and try it on another map. See the [development roadmap](docs/openttd-plus/01-Etapy.md) and [acceptance scenarios](docs/openttd-plus/08-Odbior.md) in Polish.
 
+## Surface rails and fences
+
+A curve now uses the same pixel scale as the conventional railway. The two views show the same map at maximum zoom. On the left side of the bend, the straight track continues past the curve. The fence follows the outside of the bend and leaves the rails clear.
+
+| Before PT-007 and PT-008 | After the track and fence changes |
+|---|---|
+| [![Bright curve over conventional rails and a fence](docs/openttd-plus/Playtest/approach-before.png)](docs/openttd-plus/Playtest/approach-before.png) | [![Curve with darker sleepers and a fence around the bend](docs/openttd-plus/Playtest/approach-after.png)](docs/openttd-plus/Playtest/approach-after.png) |
+
+[Inspect the curve up close](docs/openttd-plus/Playtest/curve.png). Full detail controls the fences on both types of track. Each post uses the company colour. [Rail design](docs/openttd-plus/M6.md) stores its own geometry. The change to the map display leaves train routing unchanged.
+
 ## First playtest · Build a curve
 
 1. Open the railway construction toolbar. Click the blue **Design** button next to **Z-** or press **Shift+D**.
@@ -21,9 +31,9 @@ Click **Presets** once to try the double track below. Place it on level ground a
 
 | Double track immediately after construction | The same curve at a closer zoom |
 |---|---|
-| [![Completed tracks with the design window open](docs/openttd-plus/Playtest/surface.png)](docs/openttd-plus/Playtest/surface.png) | [![Rails and sleepers on the straight sections and both curves](docs/openttd-plus/Playtest/double-track.png)](docs/openttd-plus/Playtest/double-track.png) |
+| [![Completed tracks with the design window open](docs/openttd-plus/Playtest/fenced-editor.png)](docs/openttd-plus/Playtest/fenced-editor.png) | [![Rails and sleepers on the straight sections and both curves](docs/openttd-plus/Playtest/fenced-pair.png)](docs/openttd-plus/Playtest/fenced-pair.png) |
 
-The [start screen](docs/openttd-plus/Playtest/intro.png) shows both plus signs and the build identifier. See the [playtest results](docs/openttd-plus/Playtest.md) for PT-001 to PT-006.
+The [start screen](docs/openttd-plus/Playtest/intro.png) shows both plus signs and the build identifier. See the [playtest results](docs/openttd-plus/Playtest.md) for PT-001 to PT-008.
 
 ## M6.1 · Main lines and level crossings
 

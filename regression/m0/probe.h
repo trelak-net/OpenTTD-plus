@@ -14,6 +14,7 @@ struct Train;
 const Train *BuildService(uint y, uint entry, uint exit);
 void CheckFollow(const Train *train, int32_t z16);
 void CheckSurfaceView();
+void CreateSurfaceRailExample(const std::string &input, const std::string &output);
 void CheckRailDesign(const std::string &input, const std::string &output);
 void CheckPlateau(const std::string &input, const std::string &output);
 void CheckInvestment(const std::string &input, const std::string &output);
