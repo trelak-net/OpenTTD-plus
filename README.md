@@ -7,9 +7,9 @@ OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD
 ## First playtest · Build a curve
 
 1. Open the railway construction toolbar. Click the blue **Design** button next to **Z-** or press **Shift+D**.
-2. Click **New**, then click a clear tile on the map to set the start of the track.
+2. Click **New**, then click a clear tile on the map. **Auto level** sets the starting height from that tile.
 3. Open **Straight / Curves** below the plan. Select **Curve 45°** or **Curve 90°**. Click **Radius** to make the curve wider. **Ctrl+click** decreases the radius.
-4. Check the yellow preview and the price. Click **Build**.
+4. Check the yellow preview and the price. Click **Build**. The map shows the finished surface track while the editor stays open.
 
 Drag the lower right corner to resize the editor. Use the mouse wheel over the charts to scroll them. The controls stay in place.
 
@@ -17,7 +17,13 @@ Drag the lower right corner to resize the editor. Use the mouse wheel over the c
 |---|---|
 | [![Railway toolbar and open shape menu](docs/openttd-plus/Playtest/curves.png)](docs/openttd-plus/Playtest/curves.png) | [![Quarter turn with a radius of five tiles and the Build button in view](docs/openttd-plus/Playtest/preview.png)](docs/openttd-plus/Playtest/preview.png) |
 
-The [start screen](docs/openttd-plus/Playtest/intro.png) shows both plus signs and the build identifier. See the [playtest results](docs/openttd-plus/Playtest.md) for PT-001 to PT-005.
+Click **Presets** once to try the double track below. Place it on level ground and click **Build**. Scroll over the map to see the rails, sleepers and ballast. If you change the radius, the editor highlights the proposed changes.
+
+| Double track immediately after construction | The same curve at a closer zoom |
+|---|---|
+| [![Completed tracks with the design window open](docs/openttd-plus/Playtest/surface.png)](docs/openttd-plus/Playtest/surface.png) | [![Rails and sleepers on the straight sections and both curves](docs/openttd-plus/Playtest/double-track.png)](docs/openttd-plus/Playtest/double-track.png) |
+
+The [start screen](docs/openttd-plus/Playtest/intro.png) shows both plus signs and the build identifier. See the [playtest results](docs/openttd-plus/Playtest.md) for PT-001 to PT-006.
 
 ## M6.1 · Main lines and level crossings
 

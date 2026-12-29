@@ -10,6 +10,7 @@
 #ifndef ALIGNMENT_H
 #define ALIGNMENT_H
 
+#include "core/geometry_type.hpp"
 #include "underground.h"
 
 struct Train;
@@ -72,6 +73,7 @@ struct AlignmentPoint {
 	int Y() const { return (this->y + UNIT / 2) / UNIT; }
 	int Z() const { return this->z16 * static_cast<int>(TILE_HEIGHT) / Z16_LEVEL; }
 	TileIndex Tile() const { return TileVirtXY(this->X(), this->Y()); }
+	Point Normal() const;
 };
 
 using AlignmentPath = std::vector<AlignmentPoint>;

@@ -62,6 +62,20 @@ static void CheckShapes()
 			Require(path.back().angle == (shape == Shape::S ? 0 : to_underlying(shape) * 128), "Wrong exit tangent");
 			for (size_t i = 1; i < path.size(); ++i) {
 				Require(std::abs(path[i].X() - path[i - 1].X()) <= 2 && std::abs(path[i].Y() - path[i - 1].Y()) <= 2, "Gap in curve");
+				/* The two rails use the same lateral offset at every radius and orientation. */
+				const auto n = path[i].Normal();
+				constexpr int unit = AlignmentPoint::UNIT;
+				int length_squared = n.x * n.x + n.y * n.y;
+				Require(length_squared >= (unit - 2) * (unit - 2) && length_squared <= unit * unit, "Rail gauge changed on curve");
+				if (i + 1 == path.size()) continue;
+				const int dx = path[i + 1].x - path[i - 1].x;
+				const int dy = path[i + 1].y - path[i - 1].y;
+				/* At the inflection the two chords bend the same way relative to the tangent. */
+				if (shape == Shape::S && i == path.size() / 2) {
+					Require(n.x == -n.y && n.y > 0, "Wrong normal at the 45 degree join");
+				} else {
+					Require(std::abs(dx * n.x + dy * n.y) <= 8 * unit, "Sleeper not perpendicular to track");
+				}
 			}
 		}
 	}

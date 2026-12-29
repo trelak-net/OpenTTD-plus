@@ -256,6 +256,12 @@ bool Generate(TrackAlignment &piece, AlignmentPoint start, int span)
 }
 } // namespace
 
+/** Unit vector perpendicular to the track, in the same fixed-point units as x and y. */
+Point AlignmentPoint::Normal() const
+{
+	return {-Scale(UNIT, Sin(this->angle)), Scale(UNIT, Sin(this->angle + 256))};
+}
+
 uint32_t TrackAlignment::Samples() const
 {
 	uint32_t n = 0;

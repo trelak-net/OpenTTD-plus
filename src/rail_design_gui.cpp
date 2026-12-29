@@ -129,6 +129,7 @@ struct RailDesignWindow : Window {
 	Point origin{};
 	Point pointer{};
 	Point last_view{};
+	bool automatic_height = false;
 	uint elapsed = 0;
 	StringID error = STR_NULL;
 	std::string file = _personal_dir + "rail-templates.dat";
@@ -231,11 +232,12 @@ struct RailDesignWindow : Window {
 		MarkWholeScreenDirty();
 	}
 
-	void Open(RailLayout layout, uint32_t id = 0)
+	void Open(RailLayout layout, uint32_t id = 0, bool keep_selection = false)
 	{
+		this->automatic_height = layout.anchor == INVALID_TILE && !layout.slot && layout.z == 0;
 		this->selected = id;
 		this->revision = id ? _rail_projects.at(id).revision : 0;
-		this->leg = this->lane = 0;
+		if (!keep_selection) this->leg = this->lane = 0;
 		this->GetScrollbar(WID_RD_SCROLLBAR)->SetPosition(0);
 		if (layout.legs.empty()) layout.legs.emplace_back();
 		if (layout.slot) this->slot = layout.slot;
@@ -304,6 +306,8 @@ struct RailDesignWindow : Window {
 			}
 			this->error = STR_RD_IMPORT;
 		} else if (mode == WID_RD_PLACE) {
+			/* New tracks start at the terrain level. Keep explicit heights when moving a design. */
+			if (this->automatic_height && d.anchor == INVALID_TILE) d.z = GetTileMaxZ(tile) * Z16_LEVEL;
 			d.anchor = tile;
 			if (this->Built())
 				this->Open(std::move(d));
@@ -324,7 +328,8 @@ struct RailDesignWindow : Window {
 			return;
 		}
 		auto it = _rail_projects.find(id);
-		if (it != _rail_projects.end()) this->Open(it->second.layout, id);
+		/* Keep editing the same leg and track after the command updates the project. */
+		if (it != _rail_projects.end()) this->Open(it->second.layout, id, true);
 	}
 
 	std::string GetWidgetString(WidgetID w, StringID id) const override
@@ -343,6 +348,7 @@ struct RailDesignWindow : Window {
 			case WID_RD_GAP:
 				return GetString(STR_RD_GAP, d.spacing);
 			case WID_RD_RISE:
+				if (this->automatic_height && d.anchor == INVALID_TILE) return GetString(STR_UNDERGROUND_AUTO);
 				return GetString(STR_RD_RISE, LevelLabel(d.z));
 			case WID_RD_ZOOMX:
 				return GetString(STR_RD_ZOOMX, this->zoom_x);
@@ -453,6 +459,7 @@ struct RailDesignWindow : Window {
 				d.spacing = cycle(d.spacing, 1, 9);
 				break;
 			case WID_RD_RISE:
+				this->automatic_height = false;
 				d.z += IsCtrlPressed() ? -Z16_LEVEL : Z16_LEVEL;
 				break;
 			case WID_RD_ZOOMX:
@@ -945,9 +952,11 @@ void DrawRailDesign(ZoomLevel zoom)
 		auto c = RemapCoords(x, y, z);
 		return Point{UnScaleByZoom(c.x, zoom), UnScaleByZoom(c.y, zoom)};
 	};
-	uint i = 0;
 	uint count = w->history.layout.legs.size();
-	for (auto id : w->plan.ids) {
+	for (size_t i = 0; i < w->plan.ids.size(); ++i) {
+		const auto id = w->plan.ids[i];
+		/* The surface and underground views already draw the installed sections. */
+		if (w->plan.retained.contains(id)) continue;
 		auto &piece = *w->plan.geometry.Get(id);
 		auto ink = colours[i / count];
 		for (const auto &path : piece.paths) {
@@ -962,7 +971,6 @@ void DrawRailDesign(ZoomLevel zoom)
 			GfxFillRect(prev.x - 3 * u, prev.y - 3 * u, prev.x + 3 * u, prev.y + 3 * u, PC_BLACK);
 			GfxFillRect(prev.x - 2 * u, prev.y - 2 * u, prev.x + 2 * u, prev.y + 2 * u, PC_WHITE);
 		}
-		++i;
 	}
 	auto &profile = w->Profile();
 	if (w->hover >= 0 && static_cast<size_t>(w->hover) < profile.size()) {

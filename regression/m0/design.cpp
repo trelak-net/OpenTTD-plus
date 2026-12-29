@@ -260,9 +260,18 @@ void CheckRailDesign(const std::string &input, const std::string &output)
 	auto plan = PlanRailDesign(p.layout, p.owner, &p);
 	Require(plan.valid && plan.cost == 0 && p.installed.size() == 8, "Rebuild installed layout");
 	for (uint i = 0; i < 8; i++) {
+		Require(plan.retained.contains(plan.ids[i]) && plan.retained.at(plan.ids[i]) == p.installed[i], "Installed track still in preview");
 		auto *a = _alignments.Get(p.installed[i]);
 		auto *b = plan.geometry.Get(plan.ids[i]);
 		Require(a && b && a->Active().back().z16 == b->Active().back().z16, "Changed profile");
+	}
+	auto revised = p.layout;
+	++revised.legs.back().length;
+	auto update = PlanRailDesign(revised, p.owner, &p);
+	Require(update.valid && update.retained.size() == 6, "Preview of edited double track");
+	for (size_t i = 0; i < update.ids.size(); ++i) {
+		const bool changed = (i + 1) % revised.legs.size() == 0;
+		Require(update.retained.contains(update.ids[i]) != changed, "Wrong section highlighted for upgrade");
 	}
 	fmt::print("T21 projects={} pieces={} total={} balance={}\n", _rail_projects.size(), _alignments.Pieces().size(), p.paid.base(), Company::Get(_current_company)->money.base());
 }
