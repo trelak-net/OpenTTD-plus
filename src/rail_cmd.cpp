@@ -8,6 +8,10 @@
 /** @file rail_cmd.cpp Handling of rail tiles. */
 
 #include "stdafx.h"
+#include "rail_curve.h"
+#include "rail_curve_gui.h"
+#include "object_base.h"
+#include "clear_func.h"
 #include "bridge.h"
 #include "tilearea_type.h"
 #include "viewport_func.h"
@@ -426,6 +430,7 @@ CommandCost CmdBuildSingleRail(DoCommandFlags flags, TileIndex tile, RailType ra
 {
 	CommandCost cost(ExpensesType::Construction);
 
+	if (GetRailCurve(tile)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
 	if (!ValParamRailType(railtype) || !ValParamTrackOrientation(track)) return CMD_ERROR;
 
 	Slope tileh = GetTileSlope(tile);
@@ -604,6 +609,50 @@ CommandCost CmdBuildSingleRail(DoCommandFlags flags, TileIndex tile, RailType ra
 	return cost;
 }
 
+/** Build every tile with the normal rail command. The quote checks the
+ * entire route before execution, including the cost of clearing trees. */
+CommandCost CmdBuildRailCurve(DoCommandFlags flags, TileIndex end, TileIndex start, RailType type, bool x_first)
+{
+	if (!ValParamRailType(type) || (type != RAILTYPE_RAIL && type != RAILTYPE_ELECTRIC)) return CommandCost(STR_ERROR_INCOMPATIBLE_RAIL_TYPES);
+	auto curve = MakeRailCurve(start, end, x_first);
+	if (!curve) return CommandCost(STR_ERROR_RAIL_CURVE_END);
+
+	CommandCost cost(ExpensesType::Construction);
+	for (const auto &step : curve->steps) {
+		const auto t = step.tile;
+		if (GetTileZ(t) != GetTileZ(start) || GetTileSlope(t) != SLOPE_FLAT) return CommandCost(STR_ERROR_FLAT_LAND_REQUIRED);
+		if (IsTileType(t, TileType::Railway)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+		if (!IsTileType(t, TileType::Clear) && !IsTileType(t, TileType::Trees)) return CommandCost(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED);
+		auto result = Command<Commands::BuildRail>::Do(flags, t, type, step.track, false);
+		if (result.Failed()) return result;
+		cost.AddCost(std::move(result));
+	}
+	if (flags.Test(DoCommandFlag::Execute)) InstallRailCurve(std::move(*curve));
+	return cost;
+}
+
+static CommandCost RemoveTrackPiece(DoCommandFlags flags, TileIndex tile, Track track);
+
+/** Treat the curve as one object. Mark just its track tiles in the demolition
+ * quote so a rectangular selection still charges for objects inside the bend. */
+static CommandCost RemoveRailCurve(DoCommandFlags flags, TileIndex tile, const RailCurve &curve)
+{
+	if (const auto *area = FindClearedObject(tile); area != nullptr && area->first_tile != tile) return CommandCost();
+	CommandCost cost(ExpensesType::Construction);
+	for (const auto &step : curve.steps) {
+		if (GetRailReservationTrackBits(step.tile).Any()) return CommandCost(STR_ERROR_TRAIN_IN_THE_WAY);
+		auto result = RemoveTrackPiece(flags, step.tile, step.track);
+		if (result.Failed()) return result;
+		cost.AddCost(std::move(result));
+	}
+	if (flags.Test(DoCommandFlag::Execute)) {
+		ForgetRailCurve(tile);
+	} else {
+		for (const auto &step : curve.steps) _cleared_object_areas.emplace_back(tile, TileArea(step.tile, 1, 1));
+	}
+	return cost;
+}
+
 /**
  * Remove a single piece of track
  * @param flags operation to perform
@@ -612,6 +661,19 @@ CommandCost CmdBuildSingleRail(DoCommandFlags flags, TileIndex tile, RailType ra
  * @return the cost of this operation or an error
  */
 CommandCost CmdRemoveSingleRail(DoCommandFlags flags, TileIndex tile, Track track)
+{
+	if (const auto *curve = GetRailCurve(tile)) {
+		if (!ValParamTrackOrientation(track)) return CMD_ERROR;
+		if (flags.Test(DoCommandFlag::Bankrupt)) {
+			if (flags.Test(DoCommandFlag::Execute)) ForgetRailCurve(tile);
+		} else {
+			return RemoveRailCurve(flags, tile, *curve);
+		}
+	}
+	return RemoveTrackPiece(flags, tile, track);
+}
+
+static CommandCost RemoveTrackPiece(DoCommandFlags flags, TileIndex tile, Track track)
 {
 	CommandCost cost(ExpensesType::Construction);
 	bool crossing = false;
@@ -1069,6 +1131,7 @@ CommandCost CmdBuildTrainDepot(DoCommandFlags flags, TileIndex tile, RailType ra
  */
 CommandCost CmdBuildSingleSignal(DoCommandFlags flags, TileIndex tile, Track track, SignalType sigtype, SignalVariant sigvar, bool convert_signal, bool skip_existing_signals, bool ctrl_pressed, SignalType cycle_start, SignalType cycle_stop, uint8_t num_dir_cycle, uint8_t signals_copy)
 {
+	if (GetRailCurve(tile)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
 	if (sigtype >= SignalType::End || sigvar >= SignalVariant::End) return CMD_ERROR;
 	if (cycle_start > cycle_stop || cycle_stop >= SignalType::End) return CMD_ERROR;
 
@@ -1573,6 +1636,7 @@ CommandCost CmdConvertRail(DoCommandFlags flags, TileIndex tile, TileIndex area_
 
 	auto tilearea = CreateOrthoDiagonalArea(area_end, area_start, diagonal);
 	for (TileIndex cur_tile : tilearea) {
+		if (GetRailCurve(cur_tile) && totype != RAILTYPE_RAIL && totype != RAILTYPE_ELECTRIC) continue;
 		TileType tt = GetTileType(cur_tile);
 
 		/* Check if there is any track on tile */
@@ -1646,6 +1710,12 @@ CommandCost CmdConvertRail(DoCommandFlags flags, TileIndex tile, TileIndex area_
 
 				SetRailType(cur_tile, totype);
 				MarkTileDirtyByTile(cur_tile);
+				if (GetRailCurve(cur_tile)) {
+					/* A wire can extend up to two tiles past the conversion boundary. */
+					const auto p = RemapCoords(TileX(cur_tile) * TILE_SIZE + TILE_SIZE / 2, TileY(cur_tile) * TILE_SIZE + TILE_SIZE / 2, GetTilePixelZ(cur_tile));
+					constexpr int margin = 4 * TILE_PIXELS * ZOOM_BASE;
+					MarkAllViewportsDirty(p.x - margin, p.y - margin, p.x + margin, p.y + margin);
+				}
 				/* update power of train on this tile */
 				for (Vehicle *v : VehiclesOnTile(cur_tile)) {
 					if (v->type == VehicleType::Train) include(affected_trains, Train::From(v)->First());
@@ -1970,6 +2040,7 @@ static constexpr EnumIndexArray<FenceOffset, RailFenceOffset, RailFenceOffset::E
  */
 static void DrawTrackFence(const TileInfo *ti, const PalSpriteID &psid, uint num_sprites, RailFenceOffset rfo)
 {
+	if (ti->tileh == SLOPE_FLAT && CurveCrossesFence(ti->tile, rfo)) return;
 	int z = ti->z;
 	if (IsValidCorner(fence_offsets[rfo].height_ref)) {
 		z += GetSlopePixelZInCorner(RemoveHalftileSlope(ti->tileh), fence_offsets[rfo].height_ref);
@@ -2477,11 +2548,13 @@ static void DrawTile_Rail(TileInfo *ti)
 	if (IsPlainRail(ti->tile)) {
 		TrackBits rails = GetTrackBits(ti->tile);
 
-		DrawTrackBits(ti, rails);
-
-		if (_display_opt.Test(DisplayOption::FullDetail)) DrawTrackDetails(ti, rti, pal);
-
-		if (HasRailCatenaryDrawn(GetRailType(ti->tile))) DrawRailCatenary(ti);
+		if (GetRailCurve(ti->tile)) {
+			DrawClearLandTile(ti, 3);
+		} else {
+			DrawTrackBits(ti, rails);
+			if (_display_opt.Test(DisplayOption::FullDetail)) DrawTrackDetails(ti, rti, pal);
+			if (HasRailCatenaryDrawn(GetRailType(ti->tile))) DrawRailCatenary(ti);
+		}
 
 		if (HasSignals(ti->tile)) DrawSignals(ti->tile, rails, rti);
 
@@ -3133,6 +3206,7 @@ static CommandCost TestAutoslopeOnRailTile(TileIndex tile, DoCommandFlags flags,
 /** @copydoc TerraformTileProc */
 static CommandCost TerraformTile_Rail(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new)
 {
+	if (GetRailCurve(tile)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
 	auto [tileh_old, z_old] = GetTileSlopeZ(tile);
 	if (IsPlainRail(tile)) {
 		TrackBits rail_bits = GetTrackBits(tile);

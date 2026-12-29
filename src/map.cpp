@@ -8,6 +8,7 @@
 /** @file map.cpp Base functions related to the map and distances on them. */
 
 #include "stdafx.h"
+#include "rail_curve.h"
 #include "debug.h"
 #include "water_map.h"
 #include "error_func.h"
@@ -35,6 +36,7 @@
  */
 /* static */ void Map::Allocate(uint size_x, uint size_y)
 {
+	ClearRailCurves();
 	/* Make sure that the map size is within the limits and that
 	 * size of both axes is a power of 2. */
 	if (!IsInsideMM(size_x, MIN_MAP_SIZE, MAX_MAP_SIZE + 1) ||

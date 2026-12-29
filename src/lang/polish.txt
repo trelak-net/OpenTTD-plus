@@ -6534,3 +6534,7 @@ STR_BADGE_CONFIG_FILTERS                                        :{WHITE}Filtry Z
 STR_BADGE_CONFIG_PREVIEW                                        :Podgląd Obrazka
 STR_BADGE_CONFIG_NAME                                           :Nazwa
 STR_BADGE_FILTER_ANY_LABEL                                      :Wszystkie {STRING}
+
+# Level rail curves
+STR_RAIL_TOOLBAR_TOOLTIP_CURVE                                  :{BLACK}Przeciągnij o tyle samo pól w obu osiach mapy na płaskim terenie. Przesuń kursor na drugą połowę ostatniego pola, aby zmienić stronę łuku. Wyburzenie jednego pola usuwa cały łuk.
+STR_ERROR_RAIL_CURVE_END                                        :przeciągnij o tyle samo pól w obu osiach mapy

@@ -14,6 +14,7 @@
 #include "compat/map_sl_compat.h"
 
 #include "../map_func.h"
+#include "../rail_curve.h"
 #include "../core/bitmath_func.hpp"
 #include "../fios.h"
 
@@ -354,6 +355,38 @@ struct MAP8ChunkHandler : ChunkHandler {
 	}
 };
 
+/** The sparse index is the first tile. Native map chunks already store
+ * the rail type, owner, track bits and reservations of each curve tile. */
+static const SaveLoad _curve_desc[] = {
+	SaveLoad::Variable<VarFileType::U32>("end", SLE_OBJECT_ADDRESS(RailCurve, end)),
+	SaveLoad::Variable<VarFileType::Bool>("x_first", SLE_OBJECT_ADDRESS(RailCurve, x_first)),
+};
+
+struct RCRVChunkHandler : ChunkHandler {
+	RCRVChunkHandler() : ChunkHandler("RCRV", ChunkType::SparseTable) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_curve_desc);
+		for (auto &[start, curve] : _rail_curves) {
+			SlSetArrayIndex(start.base());
+			SlObject(&curve, _curve_desc);
+		}
+	}
+
+	void Load() const override
+	{
+		const auto fields = SlTableHeader(_curve_desc);
+		int index;
+		while ((index = SlIterateArray()) != -1) {
+			RailCurve curve;
+			SlObject(&curve, fields);
+			if (!RestoreRailCurve(TileIndex(index), curve.end, curve.x_first)) SlErrorCorrupt("Invalid rail curve");
+		}
+	}
+};
+
+static const RCRVChunkHandler RCRV;
 static const MAPSChunkHandler MAPS;
 static const MAPTChunkHandler MAPT;
 static const MAPHChunkHandler MAPH;
@@ -377,6 +410,7 @@ static const ChunkHandlerRef map_chunk_handlers[] = {
 	MAPE,
 	MAP7,
 	MAP8,
+	RCRV,
 };
 
 extern const ChunkHandlerTable _map_chunk_handlers(map_chunk_handlers);

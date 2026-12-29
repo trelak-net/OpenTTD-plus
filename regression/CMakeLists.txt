@@ -24,3 +24,13 @@
     add_subdirectory(stationlist)
     add_subdirectory(gs)
     add_subdirectory(gs_compat)
+
+    option(OPTION_RAIL_CURVE_TEST "Run the level curve simulation with OpenGFX" OFF)
+    if(OPTION_RAIL_CURVE_TEST)
+        add_executable(rail_curve_test rail_curve.cpp)
+        target_include_directories(rail_curve_test PRIVATE "${CMAKE_SOURCE_DIR}/src")
+        target_link_libraries(rail_curve_test PRIVATE openttd_lib openttd::media openttd::basesets)
+        set_target_properties(rail_curve_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+        add_test(NAME rail_curves COMMAND rail_curve_test "${CMAKE_CURRENT_BINARY_DIR}/curves.sav"
+            WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+    endif()

@@ -379,6 +379,10 @@ add_files(
     rail.h
     rail_cmd.cpp
     rail_cmd.h
+    rail_curve.cpp
+    rail_curve.h
+    rail_curve_gui.cpp
+    rail_curve_gui.h
     rail_gui.cpp
     rail_gui.h
     rail_map.h

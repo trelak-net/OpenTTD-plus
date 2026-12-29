@@ -18,6 +18,7 @@ enum RailToolbarWidgets : WidgetID {
 	WID_RAT_BUILD_X,        ///< Build rail along the game grid X axis.
 	WID_RAT_BUILD_EW,       ///< Build rail along the game view X axis.
 	WID_RAT_BUILD_Y,        ///< Build rail along the game grid Y axis.
+	WID_RAT_CURVE,          ///< Build a level curve.
 	WID_RAT_AUTORAIL,       ///< Autorail tool.
 	WID_RAT_DEMOLISH,       ///< Destroy something with dynamite!
 	WID_RAT_BUILD_DEPOT,    ///< Build a depot.

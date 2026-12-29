@@ -1,0 +1,69 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/** @file rail_curve.h Quarter turns on level railway tiles. */
+
+#ifndef RAIL_CURVE_H
+#define RAIL_CURVE_H
+
+#include <map>
+#include <optional>
+#include <vector>
+#include "core/geometry_type.hpp"
+#include "tile_map.h"
+#include "track_type.h"
+
+struct Vehicle;
+struct Train;
+
+/** Coordinates have eight fractional bits. Angles use 1024 units per turn. */
+struct CurvePoint {
+	static constexpr int UNIT = 256;
+	static constexpr int TILE = UNIT * TILE_SIZE;
+	int x, y, z, angle;
+
+	int X() const { return (this->x + UNIT / 2) / UNIT; }
+	int Y() const { return (this->y + UNIT / 2) / UNIT; }
+	int Z() const { return this->z; }
+	TileIndex Tile() const { return TileVirtXY(this->X(), this->Y()); }
+	Point Normal() const;
+};
+
+using CurvePath = std::vector<CurvePoint>;
+
+struct CurveStep {
+	TileIndex tile;
+	size_t sample = 0; ///< First centre line sample for the reservation display.
+	Track track = Track::Invalid;
+	DiagDirection entry = DiagDirection::Invalid;
+	size_t first = 0; ///< First movement position on this track.
+};
+
+/** The first tile always has the lower map X coordinate. */
+struct RailCurve {
+	TileIndex start = INVALID_TILE;
+	TileIndex end = INVALID_TILE;
+	bool x_first = false; ///< Start along X, then turn onto Y.
+	std::vector<CurveStep> steps{};
+	CurvePath path{};
+	CurvePath movement{}; ///< One point per native vehicle step.
+	std::vector<size_t> supports{}; ///< Contact points on the path, including both ends.
+};
+
+extern std::map<TileIndex, RailCurve> _rail_curves;
+
+bool CurveStartsAlongX(TileIndex start, TileIndex end, Point cursor);
+std::optional<RailCurve> MakeRailCurve(TileIndex start, TileIndex end, bool x_first);
+const RailCurve *GetRailCurve(TileIndex tile);
+void InstallRailCurve(RailCurve curve);
+bool RestoreRailCurve(TileIndex start, TileIndex end, bool x_first);
+void ForgetRailCurve(TileIndex tile);
+void ClearRailCurves();
+Point CurveVehicleOffset(const Vehicle &vehicle, bool align_sprite = false);
+const CurvePoint *CurveTrainPoint(const Train &train);
+
+#endif /* RAIL_CURVE_H */

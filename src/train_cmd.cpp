@@ -8,6 +8,7 @@
 /** @file train_cmd.cpp Handling of trains. */
 
 #include "stdafx.h"
+#include "rail_curve.h"
 #include "error.h"
 #include "articulated_vehicles.h"
 #include "command_func.h"
@@ -512,6 +513,16 @@ static SpriteID GetDefaultTrainSprite(uint8_t spritenum, Direction direction)
 	return ((to_underlying(direction) + _engine_sprite_add[spritenum]) & _engine_sprite_and[spritenum]) + _engine_sprite_base[spritenum];
 }
 
+/** Use the same tangent for the sprite and its direction-dependent origin. */
+static Direction TrainSpriteDirection(const Train &train, Direction direction)
+{
+	const auto *p = CurveTrainPoint(train);
+	if (p == nullptr) return direction;
+	const auto tangent = static_cast<Direction>((5 - (p->angle + 64) / 128) & 7);
+	const int delta = (to_underlying(direction) - to_underlying(tangent)) & 7;
+	return delta > 2 && delta < 6 ? ReverseDir(tangent) : tangent;
+}
+
 /**
  * Get the sprite to display the train.
  * @param direction Direction of view/travel.
@@ -520,6 +531,7 @@ static SpriteID GetDefaultTrainSprite(uint8_t spritenum, Direction direction)
  */
 void Train::GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const
 {
+	if (image_type == EngineImageType::OnMap) direction = TrainSpriteDirection(*this, direction);
 	uint8_t spritenum = this->spritenum;
 
 	if (this->flags.Test(VehicleRailFlag::Flipped)) direction = ReverseDir(direction);
@@ -1548,7 +1560,7 @@ void Train::UpdateDeltaXY()
 	/* If flipped and vehicle length is odd, we need to adjust the bounding box offset slightly. */
 	int flip_offs = flipped && (this->gcache.cached_veh_length & 1);
 
-	Direction dir = this->direction;
+	Direction dir = TrainSpriteDirection(*this, this->direction);
 	if (flipped) dir = ReverseDir(dir);
 
 	if (!IsDiagonalDirection(dir)) {
@@ -3632,11 +3644,9 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 			}
 		}
 
-		/* update image of train, as well as delta XY */
-		v->UpdateDeltaXY();
-
 		v->x_pos = gp.x;
 		v->y_pos = gp.y;
+		v->UpdateDeltaXY();
 		v->UpdatePosition();
 
 		/* update the Z position of the vehicle */

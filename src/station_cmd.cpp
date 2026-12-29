@@ -8,6 +8,7 @@
 /** @file station_cmd.cpp Handling of station tiles. */
 
 #include "stdafx.h"
+#include "rail_curve.h"
 #include "core/flatset_type.hpp"
 #include "aircraft.h"
 #include "bridge.h"
@@ -1053,7 +1054,7 @@ static CommandCost CheckFlatLandRailStation(TileIndex tile_cur, TileIndex north_
 		}
 	} else {
 		/* If we are building a station with a valid railtype, we may be able to overbuild an existing rail tile. */
-		if (rt != INVALID_RAILTYPE && IsPlainRailTile(tile_cur)) {
+		if (rt != INVALID_RAILTYPE && IsPlainRailTile(tile_cur) && !GetRailCurve(tile_cur)) {
 			/* Don't overbuild signals. */
 			if (HasSignals(tile_cur)) return CommandCost(STR_ERROR_MUST_REMOVE_SIGNALS_FIRST);
 
