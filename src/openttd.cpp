@@ -8,6 +8,7 @@
 /** @file openttd.cpp Functions related to starting OpenTTD. */
 
 #include "stdafx.h"
+#include "corridor.h"
 #include "urban_rail.h"
 
 #include "blitter/factory.hpp"
@@ -1251,6 +1252,7 @@ void StateGameLoop()
 		}
 		TimerManager<TimerGameEconomy>::Elapsed({});
 		TimerManager<TimerGameTick>::Elapsed(1);
+		if (!_lift_bridges.empty()) TickLiftBridges();
 		if (!_urban_stations.empty()) UrbanRailTick();
 		RunTileLoop();
 		CallVehicleTicks();

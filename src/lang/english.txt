@@ -6212,3 +6212,44 @@ STR_URBAN_STOP                                                  :Occupied
 STR_URBAN_RESERVED                                              :Reserved
 STR_URBAN_METRO                                                 :{WHITE}M{NUM}    {NUM} km/h    Trips {NUM}    Transfers {NUM}
 STR_URBAN_INCOMPATIBLE                                          :Incompatible rolling stock or invalid service limits
+
+STR_MC_TITLE                                                    :{WHITE}Main lines and structures
+STR_MC_BUTTON                                                   :{BLACK}Main lines
+STR_MC_PICK                                                     :{BLACK}Inspect
+STR_MC_NEW                                                      :{BLACK}New section
+STR_MC_BUILD                                                    :{BLACK}Build
+STR_MC_REMOVE                                                   :{BLACK}Remove
+STR_MC_IN                                                       :{BLACK}In {NUM}
+STR_MC_OUT                                                      :{BLACK}Out {NUM}
+STR_MC_GAP                                                      :{BLACK}Gap {NUM}
+STR_MC_GROUP                                                    :{BLACK}Group {NUM}
+STR_MC_SPAN                                                     :{BLACK}Span {NUM}
+STR_MC_LOOP                                                     :{BLACK}Passing loop
+STR_MC_SIGNALS                                                  :{BLACK}Signals
+STR_MC_MOVE                                                     :{BLACK}Move pier
+STR_MC_BRIDGE                                                   :{BLACK}Drawbridge
+STR_MC_ROAD                                                     :{BLACK}Road deck
+STR_MC_RAIL                                                     :{BLACK}Rail
+STR_MC_HINT                                                     :{WHITE}Select the ends of a straight section.
+STR_MC_HELP                                                     :{BLACK}Click to increase. Hold Ctrl to decrease. The lower map coordinate is the entrance.
+STR_MC_LEVEL                                                    :{BLACK}Level {NUM}   •   0 = ground
+STR_MC_LINE                                                     :{BLACK}Line {NUM}
+STR_MC_LINK                                                     :{BLACK}Assign / detach
+STR_MC_QUOTE                                                    :{WHITE}Track {CURRENCY_LONG}   •   Structure {CURRENCY_LONG}
+STR_MC_TOTAL                                                    :{WHITE}{NUM} tiles   •   {NUM} piers   •   {CURRENCY_LONG}
+STR_MC_INFO                                                     :{WHITE}M{NUM}   •   {NUM} sections   •   {NUM} tiles   •   {CURRENCY_LONG}
+STR_MC_ERR                                                      :Cannot change main line
+STR_MC_BAD                                                      :Check length, width, level and clearance
+STR_MC_BLOCKED                                                  :Space occupied or support span exceeded
+STR_MC_CONFLICT                                                 :{WHITE}Conflict at {NUM}, {NUM}
+STR_MC_PIER                                                     :{WHITE}Click a pier, then its new position along the deck.
+STR_MC_LIFT                                                     :{WHITE}Select a water tile under your road or rail bridge.
+STR_MC_BUSY                                                     :Clear traffic and reservations before changing this section
+STR_MC_LOCK                                                     :{WHITE}Drawbridge   •   {RAW_STRING}   •   {NUM}
+STR_MC_CLOSED                                                   :Closed
+STR_MC_DRAIN                                                    :Clearing deck
+STR_MC_OPENING                                                  :Opening
+STR_MC_OPEN                                                     :Open
+STR_MC_CLOSING                                                  :Closing
+STR_MC_VIEW                                                     :{BLACK}All levels
+STR_MC_GROUND                                                   :{BLACK}Surface

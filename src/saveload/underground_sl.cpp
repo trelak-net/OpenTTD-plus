@@ -15,6 +15,9 @@
 #include "../alignment.h"
 #include "../train.h"
 #include "../urban_rail.h"
+#include "../corridor.h"
+#include "../rail_map.h"
+#include "../company_base.h"
 #include "../station_base.h"
 
 #include "../safeguards.h"
@@ -270,7 +273,97 @@ struct URSTChunkHandler : ChunkHandler {
 	}
 };
 
+/** Save the cross section, original cost and actual support positions. Rebuild all track masks. */
+struct MainLineChunkHandler : ChunkHandler {
+	MainLineChunkHandler() : ChunkHandler("MAIN", ChunkType::Riff) {}
+
+	using Section = std::array<uint32_t, 12>;
+	using Lift = std::array<uint32_t, 5>;
+	using Header = std::array<uint32_t, 4>;
+	bool ShouldSave() const override { return !_corridors.sections.empty() || !_lift_bridges.empty(); }
+
+	void Save() const override
+	{
+		size_t length = sizeof(Header) + _corridors.sections.size() * sizeof(Section) + _lift_bridges.size() * sizeof(Lift);
+		for (const auto &[id, c] : _corridors.sections) length += c.piers.size() * sizeof(uint32_t);
+		SlSetLength(static_cast<uint32_t>(length));
+		Header h{1, _corridors.next, static_cast<uint32_t>(_corridors.sections.size()), static_cast<uint32_t>(_lift_bridges.size())};
+		SlCopy<VarFileType::U32>(h);
+		for (const auto &[id, c] : _corridors.sections) {
+			Section record{id, c.owner.base(), c.spec.first.base(), c.spec.last.base(), c.spec.Pack(), c.lines, c.tunnel, static_cast<uint32_t>(c.piers.size()),
+				static_cast<uint32_t>(c.track_cost.base() >> 32), static_cast<uint32_t>(c.track_cost.base()), static_cast<uint32_t>(c.civil_cost.base() >> 32), static_cast<uint32_t>(c.civil_cost.base())};
+			SlCopy<VarFileType::U32>(record);
+			for (auto pier : c.piers) {
+				std::array<uint32_t, 1> position{pier};
+				SlCopy<VarFileType::U32>(position);
+			}
+		}
+		for (const auto &[tile, lift] : _lift_bridges) {
+			Lift record{tile.base(), lift.north.base(), lift.south.base(), to_underlying(lift.phase), lift.ticks};
+			SlCopy<VarFileType::U32>(record);
+		}
+	}
+
+	void Load() const override
+	{
+		size_t left = SlGetFieldLength();
+		auto read = [&left](auto &record) {
+			if (left < sizeof(record)) SlErrorCorrupt("Truncated main line");
+			left -= sizeof(record);
+			SlCopy<VarFileType::U32>(record);
+		};
+		Header h;
+		read(h);
+		if (h[0] != 1 || this->ShouldSave() || (h[2] == 0 && h[3] == 0) || h[2] > CorridorMap::MAX_CELLS || h[3] > Map::Size()) SlErrorCorrupt("Invalid main line header");
+		for (uint i = 0; i < h[2]; ++i) {
+			Section a;
+			read(a);
+			const auto &[id, owner, first, last, bits, lines, tunnel, piers, th, tl, ch, cl] = a;
+			if (id < _corridors.next || id >= h[1] || owner >= MAX_COMPANIES || lines > 255 || th > INT32_MAX || ch > INT32_MAX) SlErrorCorrupt("Invalid main line reference");
+			const auto spec = CorridorSpec::Unpack(TileIndex(first), TileIndex(last), bits);
+			Corridor c{spec, CompanyID(static_cast<uint8_t>(owner)), id, lines};
+			if (!Company::IsValidID(c.owner) || bits != spec.Pack() || !c.Layout() || c.tracks.size() > CorridorMap::MAX_CELLS - _corridors.cells ||
+					(spec.level < 0) != (tunnel != 0) || (spec.level > 0) != (piers >= 2) || piers == 1 || piers > spec.Length()) SlErrorCorrupt("Invalid cross section");
+			for (const auto &[tile, tracks] : c.tracks) {
+				if (!IsValidTile(tile)) SlErrorCorrupt("Invalid track position");
+				const int z = (spec.level == 0 ? GetTileMaxZ(tile) : spec.level) * Z16_LEVEL;
+				if (CorridorOccupied(tile, z, z)) SlErrorCorrupt("Overlapping main lines");
+				if (spec.level == 0 && (!IsPlainRailTile(tile) || !IsTileOwner(tile, c.owner) || GetTrackBits(tile) != tracks)) SlErrorCorrupt("Missing surface track");
+			}
+			c.tunnel = tunnel;
+			if (tunnel != 0) {
+				for (uint j = 0; j < spec.Width(); ++j) {
+					const auto *block = _underground_rail.Get(tunnel + j);
+					if (block == nullptr || block->owner != c.owner || block->first != spec.At(0, spec.Offset(j)) || block->last != spec.At(spec.Length() - 1, spec.Offset(j)) || block->z16 != spec.level * Z16_LEVEL) SlErrorCorrupt("Missing tunnel");
+				}
+			}
+			c.track_cost = (static_cast<int64_t>(th) << 32) + tl;
+			c.civil_cost = (static_cast<int64_t>(ch) << 32) + cl;
+			for (uint j = 0; j < piers; ++j) {
+				std::array<uint32_t, 1> position;
+				read(position);
+				const auto p = position[0];
+				if (p >= spec.Length() || (j == 0 ? p != 0 : p <= c.piers.back() || p - c.piers.back() > spec.span) || (j + 1 == piers && p + 1 != spec.Length())) SlErrorCorrupt("Invalid pier");
+				c.piers.push_back(p);
+			}
+			_corridors.Insert(std::move(c));
+		}
+		if (h[1] < _corridors.next) SlErrorCorrupt("Invalid next main line");
+		_corridors.next = h[1];
+		std::set<TileIndex> bridges;
+		for (uint i = 0; i < h[3]; ++i) {
+			Lift a;
+			read(a);
+			LiftBridge lift{TileIndex(a[0]), TileIndex(a[1]), TileIndex(a[2]), static_cast<LiftPhase>(a[3]), a[4]};
+			if (!lift.Valid() || !bridges.insert(lift.north).second || a[3] > to_underlying(LiftPhase::Closing) || (lift.phase >= LiftPhase::Opening) != (lift.ticks != 0) || lift.ticks > LiftBridge::LIFT_TICKS) SlErrorCorrupt("Invalid lift span");
+			_lift_bridges.emplace(lift.tile, lift);
+		}
+		if (left != 0) SlErrorCorrupt("Extra main line data");
+	}
+};
+
+static const MainLineChunkHandler MAIN;
 static const URSTChunkHandler URST;
 static const URAIChunkHandler URAI;
-static const ChunkHandlerRef underground_chunk_handlers[] = {URAI, GEO2, URST};
+static const ChunkHandlerRef underground_chunk_handlers[] = {URAI, GEO2, URST, MAIN};
 extern const ChunkHandlerTable _underground_chunk_handlers(underground_chunk_handlers);

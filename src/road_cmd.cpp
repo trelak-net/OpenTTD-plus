@@ -8,6 +8,7 @@
 /** @file road_cmd.cpp Commands related to road tiles. */
 
 #include "stdafx.h"
+#include "corridor.h"
 #include "bridge.h"
 #include "road.h"
 #include "road_internal.h"
@@ -602,6 +603,7 @@ static CommandCost CheckRoadSlope(Slope tileh, RoadBits *pieces, RoadBits existi
  */
 CommandCost CmdBuildRoad(DoCommandFlags flags, TileIndex tile, RoadBits pieces, RoadType rt, DisallowedRoadDirections toggle_drd, TownID town_id)
 {
+	if (CorridorPier(tile)) return CommandCost(STR_MC_BLOCKED);
 	CompanyID company = _current_company;
 	CommandCost cost(ExpensesType::Construction);
 

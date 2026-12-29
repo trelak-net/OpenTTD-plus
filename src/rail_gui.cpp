@@ -8,6 +8,7 @@
 /** @file rail_gui.cpp %File for dealing with rail construction user interface. */
 
 #include "stdafx.h"
+#include "corridor.h"
 #include "gui.h"
 #include "station_base.h"
 #include "station_func.h"
@@ -684,6 +685,10 @@ struct BuildRailToolbarWindow : Window {
 
 	EventState OnHotkey(int hotkey) override
 	{
+		if (hotkey == 1800) {
+			ShowCorridorWindow();
+			return EventState::Handled;
+		}
 		if (IsSpecialHotkey(hotkey)) return this->ChangeRailTypeOnHotkey(hotkey);
 		MarkTileDirtyByTile(TileVirtXY(_thd.pos.x, _thd.pos.y)); // redraw tile selection
 		return Window::OnHotkey(hotkey);
@@ -896,6 +901,7 @@ struct BuildRailToolbarWindow : Window {
 		return w->OnHotkey(hotkey);
 	}
 
+	// clang-format off
 	static inline HotkeyList hotkeys{"railtoolbar", {
 		Hotkey('1', "build_ns", WID_RAT_BUILD_NS),
 		Hotkey('2', "build_x", WID_RAT_BUILD_X),
@@ -909,6 +915,7 @@ struct BuildRailToolbarWindow : Window {
 		Hotkey('S', "signal", WID_RAT_BUILD_SIGNALS),
 		Hotkey('B', "bridge", WID_RAT_BUILD_BRIDGE),
 		Hotkey('T', "tunnel", WID_RAT_BUILD_TUNNEL),
+		Hotkey('M' | WKC_SHIFT | WKC_GLOBAL_HOTKEY, "mainlines", 1800),
 		Hotkey('U' | WKC_SHIFT | WKC_GLOBAL_HOTKEY, "underground", WID_RAT_UNDERGROUND),
 		Hotkey('R', "remove", WID_RAT_REMOVE),
 		Hotkey('C', "convert", WID_RAT_CONVERT_RAIL),
@@ -917,6 +924,7 @@ struct BuildRailToolbarWindow : Window {
 		Hotkey(WKC_L_BRACKET | WKC_CTRL, "first_railtype", to_underlying(SpecialListHotkeys::FirstItem)),
 		Hotkey(WKC_R_BRACKET | WKC_CTRL, "last_railtype", to_underlying(SpecialListHotkeys::LastItem)),
 	}, RailToolbarGlobalHotkeys};
+	// clang-format on
 };
 
 static constexpr std::initializer_list<NWidgetPart> _nested_build_rail_widgets = {

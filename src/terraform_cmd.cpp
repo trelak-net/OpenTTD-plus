@@ -8,6 +8,7 @@
 /** @file terraform_cmd.cpp Commands related to terraforming. */
 
 #include "stdafx.h"
+#include "corridor.h"
 #include "command_func.h"
 #include "tilearea_type.h"
 #include "tunnel_map.h"
@@ -232,6 +233,10 @@ std::tuple<CommandCost, Money, TileIndex> CmdTerraformLand(DoCommandFlags flags,
 			if (z_N > z_min) tileh |= SLOPE_N;
 
 			if (pass == 0) {
+				for (auto id : _corridors.At(t)) {
+					const auto *section = _corridors.Get(id);
+					if (section->PierAt(t) || (section->spec.level > 0 && z_max >= section->spec.level)) return {CommandCost(STR_MC_BLOCKED), 0, t};
+				}
 				/* Check if bridge would take damage */
 				if (IsBridgeAbove(t)) {
 					int bridge_height = GetBridgeHeight(GetSouthernBridgeEnd(t));

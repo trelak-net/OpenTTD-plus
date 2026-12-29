@@ -8,6 +8,7 @@
 /** @file underground.cpp Construction, validation and removal of underground rail. */
 
 #include "stdafx.h"
+#include "corridor.h"
 #include "urban_rail.h"
 #include "alignment.h"
 #include "underground.h"
@@ -181,6 +182,7 @@ void UndergroundRailMap::RemovePortalPair(TileIndex tile)
 {
 	const auto *section = this->AtPortal(tile);
 	if (section == nullptr) return;
+	DetachCorridor(section->first, section->z16 / Z16_LEVEL);
 	_alignments.RemoveBlock(section->id);
 	this->portals.erase(section->Entry());
 	this->portals.erase(section->Exit());
@@ -226,6 +228,7 @@ CommandCost CmdRemoveUndergroundRail(DoCommandFlags flags, TileIndex start, uint
 
 	CommandCost cost(ExpensesType::Construction, section->Length() * (_price[Price::ClearTunnel] + RailClearCost(RAILTYPE_RAIL)));
 	if (flags.Test(DoCommandFlag::Execute)) {
+		DetachCorridor(section->first, section->z16 / Z16_LEVEL);
 		_underground_rail.Erase(id);
 		InvalidateWindowData(WindowClass::UndergroundRail, 0);
 		MarkWholeScreenDirty();

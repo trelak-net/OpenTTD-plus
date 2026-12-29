@@ -8,6 +8,7 @@
 /** @file ship_cmd.cpp Handling of ships. */
 
 #include "stdafx.h"
+#include "corridor.h"
 #include "ship.h"
 #include "landscape.h"
 #include "timetable.h"
@@ -730,6 +731,10 @@ static void ShipController(Ship *v)
 			} else {
 				/* New tile */
 				if (!IsValidTile(gp.new_tile)) return ReverseShip(v);
+				if (!_lift_bridges.empty() && WaitForLift(gp.new_tile)) {
+					v->cur_speed = 0;
+					return;
+				}
 
 				const DiagDirection diagdir = DiagdirBetweenTiles(gp.old_tile, gp.new_tile);
 				assert(diagdir != DiagDirection::Invalid);

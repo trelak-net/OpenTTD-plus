@@ -8,6 +8,7 @@
 /** @file rail_cmd.cpp Handling of rail tiles. */
 
 #include "stdafx.h"
+#include "corridor.h"
 #include "bridge.h"
 #include "tilearea_type.h"
 #include "viewport_func.h"
@@ -425,6 +426,7 @@ static inline bool ValParamTrackOrientation(Track track)
  */
 CommandCost CmdBuildSingleRail(DoCommandFlags flags, TileIndex tile, RailType railtype, Track track, bool auto_remove_signals)
 {
+	if (CorridorPier(tile)) return CommandCost(STR_MC_BLOCKED);
 	CommandCost cost(ExpensesType::Construction);
 
 	if (!ValParamRailType(railtype) || !ValParamTrackOrientation(track)) return CMD_ERROR;
@@ -599,6 +601,7 @@ CommandCost CmdBuildSingleRail(DoCommandFlags flags, TileIndex tile, RailType ra
 		MarkTileDirtyByTile(tile);
 		AddTrackToSignalBuffer(tile, track, _current_company);
 		YapfNotifyTrackLayoutChange(tile, track);
+		DetachCorridor(tile, 0);
 	}
 
 	cost.AddCost(RailBuildCost(railtype));
@@ -726,6 +729,7 @@ CommandCost CmdRemoveSingleRail(DoCommandFlags flags, TileIndex tile, Track trac
 	}
 
 	if (flags.Test(DoCommandFlag::Execute)) {
+		DetachCorridor(tile, 0);
 		/* if we got that far, 'owner' variable is set correctly */
 		assert(Company::IsValidID(owner));
 

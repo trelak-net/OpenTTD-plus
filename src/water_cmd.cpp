@@ -8,6 +8,7 @@
 /** @file water_cmd.cpp Handling of water tiles. */
 
 #include "stdafx.h"
+#include "corridor.h"
 #include "bridge.h"
 #include "landscape.h"
 #include "tilearea_spiral.h"
@@ -585,6 +586,7 @@ CommandCost CmdBuildCanal(DoCommandFlags flags, TileIndex tile, TileIndex start_
 /** @copydoc ClearTileProc */
 static CommandCost ClearTile_Water(TileIndex tile, DoCommandFlags flags)
 {
+	if (_lift_bridges.contains(tile)) return CommandCost(STR_MC_BUSY);
 	switch (GetWaterTileType(tile)) {
 		case WaterTileType::Clear:
 		case WaterTileType::ClearRocks: {

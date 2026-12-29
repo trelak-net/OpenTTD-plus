@@ -11,6 +11,7 @@
  */
 
 #include "stdafx.h"
+#include "corridor.h"
 #include "urban_rail.h"
 #include "bridge.h"
 #include "viewport_func.h"
@@ -498,6 +499,7 @@ CommandCost CmdBuildBridge(DoCommandFlags flags, TileIndex tile_end, TileIndex t
 
 		TileIndexDiff delta = TileOffsByAxis(direction);
 		for (TileIndex tile = tile_start + delta; tile != tile_end; tile += delta) {
+			if (CorridorPier(tile) || CorridorOccupied(tile, (z_start + 1) * Z16_LEVEL, (z_start + 1) * Z16_LEVEL)) return CommandCost(STR_MC_BLOCKED);
 			if (GetTileMaxZ(tile) > z_start) return CommandCost(STR_ERROR_BRIDGE_TOO_LOW_FOR_TERRAIN);
 
 			if (z_start >= (GetTileZ(tile) + _settings_game.construction.max_bridge_height)) {
@@ -987,6 +989,7 @@ static CommandCost DoClearBridge(TileIndex tile, DoCommandFlags flags)
 	if (ret.Failed()) return ret;
 
 	TileIndex endtile = GetOtherBridgeEnd(tile);
+	if (LiftBlocksLand(tile) && !flags.Test(DoCommandFlag::Bankrupt)) return CommandCost(STR_MC_BUSY);
 
 	ret = TunnelBridgeIsFree(tile, endtile);
 	if (ret.Failed()) return ret;
@@ -1041,6 +1044,7 @@ static CommandCost DoClearBridge(TileIndex tile, DoCommandFlags flags)
 		DoClearSquare(endtile);
 
 		for (TileIndex c = tile + delta; c != endtile; c += delta) {
+			_lift_bridges.erase(c);
 			/* do not let trees appear from 'nowhere' after removing bridge */
 			if (IsNormalRoadTile(c) && GetRoadside(c) == Roadside::Trees) {
 				int minz = GetTileMaxZ(c) + 3;
@@ -1663,6 +1667,8 @@ void DrawBridgeMiddle(const TileInfo *ti, BridgePillarFlags blocked_pillars)
 
 	if (!IsBridgeAbove(ti->tile)) return;
 
+	auto lift = _lift_bridges.find(ti->tile);
+	if (lift != _lift_bridges.end() && lift->second.phase >= LiftPhase::Opening) return;
 	TileIndex rampnorth = GetNorthernBridgeEnd(ti->tile);
 	TileIndex rampsouth = GetSouthernBridgeEnd(ti->tile);
 	TransportType transport_type = GetTunnelBridgeTransportType(rampsouth);
@@ -1906,7 +1912,9 @@ static TrackStatus GetTileTrackStatus_TunnelBridge(TileIndex tile, TransportType
 
 	DiagDirection dir = GetTunnelBridgeDirection(tile);
 	if (side != DiagDirection::Invalid && side != ReverseDiagDir(dir)) return {};
-	return {TrackBitsToTrackdirBits(DiagDirToDiagTrack(dir)), {}};
+	auto tracks = TrackBitsToTrackdirBits(DiagDirToDiagTrack(dir));
+	if (LiftBlocksLand(tile) && (mode != TransportType::Rail || !HasTunnelBridgeReservation(tile))) return {tracks, tracks};
+	return {tracks, {}};
 }
 
 /** @copydoc ChangeTileOwnerProc */

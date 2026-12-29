@@ -6653,3 +6653,44 @@ STR_URBAN_STOP                                                  :Zajęty
 STR_URBAN_RESERVED                                              :Rezerwacja
 STR_URBAN_METRO                                                 :{WHITE}M{NUM}    {NUM} km/h    Kursy {NUM}    Przesiadki {NUM}
 STR_URBAN_INCOMPATIBLE                                          :Nieodpowiedni tabor lub błędny limit składów
+
+STR_MC_TITLE                                                    :{WHITE}Magistrale i konstrukcje
+STR_MC_BUTTON                                                   :{BLACK}Magistrale
+STR_MC_PICK                                                     :{BLACK}Wybierz
+STR_MC_NEW                                                      :{BLACK}Nowy odcinek
+STR_MC_BUILD                                                    :{BLACK}Zbuduj
+STR_MC_REMOVE                                                   :{BLACK}Usuń
+STR_MC_IN                                                       :{BLACK}Wjazd {NUM}
+STR_MC_OUT                                                      :{BLACK}Wyjazd {NUM}
+STR_MC_GAP                                                      :{BLACK}Odstęp {NUM}
+STR_MC_GROUP                                                    :{BLACK}Grupa {NUM}
+STR_MC_SPAN                                                     :{BLACK}Przęsło {NUM}
+STR_MC_LOOP                                                     :{BLACK}Mijanka
+STR_MC_SIGNALS                                                  :{BLACK}Semafory
+STR_MC_MOVE                                                     :{BLACK}Przesuń filar
+STR_MC_BRIDGE                                                   :{BLACK}Most zwodzony
+STR_MC_ROAD                                                     :{BLACK}Estakada drogowa
+STR_MC_RAIL                                                     :{BLACK}Kolej
+STR_MC_HINT                                                     :{WHITE}Wybierz końce prostego odcinka.
+STR_MC_HELP                                                     :{BLACK}Kliknij, aby zwiększyć. Przytrzymaj Ctrl, aby zmniejszyć. Wjazd jest po stronie mniejszej współrzędnej.
+STR_MC_LEVEL                                                    :{BLACK}Poziom {NUM}   •   0 = teren
+STR_MC_LINE                                                     :{BLACK}Magistrala {NUM}
+STR_MC_LINK                                                     :{BLACK}Przypisz / odłącz
+STR_MC_QUOTE                                                    :{WHITE}Tor {CURRENCY_LONG}   •   Konstrukcja {CURRENCY_LONG}
+STR_MC_TOTAL                                                    :{WHITE}{NUM} pól   •   Filary {NUM}   •   {CURRENCY_LONG}
+STR_MC_INFO                                                     :{WHITE}M{NUM}   •   Odcinki {NUM}   •   Pola {NUM}   •   {CURRENCY_LONG}
+STR_MC_ERR                                                      :Nie można zmienić magistrali
+STR_MC_BAD                                                      :Sprawdź długość, szerokość, poziom i skrajnię
+STR_MC_BLOCKED                                                  :Zajęta przestrzeń lub zbyt długie przęsło
+STR_MC_CONFLICT                                                 :{WHITE}Konflikt na polu {NUM}, {NUM}
+STR_MC_PIER                                                     :{WHITE}Kliknij filar, a następnie jego nowe położenie.
+STR_MC_LIFT                                                     :{WHITE}Wybierz wodę pod własnym mostem drogowym lub kolejowym.
+STR_MC_BUSY                                                     :Przed zmianą odcinka zwolnij go i usuń rezerwacje
+STR_MC_LOCK                                                     :{WHITE}Most zwodzony   •   {STRING}   •   {NUM}
+STR_MC_CLOSED                                                   :Zamknięty
+STR_MC_DRAIN                                                    :Zwalnianie
+STR_MC_OPENING                                                  :Otwieranie
+STR_MC_OPEN                                                     :Otwarty
+STR_MC_CLOSING                                                  :Zamykanie
+STR_MC_VIEW                                                     :{BLACK}Poziomy
+STR_MC_GROUND                                                   :{BLACK}Teren

@@ -38,6 +38,9 @@ DEF_CMD_TRAIT(Commands::BuildAlignment, CmdBuildAlignment, {}, CommandType::Land
 DEF_CMD_TRAIT(Commands::RemoveAlignment, CmdRemoveAlignment, {}, CommandType::LandscapeConstruction)
 DEF_CMD_TRAIT(Commands::SetAlignmentRoute, CmdSetAlignmentRoute, {}, CommandType::LandscapeConstruction)
 
+CommandCost CmdManageCorridor(DoCommandFlags flags, TileIndex tile, TileIndex end, uint32_t settings, uint32_t id, uint8_t action, uint32_t value);
+DEF_CMD_TRAIT(Commands::ManageCorridor, CmdManageCorridor, {}, CommandType::LandscapeConstruction)
+
 enum class UrbanAction : uint8_t {
 	Station,
 	Remove,

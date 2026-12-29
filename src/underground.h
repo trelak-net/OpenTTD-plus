@@ -58,6 +58,7 @@ public:
 	static constexpr uint32_t MAX_TILE_REFS = 1U << 20;
 
 	const auto &Sections() const { return this->sections; }
+	bool HasRoom(size_t count) const { return count <= MAX_TILE_REFS - this->tile_count; }
 	uint32_t NextID() const { return this->next_id; }
 	const UndergroundSection *Get(uint32_t id) const;
 	std::span<const uint32_t> At(TileIndex tile) const;

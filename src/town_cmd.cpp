@@ -8,6 +8,7 @@
 /** @file town_cmd.cpp Handling of town tiles. */
 
 #include "stdafx.h"
+#include "corridor.h"
 #include "bridge.h"
 #include "misc/history_type.hpp"
 #include "misc/history_func.hpp"
@@ -2923,6 +2924,11 @@ static bool TryBuildTownHouse(Town *t, TileIndex tile, TownExpandModes modes)
 			/* 1x1 house checks are already done */
 		}
 
+		bool fits = true;
+		for (TileIndex part : TileArea(tile, hs->building_flags.Any(BUILDING_2_TILES_X) ? 2 : 1, hs->building_flags.Any(BUILDING_2_TILES_Y) ? 2 : 1)) {
+			if (!AllowsHouseHeight(part, HouseClearance(part, house))) fits = false;
+		}
+		if (!fits) continue;
 		uint8_t random_bits = Random();
 
 		if (hs->callback_mask.Test(HouseCallbackMask::AllowConstruction)) {
@@ -2969,6 +2975,7 @@ CommandCost CmdPlaceHouse(DoCommandFlags flags, TileIndex tile, HouseID house, b
 	if (hs->building_flags.Test(BuildingFlag::Size1x2)) ta.Add(TileAddByDiagDir(tile, DiagDirection::SE));
 
 	for (const TileIndex subtile : ta) {
+		if (!AllowsHouseHeight(subtile, HouseClearance(subtile, house))) return CommandCost(STR_MC_BLOCKED);
 		/* Houses cannot be built on steep slopes. */
 		Slope slope = GetTileSlope(subtile);
 		if (IsSteepSlope(slope)) return CommandCost(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);

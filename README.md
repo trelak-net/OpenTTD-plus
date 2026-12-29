@@ -4,6 +4,16 @@ OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD
 
 **Early development.** You can run two trains into the same underground station and transfer their passengers to a metro line one level below. See the [development roadmap](docs/openttd-plus/01-Etapy.md) and [acceptance scenarios](docs/openttd-plus/08-Odbior.md) in Polish.
 
+## M4 · Main lines
+
+Press **Shift+M** and click **New section**. Set the number of tracks at each end, then click two tiles on the same axis. Check the price and click **Build**. The ground tracks use ordinary OpenTTD rail and path signals. **Ctrl** decreases a setting. A negative level puts parallel tracks in tunnels. Positive levels create elevated decks.
+
+| Two tracks expand to eight | Four pairs of tunnels below the tracks |
+|---|---|
+| [![Surface turnouts and a passing loop](docs/openttd-plus/M4/fan.png)](docs/openttd-plus/M4/fan.png) | [![Four groups of two tracks selected below the surface](docs/openttd-plus/M4/tracks.png)](docs/openttd-plus/M4/tracks.png) |
+
+[Run the M4 example](docs/openttd-plus/M4.md) to inspect the two decks on shared piers or follow the ship through an aqueduct and a drawbridge.
+
 ## M3 · An interchange under the town
 
 Two trains approach from opposite ends of the tunnel. Each stops in its own half of a 12-tile platform. The metro crosses below them. The streets and buildings above the station stay in place.
@@ -31,7 +41,7 @@ For a station, start with a level track at least 17 tiles long. Click **Station*
 ## What we plan to build
 
 - **Underground railways.** Connect stations with junctions and depots. Extend signalling to the whole network.
-- **Smoother routes.** Choose wider curves and gentler gradients, build up to eight parallel tracks at once and keep classic tight corners where space is scarce.
+- **Smoother routes.** Choose wider curves and gentler gradients, combine parallel tracks with graded curves and keep classic tight corners where space is scarce.
 - **Multi-level interchanges.** Add through tracks and more platform layouts. Carry several routes on shared bridge supports or build junctions on elevated roads.
 - **Planning before construction.** Mark two points to propose a route, adjust its curves and elevation, then compare costs and estimated travel times. Plan while paused and build in stages as funds become available.
 - **Network management.** Name corridors, reuse construction templates, coordinate services and share infrastructure with other companies.

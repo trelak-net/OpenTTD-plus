@@ -8,6 +8,7 @@
 /** @file alignment.cpp Deterministic horizontal geometry, height profiles and rail movement. */
 
 #include "stdafx.h"
+#include "corridor.h"
 #include "urban_rail.h"
 #include "alignment.h"
 #include "command_func.h"
@@ -362,6 +363,7 @@ CommandCost AlignmentMap::Plan(TrackAlignment &piece, bool loading) const
 	}
 	for (const auto &[tile, range] : piece.heights) {
 		const auto [low, high] = range;
+		if (!loading && s.block == 0 && CorridorOccupied(tile, low, high)) return CommandCost(STR_MC_BLOCKED);
 		piece.low = std::min(low, piece.low);
 		piece.high = std::max(high, piece.high);
 		for (uint32_t id : this->At(tile)) {
