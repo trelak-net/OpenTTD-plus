@@ -384,6 +384,7 @@ struct RCRVChunkHandler : ChunkHandler {
 			SlObject(&curve, fields);
 			if (!RestoreRailCurve(TileIndex(index), curve.end, curve.side, curve.shape)) SlErrorCorrupt("Invalid rail curve");
 		}
+		if (!ValidateRailCurveTracks()) SlErrorCorrupt("Missing parallel rail curve");
 	}
 };
 

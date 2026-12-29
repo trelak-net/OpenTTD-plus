@@ -12,6 +12,7 @@
 
 #include <map>
 #include <optional>
+#include <span>
 #include <vector>
 #include "core/geometry_type.hpp"
 #include "tile_map.h"
@@ -64,15 +65,25 @@ struct RailCurve {
 	std::vector<size_t> supports{}; ///< Contact points on the path, including both ends.
 };
 
+/** Each half track on a parallel tile has its own route and movement samples. */
+struct CurveLocation {
+	const RailCurve *curve = nullptr;
+	const CurveStep *step = nullptr;
+};
+
 extern std::map<TileIndex, RailCurve> _rail_curves;
+std::span<const CurveLocation> GetRailCurveLocations(TileIndex tile);
 
 int RailCurveOffset(RailCurveShape shape, int run);
 bool RailCurveSide(TileIndex start, TileIndex end, Point cursor);
 std::optional<RailCurve> MakeRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape shape);
-const RailCurve *GetRailCurve(TileIndex tile);
+bool FitRailCurveTracks(RailCurve &curve);
+const RailCurve *GetRailCurve(TileIndex tile, Track track = Track::Invalid);
 void InstallRailCurve(RailCurve curve);
 bool RestoreRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape shape);
-void ForgetRailCurve(TileIndex tile);
+bool ValidateRailCurveTracks();
+Track PickRailCurveTrack(TileIndex tile, Point fraction);
+void ForgetRailCurve(const RailCurve &curve);
 void ClearRailCurves();
 Point CurveVehicleOffset(const Vehicle &vehicle, bool align_sprite = false);
 const CurvePoint *CurveTrainPoint(const Train &train);

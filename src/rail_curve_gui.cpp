@@ -34,6 +34,30 @@
 
 #include "safeguards.h"
 
+/** Select the closest visible rail centre under the cursor on a shared tile. */
+Track PickRailCurveTrack(TileIndex tile, Point fraction)
+{
+	const auto routes = GetRailCurveLocations(tile);
+	if (routes.empty()) return Track::Invalid;
+	if (routes.size() == 1) return routes.front().step->track;
+	const int x = TileX(tile) * TILE_SIZE + fraction.x;
+	const int y = TileY(tile) * TILE_SIZE + fraction.y;
+	Track selected = Track::Invalid;
+	int64_t best = INT64_MAX;
+	for (const auto &location : routes) {
+		for (const auto &point : location.curve->path) {
+			const int64_t dx = point.x - x * CurvePoint::UNIT;
+			const int64_t dy = point.y - y * CurvePoint::UNIT;
+			const int64_t distance = dx * dx + dy * dy;
+			if (distance < best) {
+				best = distance;
+				selected = location.step->track;
+			}
+		}
+	}
+	return selected;
+}
+
 /** Hide only the side of a conventional track crossed by a surface alignment. */
 bool CurveCrossesFence(TileIndex tile, RailFenceOffset edge)
 {
@@ -60,12 +84,12 @@ bool CurveCrossesFence(TileIndex tile, RailFenceOffset edge)
 	const int centre = static_cast<int>((along_x ? TileY(tile) : TileX(tile)) * TILE_SIZE + TILE_SIZE / 2);
 	/* A bend can leave this tile while its bed is still close to the boundary. */
 	for (auto t : {tile, TileAddWrap(tile, along_x ? 0 : offset, along_x ? offset : 0)}) {
-		const auto *curve = GetRailCurve(t);
-		if (curve == nullptr) continue;
-		for (const auto &p : curve->path) {
-			if (p.Tile() != t || p.z != z) continue;
-			const int across = (along_x ? p.Y() : p.X()) - centre;
-			if ((high ? across : -across) >= 2) return true;
+		for (const auto &location : GetRailCurveLocations(t)) {
+			for (const auto &p : location.curve->path) {
+				if (p.Tile() != t || p.z != z) continue;
+				const int across = (along_x ? p.Y() : p.X()) - centre;
+				if ((high ? across : -across) >= 2) return true;
+			}
 		}
 	}
 	return false;

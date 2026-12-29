@@ -426,11 +426,10 @@ static inline bool ValParamTrackOrientation(Track track)
  * @param auto_remove_signals false = error on signal in the way, true = auto remove signals when in the way
  * @return the cost of this operation or an error
  */
-CommandCost CmdBuildSingleRail(DoCommandFlags flags, TileIndex tile, RailType railtype, Track track, bool auto_remove_signals)
+static CommandCost BuildTrackPiece(DoCommandFlags flags, TileIndex tile, RailType railtype, Track track, bool auto_remove_signals)
 {
 	CommandCost cost(ExpensesType::Construction);
 
-	if (GetRailCurve(tile)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
 	if (!ValParamRailType(railtype) || !ValParamTrackOrientation(track)) return CMD_ERROR;
 
 	Slope tileh = GetTileSlope(tile);
@@ -609,6 +608,12 @@ CommandCost CmdBuildSingleRail(DoCommandFlags flags, TileIndex tile, RailType ra
 	return cost;
 }
 
+CommandCost CmdBuildSingleRail(DoCommandFlags flags, TileIndex tile, RailType railtype, Track track, bool auto_remove_signals)
+{
+	if (GetRailCurve(tile)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+	return BuildTrackPiece(flags, tile, railtype, track, auto_remove_signals);
+}
+
 /** Build every tile with the normal rail command. The quote checks the
  * entire route before execution, including the cost of clearing trees. */
 CommandCost CmdBuildRailCurve(DoCommandFlags flags, TileIndex end, TileIndex start, RailType type, bool side, RailCurveShape shape)
@@ -616,14 +621,22 @@ CommandCost CmdBuildRailCurve(DoCommandFlags flags, TileIndex end, TileIndex sta
 	if (!ValParamRailType(type) || (type != RAILTYPE_RAIL && type != RAILTYPE_ELECTRIC)) return CommandCost(STR_ERROR_INCOMPATIBLE_RAIL_TYPES);
 	auto curve = MakeRailCurve(start, end, side, shape);
 	if (!curve) return CommandCost(STR_ERROR_RAIL_CURVE_END);
+	if (!FitRailCurveTracks(*curve)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
 
 	CommandCost cost(ExpensesType::Construction);
 	for (const auto &step : curve->steps) {
 		const auto t = step.tile;
 		if (GetTileZ(t) != GetTileZ(start) || GetTileSlope(t) != SLOPE_FLAT) return CommandCost(STR_ERROR_FLAT_LAND_REQUIRED);
-		if (IsTileType(t, TileType::Railway)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
-		if (!IsTileType(t, TileType::Clear) && !IsTileType(t, TileType::Trees)) return CommandCost(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED);
-		auto result = Command<Commands::BuildRail>::Do(flags, t, type, step.track, false);
+		if (IsTileType(t, TileType::Railway)) {
+			/* Only opposite half tracks have independent exits and reservations.
+			 * The owner and rail type belong to the whole tile. */
+			const auto *other = GetRailCurve(t);
+			if (!other || TrackOverlapsTracks(GetTrackBits(t), step.track)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+			if (GetRailType(t) != type) return CommandCost(STR_ERROR_INCOMPATIBLE_RAIL_TYPES);
+		} else if (!IsTileType(t, TileType::Clear) && !IsTileType(t, TileType::Trees)) {
+			return CommandCost(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED);
+		}
+		auto result = BuildTrackPiece(flags, t, type, step.track, false);
 		if (result.Failed()) return result;
 		cost.AddCost(std::move(result));
 	}
@@ -633,22 +646,24 @@ CommandCost CmdBuildRailCurve(DoCommandFlags flags, TileIndex end, TileIndex sta
 
 static CommandCost RemoveTrackPiece(DoCommandFlags flags, TileIndex tile, Track track);
 
-/** Treat the curve as one object. Mark just its track tiles in the demolition
- * quote so a rectangular selection still charges for objects inside the bend. */
+/** Charge each curve once, even when the selection includes shared tiles.
+ * Its first tile always carries a full track and identifies just this curve. */
 static CommandCost RemoveRailCurve(DoCommandFlags flags, TileIndex tile, const RailCurve &curve)
 {
-	if (const auto *area = FindClearedObject(tile); area != nullptr && area->first_tile != tile) return CommandCost();
+	if (const auto *area = FindClearedObject(curve.start); area != nullptr && area->first_tile != tile) return CommandCost();
 	CommandCost cost(ExpensesType::Construction);
 	for (const auto &step : curve.steps) {
-		if (GetRailReservationTrackBits(step.tile).Any()) return CommandCost(STR_ERROR_TRAIN_IN_THE_WAY);
+		if (GetRailReservationTrackBits(step.tile).Test(step.track)) return CommandCost(STR_ERROR_TRAIN_IN_THE_WAY);
 		auto result = RemoveTrackPiece(flags, step.tile, step.track);
 		if (result.Failed()) return result;
 		cost.AddCost(std::move(result));
 	}
 	if (flags.Test(DoCommandFlag::Execute)) {
-		ForgetRailCurve(tile);
+		ForgetRailCurve(curve);
 	} else {
-		for (const auto &step : curve.steps) _cleared_object_areas.emplace_back(tile, TileArea(step.tile, 1, 1));
+		for (const auto &step : curve.steps) {
+			if (GetRailCurveLocations(step.tile).size() == 1) _cleared_object_areas.emplace_back(tile, TileArea(step.tile, 1, 1));
+		}
 	}
 	return cost;
 }
@@ -662,10 +677,10 @@ static CommandCost RemoveRailCurve(DoCommandFlags flags, TileIndex tile, const R
  */
 CommandCost CmdRemoveSingleRail(DoCommandFlags flags, TileIndex tile, Track track)
 {
-	if (const auto *curve = GetRailCurve(tile)) {
-		if (!ValParamTrackOrientation(track)) return CMD_ERROR;
+	if (!ValParamTrackOrientation(track)) return CMD_ERROR;
+	if (const auto *curve = GetRailCurve(tile, track)) {
 		if (flags.Test(DoCommandFlag::Bankrupt)) {
-			if (flags.Test(DoCommandFlag::Execute)) ForgetRailCurve(tile);
+			if (flags.Test(DoCommandFlag::Execute)) ForgetRailCurve(*curve);
 		} else {
 			return RemoveRailCurve(flags, tile, *curve);
 		}
@@ -1900,9 +1915,14 @@ static CommandCost ClearTile_Rail(TileIndex tile, DoCommandFlags flags)
 			/* Is there flat water on the lower halftile that gets cleared expensively? */
 			bool water_ground = (GetRailGroundType(tile) == RailGroundType::HalfTileWater && IsSlopeWithOneCornerRaised(tileh));
 
+			const size_t previous = _cleared_object_areas.size();
 			for (Track track : GetTrackBits(tile)) {
 				CommandCost ret = Command<Commands::RemoveRail>::Do(flags, tile, track);
-				if (ret.Failed()) return ret;
+				if (ret.Failed()) {
+					/* A failed test of the second track must not mark the first as cleared. */
+					_cleared_object_areas.resize(previous);
+					return ret;
+				}
 				cost.AddCost(ret.GetCost());
 			}
 

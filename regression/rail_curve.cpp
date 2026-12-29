@@ -208,6 +208,93 @@ static void CheckConstruction()
 	Require(Company::Get(_current_company)->infrastructure.rail == original && _rail_curves.empty(), "Infrastructure after demolition");
 }
 
+/** The two routes must stay independent on every shared tile. */
+static void CheckParallelCurves()
+{
+	using Shape = RailCurveShape;
+	const auto start = TileXY(24, 24);
+	const auto original = Company::Get(_current_company)->infrastructure.rail;
+	struct Pair {
+		Shape shape;
+		int run, dx, dy, other_run;
+	};
+	constexpr Pair pairs[] = {
+		{Shape::S, 7, 0, 1, 7},
+		{Shape::S, 7, 0, -1, 8},
+		{Shape::Arc45, 7, 0, 1, 7},
+		{Shape::Arc45, 7, 0, -1, 8},
+		{Shape::Arc90, 6, 0, -1, 7},
+		{Shape::Arc135, 7, -1, 0, 9},
+		{Shape::Arc180, 7, -1, 0, 9},
+	};
+	for (const auto &[shape, run, dx, dy, other_run] : pairs) {
+		const auto end = TileAddWrap(start, run, RailCurveOffset(shape, run));
+		const auto other = TileAddWrap(start, dx, dy);
+		const auto target = TileAddWrap(other, other_run, RailCurveOffset(shape, other_run));
+		const bool side = shape != Shape::Arc135;
+		auto build = [&](TileIndex from, TileIndex to) {
+			return Command<Commands::BuildRailCurve>::Post(to, from, RAILTYPE_ELECTRIC, side, shape);
+		};
+		Require(build(start, end), "First parallel curve");
+		Require(!build(start, end), "Duplicate curve");
+		Require(Command<Commands::BuildRailCurve>::Do({}, target, other, RAILTYPE_RAIL, side, shape).Failed(), "Mixed rail types on one tile");
+		Viewport vp{};
+		vp.virtual_left = -2048;
+		vp.virtual_top = 2048;
+		vp.virtual_width = vp.virtual_height = 4096;
+		UpdateRailCurveTargets(other, RAILTYPE_ELECTRIC, vp, shape);
+		Require(IsRailCurveHighlighted(target), "Missing parallel destination");
+		ClearRailCurvePreview();
+		Require(build(target, other), "Second curve in reverse drag direction");
+
+		const auto &steps = GetRailCurve(start)->steps;
+		const auto shared = std::ranges::find_if(steps, [](const auto &step) { return GetRailCurveLocations(step.tile).size() == 2; });
+		Require(shared != steps.end() && ValidateRailCurveTracks(), "Missing shared tile");
+		const auto tile = shared->tile;
+		const auto adjacent = std::prev(shared)->tile;
+		const auto first = shared->track;
+		auto remaining = GetTrackBits(tile);
+		remaining.Reset(first);
+		const auto second = TrackBitsToTrack(remaining);
+		Require(GetRailCurve(tile, first) == GetRailCurve(start) && GetRailCurve(tile, second) == GetRailCurve(other), "Wrong route on shared tile");
+		if (shape == Shape::S && other_run == run) {
+			for (const auto &location : GetRailCurveLocations(tile)) {
+				const auto &path = location.curve->path;
+				const auto p = std::ranges::find_if(path, [tile](const auto &sample) { return sample.Tile() == tile; });
+				Require(p != path.end() && PickRailCurveTrack(tile, {p->X() & int(TILE_UNIT_MASK), p->Y() & int(TILE_UNIT_MASK)}) == location.step->track, "Picked the other curve");
+			}
+		}
+
+		Require(TryReserveTrack(tile, first) && TryReserveTrack(tile, second), "Independent reservations");
+		Require(Command<Commands::RemoveRail>::Do({}, tile, first).Failed(), "Removed reserved curve");
+		UnreserveTrack(tile, first);
+		Require(Command<Commands::LandscapeClear>::Do({}, tile).Failed(), "Cleared reserved second track");
+		Require(Command<Commands::RemoveRail>::Post(tile, first), "Remove one curve");
+		Require(!GetRailCurve(start) && GetRailCurve(tile) == GetRailCurve(other) && GetRailReservationTrackBits(tile) == second, "Damaged neighbouring curve");
+		UnreserveTrack(tile, second);
+
+		/* Restore from the saved tracks after removing the curve that
+		 * determined which side of the corner the second track took. */
+		ClearRailCurves();
+		Require(RestoreRailCurve(other, target, side, shape) && ValidateRailCurveTracks(), "Restore single remaining route");
+		Require(GetRailCurve(tile, second) == GetRailCurve(other), "Lost the saved half track");
+		Require(build(start, end), "Rebuild next to preserved curve");
+		const auto one = Command<Commands::LandscapeClear>::Do({}, start);
+		const auto two = Command<Commands::LandscapeClear>::Do({}, other);
+		const auto [cost, extra] = Command<Commands::ClearArea>::Do({}, adjacent, tile, false);
+		Require(one.Succeeded() && two.Succeeded() && cost.Succeeded() && extra == 0 && cost.GetCost() == one.GetCost() + two.GetCost(), "Parallel demolition quote");
+		const auto money = Company::Get(_current_company)->money;
+		Require(Command<Commands::ClearArea>::Post(adjacent, tile, false), "Clear both curves");
+		Require(_rail_curves.empty() && Company::Get(_current_company)->money == money - cost.GetCost(), "Parallel demolition cost");
+		Require(Company::Get(_current_company)->infrastructure.rail == original, "Parallel infrastructure count");
+	}
+
+	/* The native tracks are separate, but the beds overlap near the exit. */
+	Require(Command<Commands::BuildRailCurve>::Post(TileXY(29, 26), start, RAILTYPE_RAIL, true, Shape::Arc45), "Build clearance test");
+	Require(!Command<Commands::BuildRailCurve>::Post(TileXY(33, 29), TileXY(25, 26), RAILTYPE_RAIL, true, Shape::Arc45), "Overlapping track beds");
+	Require(Command<Commands::ClearArea>::Post(start, start, false) && _rail_curves.empty(), "Clear test curve");
+}
+
 static VehicleID BuyTrain(TileIndex depot, TileIndex a, TileIndex b, RailType type)
 {
 	for (uint16_t engine : {27, 27, type == RAILTYPE_ELECTRIC ? 23 : 15}) {
@@ -245,10 +332,10 @@ static VehicleID BuildService(uint radius)
 }
 
 /** Continue both half tracks with standard pieces before the station approach. */
-static VehicleID BuildBendService(TileIndex start, RailCurveShape shape, RailType type)
+static VehicleID BuildBendService(TileIndex start, RailCurveShape shape, RailType type, int run = 7)
 {
 	const bool along_y = shape == RailCurveShape::Arc135 || shape == RailCurveShape::Arc180;
-	const auto end = TileAddWrap(start, 7, shape == RailCurveShape::Arc180 ? 0 : 3);
+	const auto end = TileAddWrap(start, run, RailCurveOffset(shape, run));
 	Require(Command<Commands::BuildRailCurve>::Post(end, start, type, shape != RailCurveShape::Arc135, shape), "Bend service");
 	const auto *curve = GetRailCurve(start);
 	Require(curve && curve->start == start, "Bend direction");
@@ -278,7 +365,7 @@ static VehicleID BuildBendService(TileIndex start, RailCurveShape shape, RailTyp
 }
 
 template <size_t N>
-static void CheckTrips(const std::array<VehicleID, N> &trains, const std::string &filename, ZoomLevel zoom, int centre)
+static void CheckTrips(const std::array<VehicleID, N> &trains, const std::string &filename, ZoomLevel zoom, int centre, bool parallel = false)
 {
 	std::array<int, N> stops{};
 	std::array<StationID, N> visited;
@@ -287,13 +374,15 @@ static void CheckTrips(const std::array<VehicleID, N> &trains, const std::string
 	bool saved = false;
 	for (int tick = 0; tick < 3000; ++tick) {
 		for (size_t i = 0; i < trains.size(); ++i) {
-			if (tick == static_cast<int>(i) * 31) Require(Command<Commands::StartStopVehicle>::Post(Train::Get(trains[i])->tile, trains[i], true), "Depart");
+			if (tick == static_cast<int>(parallel ? i / 2 : i) * 31) Require(Command<Commands::StartStopVehicle>::Post(Train::Get(trains[i])->tile, trains[i], true), "Depart");
 		}
 		StateGameLoop();
 		uint on_curve = 0;
 		for (size_t i = 0; i < trains.size(); ++i) {
 			const auto *v = Train::Get(trains[i]);
-			if (CurveTrainPoint(*v)) {
+			if (const auto *point = CurveTrainPoint(*v); point && (!parallel || GetRailCurveLocations(v->tile).size() == 2)) {
+				const auto *route = GetRailCurve(v->tile, FindFirstTrack(v->track));
+				Require(route && std::ranges::any_of(route->movement, [point](const auto &p) { return &p == point; }), "Train followed wrong curve");
 				++on_curve;
 				crossed[i] = true;
 			}
@@ -303,9 +392,9 @@ static void CheckTrips(const std::array<VehicleID, N> &trains, const std::string
 			}
 		}
 		if (!saved && on_curve > 0 && tick >= 412) {
-			const auto tile = Train::Get(trains.front())->tile;
-			if (!GetRailCurve(tile)) continue;
-			const auto end = GetRailCurve(tile)->end;
+			const auto *first = Train::Get(trains.front());
+			if (!CurveTrainPoint(*first) || (parallel && GetRailCurveLocations(first->tile).size() != 2)) continue;
+			const auto end = GetRailCurve(first->tile, FindFirstTrack(first->track))->end;
 			Require(!Command<Commands::ClearArea>::Post(end, end, false), "Removed an occupied curve");
 			auto &vp = *GetMainWindow()->viewport;
 			vp.zoom = zoom;
@@ -330,6 +419,7 @@ static void CheckService(const std::string &filename)
 	CheckCurveGuides();
 	CheckConstruction();
 	CheckBends();
+	CheckParallelCurves();
 	const std::array trains{BuildService(3), BuildService(6), BuildService(9)};
 	CheckTrips(trains, filename, ZoomLevel::In2x, 684);
 
@@ -341,6 +431,15 @@ static void CheckService(const std::string &filename)
 		BuildBendService(TileXY(34, 31), RailCurveShape::S, RAILTYPE_ELECTRIC),
 	};
 	CheckTrips(bends, filename + ".bends.sav", ZoomLevel::Normal, 865);
+
+	FlatWorld();
+	const std::array parallel{
+		BuildBendService(TileXY(26, 30), RailCurveShape::S, RAILTYPE_RAIL, 8),
+		BuildBendService(TileXY(26, 31), RailCurveShape::S, RAILTYPE_RAIL),
+		BuildService(7),
+		BuildService(8),
+	};
+	CheckTrips(parallel, filename + ".parallel.sav", ZoomLevel::Normal, 850);
 }
 
 struct CurveDriver : VideoDriver_Null {

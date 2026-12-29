@@ -15,6 +15,22 @@ Load the [four-route sample game](docs/openttd-plus/curves/bends.sav). Follow th
 
 [![Curve selector and four working rail routes](docs/openttd-plus/curves/shapes.png)](docs/openttd-plus/curves/shapes.png)
 
+### Build two curves side by side
+
+Use the same tool for both tracks. **45°, 90°, 135°, 180° and S-curves** can use opposite halves of a tile. Both tracks on that tile must belong to your company and use the same rail type. The preview checks the gap between the tracks. Each train reserves its own track.
+
+| Shape | First drag | Second drag |
+|---|---|---|
+| Two S-curves one tile apart | `(10, 10)` to `(17, 13)` | `(10, 11)` to `(17, 14)` |
+| Second S-curve one tile longer | `(10, 10)` to `(17, 13)` | `(10, 9)` to `(18, 12)` |
+| [Concentric 90° turns](docs/openttd-plus/curves/parallel-90.png) | `(10, 10)` to `(16, 16)` | `(10, 9)` to `(17, 16)` |
+
+For the 90° turns, move the pointer to the left half of each destination tile. Load the [parallel tracks sample game](docs/openttd-plus/curves/parallel.sav) to follow four trains on two electric 90° turns and two S-curves of different lengths.
+
+| Preview of the second S-curve | Four trains on separate tracks |
+|---|---|
+| [![Yellow rails beside the first S-curve](docs/openttd-plus/curves/parallel-preview.png)](docs/openttd-plus/curves/parallel-preview.png) | [![Electric trains on concentric turns and diesel trains on adjacent S-curves](docs/openttd-plus/curves/parallel.png)](docs/openttd-plus/curves/parallel.png) |
+
 ### Choose a shape
 
 On flat ground, try dragging from `(10, 10)` to `(17, 13)`. The same tiles give three different routes. The **45°** and **135°** curves connect a diagonal track to a horizontal or vertical track on the screen. The **S** joins two parallel tracks with two opposite 45° bends. For a **180°** turn, drag along one map axis, for example to `(16, 10)`.
@@ -39,7 +55,7 @@ Move the same distance along both map axes. A drag from `(1, 1)` to `(3, 3)` giv
 
 ### Remove a curve
 
-**Demolition** removes the entire curve when you select any of its tiles. The game charges once for the curve. Wait for trains and reservations to clear. Straight approaches outside the selection stay in place.
+Click any tile of a curve with **Demolition** to remove the entire curve. On a shared tile, click near the track you want to remove. The other track stays in place. Drag across an area to remove all curves in the selection. The game charges once per curve. Wait for trains and reservations to clear on the selected track.
 
 | [Build the curve](docs/openttd-plus/curves/built.png) | [Demolish one tile](docs/openttd-plus/curves/cleared.png) |
 |---|---|

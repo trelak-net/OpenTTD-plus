@@ -782,8 +782,9 @@ struct BuildRailToolbarWindow : Window {
 
 			case WID_RAT_CURVE:
 				if (_remove_button_clicked) {
-					if (GetRailCurve(tile)) {
-						Command<Commands::RemoveRail>::Post(STR_ERROR_CAN_T_REMOVE_RAILROAD_TRACK, CcPlaySound_CONSTRUCTION_RAIL, tile, FindFirstTrack(GetTrackBits(tile)));
+					const auto track = PickRailCurveTrack(tile, _tile_fract_coords);
+					if (track != Track::Invalid) {
+						Command<Commands::RemoveRail>::Post(STR_ERROR_CAN_T_REMOVE_RAILROAD_TRACK, CcPlaySound_CONSTRUCTION_RAIL, tile, track);
 					}
 				} else {
 					VpStartPlaceSizing(tile, VPM_X_AND_Y, DDSP_BUILD_RAIL_CURVE);

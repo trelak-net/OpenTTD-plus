@@ -1363,7 +1363,7 @@ static void ViewportAddLandscape(const Viewport &vp)
 				if (_cur_ti.tile != INVALID_TILE) {
 					DrawTileSelection(&_cur_ti, curve_drag);
 					if (!_rail_curves.empty()) {
-						if (const auto *curve = GetRailCurve(_cur_ti.tile)) _vd.curves.insert(curve->start);
+						for (const auto &location : GetRailCurveLocations(_cur_ti.tile)) _vd.curves.insert(location.curve->start);
 					}
 				}
 			}

@@ -20,13 +20,8 @@
 std::map<TileIndex, RailCurve> _rail_curves;
 
 namespace {
-/** Map each occupied tile to its step on the curve. Map nodes keep stable addresses. */
-struct CurveLocation {
-	const RailCurve *curve;
-	size_t index;
-};
-
-std::unordered_map<TileIndex, CurveLocation> locations;
+/** The two native parallel tracks are the only legal way to share a tile. */
+std::unordered_map<TileIndex, std::array<CurveLocation, 2>> locations;
 
 constexpr int UNIT = CurvePoint::UNIT;
 constexpr int TILE = CurvePoint::TILE;
@@ -141,6 +136,12 @@ void BuildWireSupports(RailCurve &line)
 	}
 }
 
+Track ThroughTrack(DiagDirection entry, DiagDirection exit)
+{
+	const auto tracks = DiagdirReachesTracks(entry) & DiagdirReachesTracks(ReverseDiagDir(exit));
+	return tracks.Count() == 1 ? TrackBitsToTrack(tracks) : Track::Invalid;
+}
+
 /** The point at a corner can cross two edges in one step. Include the
  * intermediate half track so the regular pathfinder sees a continuous route. */
 bool Trace(RailCurve &curve, DiagDirection entry, DiagDirection exit)
@@ -175,9 +176,8 @@ bool Trace(RailCurve &curve, DiagDirection entry, DiagDirection exit)
 		auto &step = route[i];
 		const auto next = i + 1 == route.size() ? exit : DiagdirBetweenTiles(step.tile, route[i + 1].tile);
 		step.entry = entry;
-		const auto tracks = DiagdirReachesTracks(entry) & DiagdirReachesTracks(ReverseDiagDir(next));
-		if (tracks.Count() != 1 || !IsValidTile(step.tile)) return false;
-		step.track = TrackBitsToTrack(tracks);
+		step.track = ThroughTrack(entry, next);
+		if (step.track == Track::Invalid || !IsValidTile(step.tile)) return false;
 		entry = next;
 	}
 	return !route.empty() && route.front().tile == curve.start && route.back().tile == curve.end;
@@ -391,18 +391,106 @@ std::optional<RailCurve> MakeRailCurve(TileIndex start, TileIndex end, bool side
 	return curve;
 }
 
-const RailCurve *GetRailCurve(TileIndex tile)
+/** Opposite half tracks can still put the two beds too close together.
+ * Keep half a tile between centre lines. Index samples by tile so the
+ * construction preview only compares points in the immediate vicinity. */
+static bool RailCurvesOverlap(const RailCurve &a, const RailCurve &b)
+{
+	constexpr int gap = TILE / 2;
+	std::unordered_map<TileIndex, std::vector<Point>> samples;
+	for (const auto &p : a.path) samples[TileXY(p.x / TILE, p.y / TILE)].push_back({p.x, p.y});
+	for (const auto &p : b.path) {
+		for (int x = (p.x - gap) / TILE; x <= (p.x + gap) / TILE; ++x) {
+			for (int y = (p.y - gap) / TILE; y <= (p.y + gap) / TILE; ++y) {
+				const auto it = samples.find(TileXY(x, y));
+				if (it == samples.end()) continue;
+				for (const auto &q : it->second) {
+					const int dx = p.x - q.x, dy = p.y - q.y;
+					if (dx * dx + dy * dy < gap * gap) return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+/** There are two ways round a tile corner. If the nearest one would
+ * share an edge with a parallel track, cross the two edges in the other
+ * order. Keep the centre line, both tangents and both ends unchanged.
+ * On load the previous tile identifies the saved exit unambiguously,
+ * even if the neighbouring curve has since been removed. */
+static void FitCorners(RailCurve &curve, bool loading)
+{
+	auto &route = curve.steps;
+	size_t skip = 0;
+	for (size_t i = 2; i + 2 < route.size(); ++i) {
+		auto &prev = route[i - 1], &middle = route[i], &next = route[i + 1];
+		if (i == skip || IsDiagonalTrack(middle.track)) continue;
+		if (loading) {
+			if (!IsPlainRailTile(prev.tile) || GetTrackBits(prev.tile).Test(prev.track)) continue;
+		} else if (!GetRailCurve(middle.tile) || !TrackOverlapsTracks(GetTrackBits(middle.tile), middle.track)) {
+			continue;
+		}
+		const auto tile = TileAddByDiagDir(prev.tile, next.entry);
+		const auto before = ThroughTrack(prev.entry, next.entry);
+		const auto corner = ThroughTrack(next.entry, middle.entry);
+		const auto after = ThroughTrack(middle.entry, route[i + 2].entry);
+		if (before == Track::Invalid || after == Track::Invalid || !IsValidTile(tile)) continue;
+		if (!loading) {
+			const auto *other = GetRailCurve(tile);
+			if (other && (TrackOverlapsTracks(GetTrackBits(tile), corner) || RailCurvesOverlap(curve, *other))) continue;
+		}
+		prev.track = before;
+		std::swap(middle.entry, next.entry);
+		middle.tile = tile;
+		middle.track = corner;
+		next.track = after;
+		skip = i + 1; // Consecutive swaps would change the same edge twice.
+	}
+}
+
+/** Check the actual beds before adjusting the native path at a corner. */
+bool FitRailCurveTracks(RailCurve &curve)
+{
+	if (locations.empty()) return true;
+	std::set<TileIndex> checked;
+	for (const auto &step : curve.steps) {
+		for (const auto &location : GetRailCurveLocations(step.tile)) {
+			const auto &other = *location.curve;
+			if (checked.insert(other.start).second && RailCurvesOverlap(curve, other)) return false;
+		}
+	}
+	if (!checked.empty()) FitCorners(curve, false);
+	return true;
+}
+
+std::span<const CurveLocation> GetRailCurveLocations(TileIndex tile)
 {
 	const auto it = locations.find(tile);
-	return it == locations.end() ? nullptr : it->second.curve;
+	if (it == locations.end()) return {};
+	const auto &pair = it->second;
+	return std::span{pair}.first(pair[1].curve == nullptr ? 1 : 2);
+}
+
+const RailCurve *GetRailCurve(TileIndex tile, Track track)
+{
+	for (const auto &location : GetRailCurveLocations(tile)) {
+		if (track == Track::Invalid || location.step->track == track) return location.curve;
+	}
+	return nullptr;
 }
 
 void InstallRailCurve(RailCurve curve)
 {
 	BuildMovement(curve);
 	BuildWireSupports(curve);
+	/* Every curve starts on a full track, so the start tile remains unique. */
 	const auto &line = _rail_curves.emplace(curve.start, std::move(curve)).first->second;
-	for (size_t i = 0; i < line.steps.size(); ++i) locations.emplace(line.steps[i].tile, CurveLocation{&line, i});
+	for (const auto &step : line.steps) {
+		auto &pair = locations[step.tile];
+		assert(pair[1].curve == nullptr);
+		pair[pair[0].curve == nullptr ? 0 : 1] = {&line, &step};
+	}
 }
 
 /** Derive movement and wire positions from the saved endpoints. Only accept
@@ -411,21 +499,35 @@ bool RestoreRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape 
 {
 	auto curve = MakeRailCurve(start, end, side, shape);
 	if (!curve || curve->start != start || !IsPlainRailTile(start)) return false;
+	FitCorners(*curve, true);
 	for (const auto &step : curve->steps) {
 		const auto t = step.tile;
-		if (GetRailCurve(t) || !IsPlainRailTile(t) || HasSignals(t) || GetTileOwner(t) != GetTileOwner(start)) return false;
-		if (GetTrackBits(t) != step.track || GetTileSlope(t) != SLOPE_FLAT || GetTileZ(t) != GetTileZ(start)) return false;
+		if (GetRailCurve(t, step.track) || !IsPlainRailTile(t) || HasSignals(t) || GetTileOwner(t) != GetTileOwner(start)) return false;
+		if (!GetTrackBits(t).Test(step.track) || TracksOverlap(GetTrackBits(t)) || GetTileSlope(t) != SLOPE_FLAT || GetTileZ(t) != GetTileZ(start)) return false;
 	}
 	InstallRailCurve(std::move(*curve));
 	return true;
 }
 
-void ForgetRailCurve(TileIndex tile)
+/** Check both halves after all curves have been restored, in either load order. */
+bool ValidateRailCurveTracks()
 {
-	const auto *curve = GetRailCurve(tile);
-	if (curve == nullptr) return;
-	for (const auto &step : curve->steps) locations.erase(step.tile);
-	const auto start = curve->start;
+	for (const auto &[tile, pair] : locations) {
+		if (GetTrackBits(tile).Count() != (pair[1].curve == nullptr ? 1U : 2U)) return false;
+	}
+	return true;
+}
+
+void ForgetRailCurve(const RailCurve &curve)
+{
+	for (const auto &step : curve.steps) {
+		const auto it = locations.find(step.tile);
+		auto &pair = it->second;
+		if (pair[0].curve == &curve) pair[0] = pair[1];
+		pair[1] = {};
+		if (pair[0].curve == nullptr) locations.erase(it);
+	}
+	const auto start = curve.start;
 	_rail_curves.erase(start);
 }
 
@@ -438,16 +540,16 @@ void ClearRailCurves()
 /** Use the absolute sub-tile position so a reversal or reload gives the same point. */
 const CurvePoint *CurveTrainPoint(const Train &train)
 {
-	const auto it = locations.find(train.tile);
-	if (it == locations.end()) return nullptr;
-	const auto &[line, index] = it->second;
-	const auto &step = line->steps[index];
-	if (!train.track.Test(step.track)) return nullptr;
-	const uint x = train.x_pos & TILE_UNIT_MASK, y = train.y_pos & TILE_UNIT_MASK;
-	const DiagDirectionIndexArray<uint> offset{TILE_UNIT_MASK - x, y, x, TILE_UNIT_MASK - y};
-	const uint pos = offset[step.entry];
-	if (!IsDiagonalTrack(step.track) && pos >= TILE_SIZE / 2) return nullptr;
-	return &line->movement[step.first + pos];
+	for (const auto &location : GetRailCurveLocations(train.tile)) {
+		const auto &step = *location.step;
+		if (!train.track.Test(step.track)) continue;
+		const uint x = train.x_pos & TILE_UNIT_MASK, y = train.y_pos & TILE_UNIT_MASK;
+		const DiagDirectionIndexArray<uint> offset{TILE_UNIT_MASK - x, y, x, TILE_UNIT_MASK - y};
+		const uint pos = offset[step.entry];
+		if (!IsDiagonalTrack(step.track) && pos >= TILE_SIZE / 2) return nullptr;
+		return &location.curve->movement[step.first + pos];
+	}
+	return nullptr;
 }
 
 /** Return an adjustment in viewport units for a camera or a vehicle sprite. */
