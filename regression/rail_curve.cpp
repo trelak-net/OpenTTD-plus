@@ -301,6 +301,90 @@ static void CheckParallelCurves()
 	Require(Command<Commands::ClearArea>::Post(start, start, false) && _rail_curves.empty(), "Clear test curve");
 }
 
+/** Replay the clearance maps in both construction orders. All track types
+ * use the same gap, including the space for a future electric mast. */
+static void CheckClearance()
+{
+	using Shape = RailCurveShape;
+	const auto start = TileXY(24, 24);
+	const auto original = Company::Get(_current_company)->infrastructure.rail;
+	constexpr RailType types[] = {RAILTYPE_RAIL, RAILTYPE_ELECTRIC, RAILTYPE_MONO, RAILTYPE_MAGLEV};
+	struct Layout {
+		Shape shape;
+		int run, x, y;
+		Track track;
+		bool clear;
+	};
+	constexpr Layout layouts[] = {
+		{Shape::Arc45, 7, 27, 25, Track::Y, false},
+		{Shape::Arc90, 7, 26, 25, Track::Y, false},
+		{Shape::Arc135, 7, 28, 28, Track::Y, false},
+		{Shape::Arc180, 7, 27, 28, Track::Y, false},
+		{Shape::Arc180, 7, 27, 28, Track::X, false},
+		{Shape::S, 7, 27, 26, Track::Y, false},
+		{Shape::S, 15, 28, 24, Track::Y, false},
+		/* These half tracks stop just short of ten units from the turn. */
+		{Shape::Arc180, 7, 23, 25, Track::Lower, false},
+		{Shape::Arc180, 7, 23, 25, Track::Left, false},
+		{Shape::Arc180, 7, 32, 25, Track::Upper, false},
+		{Shape::Arc180, 7, 32, 25, Track::Right, false},
+		{Shape::Arc180, 7, 26, 26, Track::X, true},
+		{Shape::Arc180, 7, 26, 26, Track::Upper, true},
+		{Shape::Arc90, 7, 23, 24, Track::X, true},
+	};
+	auto remove = [](TileIndex tile) { Require(Command<Commands::ClearArea>::Post(tile, tile, false), "Clear test track"); };
+	for (auto type : types) {
+		for (const auto &[shape, run, x, y, track, clear] : layouts) {
+			const auto end = TileAddWrap(start, run, RailCurveOffset(shape, run));
+			const auto tile = TileXY(x, y);
+			auto bend = [&]() { return Command<Commands::BuildRailCurve>::Post(end, start, type, shape != Shape::Arc135, shape); };
+			auto straight = [&]() { return Command<Commands::BuildRail>::Post(tile, type, track, false); };
+			Require(bend(), "Build before straight");
+			Require(straight() == clear, "Straight clearance");
+			if (clear) remove(tile);
+			remove(start);
+			Require(straight(), "Build before curve");
+			Require(bend() == clear, "Curve clearance");
+			if (clear) remove(start);
+			remove(tile);
+		}
+		const auto end = TileXY(31, 24);
+		Require(Command<Commands::BuildRailCurve>::Post(end, start, type, true, Shape::Arc180), "First half turn");
+		for (auto other : types) {
+			auto opposing = [&](int row) {
+				return Command<Commands::BuildRailCurve>::Do({}, TileXY(31, row), TileXY(24, row), other, false, Shape::Arc180).Succeeded();
+			};
+			Require(!opposing(31) && opposing(32), "Opposing turns on separate tiles");
+			Require(!Command<Commands::BuildRail>::Post(TileXY(23, 25), other, Track::X, false), "Mixed track clearance");
+		}
+		Require(Command<Commands::BuildRailCurve>::Post(TileXY(31, 23), TileXY(24, 23), type, false, Shape::Arc180), "Join two half turns");
+		remove(TileXY(24, 23));
+		remove(start);
+	}
+
+	Require(Command<Commands::BuildRailCurve>::Post(TileXY(30, 30), TileXY(23, 23), RAILTYPE_RAIL, true, Shape::Arc90), "Build quarter turn");
+	Require(!Command<Commands::BuildRailCurve>::Post(TileXY(28, 31), TileXY(25, 24), RAILTYPE_RAIL, false, Shape::Arc45), "False junction between turns");
+	remove(TileXY(23, 23));
+
+	/* A drag stops before the conflict. The curve tool must check the
+	 * neighbouring track even after the last curve has been removed. */
+	auto bend = [&]() { return Command<Commands::BuildRailCurve>::Post(TileXY(31, 27), start, RAILTYPE_RAIL, true, Shape::S); };
+	Require(bend(), "S-curve before drag");
+	Require(Command<Commands::BuildRailLong>::Post(TileXY(27, 26), TileXY(27, 29), RAILTYPE_RAIL, Track::Y, false, false), "Drag straight towards S");
+	Require(IsPlainRailTile(TileXY(27, 27)) && IsTileType(TileXY(27, 26), TileType::Clear), "Drag crossed clearance limit");
+	remove(start);
+	Require(Command<Commands::BuildRail>::Post(TileXY(27, 26), RAILTYPE_RAIL, Track::Y, false), "Stale clearance after removal");
+	Viewport vp{};
+	vp.virtual_left = -2048;
+	vp.virtual_top = 2048;
+	vp.virtual_width = vp.virtual_height = 4096;
+	UpdateRailCurveTargets(start, RAILTYPE_RAIL, vp, Shape::S);
+	Require(!IsRailCurveHighlighted(TileXY(31, 27)), "Offered obstructed S-curve");
+	ClearRailCurvePreview();
+	Require(Command<Commands::ClearArea>::Post(TileXY(27, 26), TileXY(27, 29), false), "Clear dragged track");
+	Require(_rail_curves.empty() && Company::Get(_current_company)->infrastructure.rail == original, "Clearance accounting");
+}
+
 static VehicleID BuyTrain(TileIndex depot, TileIndex a, TileIndex b, RailType type)
 {
 	/* Engine and passenger carriage IDs in the original vehicle set. */
@@ -547,6 +631,7 @@ static void CheckService(const std::string &filename)
 	CheckTrips(parallel, filename + ".parallel.sav", ZoomLevel::Normal, 850);
 
 	FlatWorld(2024);
+	CheckClearance();
 	CheckGuideways();
 	CheckTangentPixels();
 

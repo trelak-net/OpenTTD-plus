@@ -6097,3 +6097,4 @@ STR_BADGE_FILTER_ANY_LABEL                                      :Any {STRING}
 # Level rail curves
 STR_RAIL_TOOLBAR_TOOLTIP_CURVE                                  :{BLACK}Choose a curve and drag to a blue tile on level ground. Move across the last tile to change the bend. Demolish any part to remove the whole curve.
 STR_ERROR_RAIL_CURVE_END                                        :drag to a highlighted tile for this curve
+STR_ERROR_RAIL_CURVE_CLEARANCE                                  :too close to another track

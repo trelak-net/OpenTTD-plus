@@ -85,6 +85,7 @@ int RailCurveOffset(RailCurveShape shape, int run);
 bool RailCurveSide(TileIndex start, TileIndex end, Point cursor);
 std::optional<RailCurve> MakeRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape shape);
 bool FitRailCurveTracks(RailCurve &curve);
+bool HasRailCurveClearance(TileIndex tile, Track track);
 const RailCurve *GetRailCurve(TileIndex tile, Track track = Track::Invalid);
 void InstallRailCurve(RailCurve curve);
 bool RestoreRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape shape);

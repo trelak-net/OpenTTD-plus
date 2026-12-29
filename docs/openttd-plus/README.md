@@ -1,3 +1,5 @@
+> See the [current roadmap](ROADMAP.md) for the stages on `main`. The Polish documents below describe the original plan.
+
 # OpenTTD++ — pakiet wdrożeniowy 01
 
 **Wersja 0.1 · 28 grudnia 2026 · nazwa robocza OpenTTD++ (wcześniej OpenTTD Plus)**

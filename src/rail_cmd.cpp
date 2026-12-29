@@ -611,7 +611,9 @@ static CommandCost BuildTrackPiece(DoCommandFlags flags, TileIndex tile, RailTyp
 
 CommandCost CmdBuildSingleRail(DoCommandFlags flags, TileIndex tile, RailType railtype, Track track, bool auto_remove_signals)
 {
+	if (!ValParamTrackOrientation(track)) return CMD_ERROR;
 	if (GetRailCurve(tile)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+	if (!HasRailCurveClearance(tile, track)) return CommandCost(STR_ERROR_RAIL_CURVE_CLEARANCE);
 	return BuildTrackPiece(flags, tile, railtype, track, auto_remove_signals);
 }
 
@@ -622,7 +624,7 @@ CommandCost CmdBuildRailCurve(DoCommandFlags flags, TileIndex end, TileIndex sta
 	if (!ValParamRailType(type) || !SupportsRailCurves(type)) return CommandCost(STR_ERROR_INCOMPATIBLE_RAIL_TYPES);
 	auto curve = MakeRailCurve(start, end, side, shape);
 	if (!curve) return CommandCost(STR_ERROR_RAIL_CURVE_END);
-	if (!FitRailCurveTracks(*curve)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+	if (!FitRailCurveTracks(*curve)) return CommandCost(STR_ERROR_RAIL_CURVE_CLEARANCE);
 
 	CommandCost cost(ExpensesType::Construction);
 	for (const auto &step : curve->steps) {

@@ -1,10 +1,48 @@
 # Track clearance on level ground
 
-**Two opposing 180° turns can occupy the same point.** A straight track can also appear to join the side of a curve. The construction tool accepts these layouts. The tracks remain separate routes.
+## Stage 4
 
-These examples use OpenGFX and the build at `68ab76ab4d`. Load each save and pause the game. Use normal zoom for the layout and 2× or 4× zoom to inspect the track edges, fences and masts. All coordinates refer to map tiles.
+The game checks a **minimum distance of 10 map units** between the centre line of a level curve and a separate track at the same height. A tile is 16 units wide. The check includes adjacent tiles and the ends of straight track pieces. Tracks can meet at a common endpoint. The same check applies in either construction order.
 
-## Two curves
+Load [first.sav](first.sav). Select **180°** and drag from `(24, 31)` to `(31, 31)`. Bend the turn towards the existing track. The preview turns red. Move both ends one tile along the Y axis to `(24, 32)` and `(31, 32)`. The preview turns yellow.
+
+| Blocked | Clear |
+|---|---|
+| [![Red preview of the second turn](blocked.png)](blocked.png) | [![Yellow preview after moving both ends](allowed.png)](allowed.png) |
+
+Try [dragging a straight track](straight-preview.png) from `(27, 31)` to `(27, 28)`. The last piece turns red. The drag builds up to the last clear tile.
+
+Load [clear.sav](clear.sav) to compare nine updated layouts. The straight tracks that approached a curve from the side now stop one tile earlier. The straight maglev line beside the left turn runs along row 22. The parallel S-curves and concentric electric turns keep their original positions.
+
+| Before | After |
+|---|---|
+| [![Maglev guideways appear to join](maglev-180.png)](maglev-180.png) | [![Gap at the end of the straight guideway](maglev-clear.png)](maglev-clear.png) |
+| [![Mast against the inside of a turn](electric-135.png)](electric-135.png) | [![Mast and straight clear of the turn](electric-clear.png)](electric-clear.png) |
+
+### How the game sets the distance
+
+The OpenGFX measurements use the six flat track sprites for each type at normal zoom. The largest distance from the track axis to a track bed pixel centre was 4.25 map units. Two such beds need 8.5 units. Round up to the next whole unit. On electric rail, the mast anchor can be four units from the axis. Allow one more unit on each side for the mast base.
+
+| Rail type | Minimum distance in map units | Applied distance |
+|---|---:|---:|
+| Conventional rail | 9 | 10 |
+| Electric rail | 10 | 10 |
+| Monorail | 9 | 10 |
+| Maglev | 9 | 10 |
+
+The construction command uses the largest value for all pairs. A change of rail type, graphics set or zoom keeps the same construction limits.
+
+### Verification
+
+The [rail curve regression](../../../../regression/rail_curve.cpp) checks both construction orders, mixed rail types, the six straight track orientations, opposing turns, valid connections, the destination guide and demolition.
+
+A separate geometry check repeated the 29,296 placements from the original survey in both orders. The results matched in all cases. The game rejected 19,576 placements and accepted 9,720, including 2,520 end connections. This check measured track spacing on level ground. It did not measure vehicle clearance.
+
+## Original layouts before stage 4
+
+The following screenshots and three saves record the original issue with OpenGFX at `68ab76ab4d`. Loading an existing save keeps its tracks in place. New construction uses the current distance check.
+
+### Two curves
 
 Load [pairs.sav](pairs.sav). Compare the turns on the right with those on the left. Both pairs have a span of seven tiles. The two turns in each pair bend towards each other.
 
@@ -16,9 +54,9 @@ Load [pairs.sav](pairs.sav). Compare the turns on the right with those on the le
 
 In the middle, a [45° curve ends against a 90° curve](mixed.png). The 90° turn runs from `(23, 23)` to `(30, 30)`. The 45° turn runs between `(25, 24)` and `(28, 31)`. The two track beds look like a junction.
 
-All three pairs use separate sets of tiles. The [curve placement check](../../../../src/rail_curve.cpp) compares the centre lines when two routes share a tile. The turns on the right show why a check of the neighbouring tiles also matters.
+All three pairs use separate sets of tiles. The original placement check compared centre lines only when two routes shared a tile.
 
-## Straight tracks and curves
+### Straight tracks and curves
 
 Load [tracks.sav](tracks.sav). Click a layout name in the table for a close-up. For a dead end, the adjacent track coordinates start at the tile nearest the curve.
 
@@ -42,7 +80,7 @@ The result for an S-curve depends on the span and where the straight track ends.
 |---|---|
 | [![Grass at the end of the straight](short-s.png)](short-s.png) | [![Track beds in contact at the end of the straight](long-s.png)](long-s.png) |
 
-## Scope of the check
+### Scope of the original check
 
 A local geometry check covered 420 curve layouts on a flat map. It used the five shapes, spans from 2 to 16 tiles and the different directions of each shape. It counted each S-curve once for each direction. For each curve it checked the six straight track pieces on nearby free tiles with the construction command. It measured the distance from the sampled centre line to the straight segment, excluding the first and last eight samples of the curve.
 

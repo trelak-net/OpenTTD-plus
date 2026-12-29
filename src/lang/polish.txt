@@ -6538,3 +6538,4 @@ STR_BADGE_FILTER_ANY_LABEL                                      :Wszystkie {STRI
 # Level rail curves
 STR_RAIL_TOOLBAR_TOOLTIP_CURVE                                  :{BLACK}Wybierz kształt i przeciągnij do niebieskiego pola na płaskim terenie. Przesuń kursor na drugą połowę ostatniego pola, aby zmienić stronę łuku. Wyburzenie jednego pola usuwa cały łuk.
 STR_ERROR_RAIL_CURVE_END                                        :przeciągnij do podświetlonego pola dla wybranego łuku
+STR_ERROR_RAIL_CURVE_CLEARANCE                                  :za mały odstęp między torami

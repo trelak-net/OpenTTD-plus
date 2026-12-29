@@ -93,14 +93,19 @@ ctest --test-dir build -R '^rail_curves$' --output-on-failure
 
 ### Check track clearance
 
-Load the [nine layouts](docs/openttd-plus/curves/clearance/tracks.sav) and compare the two maglev turns in the middle row. On the left the straight track runs past the turn. On the right it ends against the side of the turn. The tracks look connected there, but trains stay on their own route.
+A curve needs **10 map units (⅝ of a tile)** between its centre line and a separate track at the same level. The rule applies to all four rail types. Join tracks at their ends. When you [drag a straight towards a curve](docs/openttd-plus/curves/clearance/straight-preview.png), the tool marks the blocked piece in red.
 
-[![Nine layouts with straight tracks and curves](docs/openttd-plus/curves/clearance/overview.png)](docs/openttd-plus/curves/clearance/README.md)
+Load the [single turn](docs/openttd-plus/curves/clearance/first.sav) and select **180°**. Try the two drags below. Bend the second turn towards the first one.
 
-See the [clearance check](docs/openttd-plus/curves/clearance/README.md) for close-ups, tile coordinates and two more saves.
+| Too close · `(24, 31) → (31, 31)` | One tile further away · `(24, 32) → (31, 32)` |
+|---|---|
+| [![Red preview where the two turns touch](docs/openttd-plus/curves/clearance/blocked.png)](docs/openttd-plus/curves/clearance/blocked.png) | [![Yellow preview with a gap between the turns](docs/openttd-plus/curves/clearance/allowed.png)](docs/openttd-plus/curves/clearance/allowed.png) |
+
+Load the [nine updated layouts](docs/openttd-plus/curves/clearance/clear.sav) or see the [clearance check](docs/openttd-plus/curves/clearance/README.md) for before and after images.
 
 ## Project guide
 
+- [OpenTTD++ roadmap](docs/openttd-plus/ROADMAP.md)
 - [Previous prototype, screenshots and test maps](https://github.com/trelak-net/OpenTTD-plus/blob/hallucinated-rejected-main/README.md)
 - [Original design documents](docs/openttd-plus/README.md) (Polish)
 - [Original OpenTTD README](README-original.md) (English)

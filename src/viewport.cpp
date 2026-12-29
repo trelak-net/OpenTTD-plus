@@ -1039,6 +1039,13 @@ static void DrawAutorailSelection(const TileInfo *ti, HighLightStyle highlight_s
 		pal = PALETTE_SEL_TILE_RED;
 	}
 
+	/* Show the same obstruction for single pieces and each tile in a rail drag. */
+	const bool placing_rail = (_thd.place_mode & (HT_RAIL | HT_LINE)) || _thd.select_proc == DDSP_PLACE_RAIL;
+	if (placing_rail && !_rail_curves.empty()) {
+		const auto track = static_cast<Track>(highlight_style & HT_DIR_MASK);
+		if (GetRailCurve(ti->tile) || !HasRailCurveClearance(ti->tile, track)) pal = PALETTE_SEL_TILE_RED;
+	}
+
 	DrawSelectionSprite(image, _thd.make_square_red ? PALETTE_SEL_TILE_RED : pal, ti, 7, foundation_part);
 }
 

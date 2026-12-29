@@ -11,6 +11,8 @@
 #include "rail_curve.h"
 #include "landscape.h"
 #include "rail_map.h"
+#include "road_map.h"
+#include "tilearea_type.h"
 #include "train.h"
 #include "vehicle_func.h"
 #include "viewport_func.h"
@@ -391,27 +393,107 @@ std::optional<RailCurve> MakeRailCurve(TileIndex start, TileIndex end, bool side
 	return curve;
 }
 
-/** Opposite half tracks can still put the two beds too close together.
- * Keep half a tile between centre lines. Index samples by tile so the
- * construction preview only compares points in the immediate vicinity. */
-static bool RailCurvesOverlap(const RailCurve &a, const RailCurve &b)
+namespace {
+/* Minimum centre distances in map units. The ground sprites need nine units.
+ * A mast can stand four units from its axis with one more for its base.
+ * Use the largest distance even if the player changes the track type later. */
+constexpr int RAIL_GAP = 9;
+constexpr int ELECTRIC_GAP = 10;
+constexpr int MONORAIL_GAP = 9;
+constexpr int MAGLEV_GAP = 9;
+constexpr int CURVE_GAP = std::max({RAIL_GAP, ELECTRIC_GAP, MONORAIL_GAP, MAGLEV_GAP}) * UNIT;
+static_assert(CURVE_GAP <= TILE);
+
+/** Native tracks connect the midpoints of two tile edges. A half track
+ * has two moving axes, each with half the length of a tile. */
+struct TrackSegment {
+	Point start, end;
+
+	TrackSegment(TileIndex tile, Track track)
+	{
+		auto edge = [tile](Trackdir td) {
+			const auto d = TileIndexDiffCByDiagDir(TrackdirToExitdir(td));
+			return Point{static_cast<int>(TileX(tile)) * TILE + (1 + d.x) * (TILE / 2),
+				static_cast<int>(TileY(tile)) * TILE + (1 + d.y) * (TILE / 2)};
+		};
+		const auto td = TrackToTrackdir(track);
+		this->start = edge(td);
+		this->end = edge(ReverseTrackdir(td));
+	}
+
+	bool Meets(const CurvePoint &p) const
+	{
+		return (this->start.x == p.x && this->start.y == p.y) || (this->end.x == p.x && this->end.y == p.y);
+	}
+
+	/** Project onto the finite segment. Scale squared distances by two on half tracks. */
+	bool TooClose(const CurvePoint &p) const
+	{
+		const int dx = p.x - this->start.x, dy = p.y - this->start.y;
+		if (std::abs(dx) >= TILE + CURVE_GAP || std::abs(dy) >= TILE + CURVE_GAP) return false;
+		const int ux = (this->end.x - this->start.x) / (TILE / 2);
+		const int uy = (this->end.y - this->start.y) / (TILE / 2);
+		const int scale = ux * ux + uy * uy;
+		const int along = dx * ux + dy * uy;
+		const int beyond = along - std::clamp(along, 0, scale * (TILE / 2));
+		const int across = dx * uy - dy * ux;
+		return beyond * beyond + across * across < CURVE_GAP * CURVE_GAP * scale;
+	}
+
+	bool Overlaps(const RailCurve &curve, std::span<const CurvePoint> samples) const
+	{
+		if (this->Meets(curve.path.front()) || this->Meets(curve.path.back())) return false;
+		return std::ranges::any_of(samples, [this](const auto &p) { return this->TooClose(p); });
+	}
+};
+
+/** Two curves may continue through a common edge. Limit this exception to
+ * the join so the same two paths still have to clear each other elsewhere. */
+bool AtJoin(const RailCurve &a, const RailCurve &b, const CurvePoint &p, Point q)
 {
-	constexpr int gap = TILE / 2;
+	for (const auto *end : {&a.path.front(), &a.path.back()}) {
+		if (std::abs(p.x - end->x) > TILE || std::abs(p.y - end->y) > TILE ||
+				std::abs(q.x - end->x) > TILE || std::abs(q.y - end->y) > TILE) continue;
+		for (const auto *other : {&b.path.front(), &b.path.back()}) {
+			if (end->x == other->x && end->y == other->y) return true;
+		}
+	}
+	return false;
+}
+
+bool RailCurvesOverlap(const RailCurve &a, const RailCurve &b)
+{
 	std::unordered_map<TileIndex, std::vector<Point>> samples;
 	for (const auto &p : a.path) samples[TileXY(p.x / TILE, p.y / TILE)].push_back({p.x, p.y});
 	for (const auto &p : b.path) {
-		for (int x = (p.x - gap) / TILE; x <= (p.x + gap) / TILE; ++x) {
-			for (int y = (p.y - gap) / TILE; y <= (p.y + gap) / TILE; ++y) {
+		for (int x = (p.x - CURVE_GAP) / TILE; x <= (p.x + CURVE_GAP) / TILE; ++x) {
+			for (int y = (p.y - CURVE_GAP) / TILE; y <= (p.y + CURVE_GAP) / TILE; ++y) {
 				const auto it = samples.find(TileXY(x, y));
 				if (it == samples.end()) continue;
 				for (const auto &q : it->second) {
 					const int dx = p.x - q.x, dy = p.y - q.y;
-					if (dx * dx + dy * dy < gap * gap) return true;
+					if (dx * dx + dy * dy < CURVE_GAP * CURVE_GAP && !AtJoin(a, b, p, q)) return true;
 				}
 			}
 		}
 	}
 	return false;
+}
+} // namespace
+
+/** Apply the same clearance when the player adds a straight track last. */
+bool HasRailCurveClearance(TileIndex tile, Track track)
+{
+	if (locations.empty()) return true;
+	const TrackSegment segment(tile, track);
+	std::set<TileIndex> checked;
+	for (TileArea neighbours(tile, 1, 1); const auto other : neighbours.Expand(1)) {
+		for (const auto &location : GetRailCurveLocations(other)) {
+			const auto &curve = *location.curve;
+			if (GetTileZ(tile) == GetTileZ(other) && checked.insert(curve.start).second && segment.Overlaps(curve, curve.path)) return false;
+		}
+	}
+	return true;
 }
 
 /** There are two ways round a tile corner. If the nearest one would
@@ -449,16 +531,33 @@ static void FitCorners(RailCurve &curve, bool loading)
 	}
 }
 
-/** Check the actual beds before adjusting the native path at a corner. */
+/** Check adjacent tiles as well as shared ones. Group the samples by
+ * their actual position, independent of the native route round a corner. */
 bool FitRailCurveTracks(RailCurve &curve)
 {
-	if (locations.empty()) return true;
 	std::set<TileIndex> checked;
-	for (const auto &step : curve.steps) {
-		for (const auto &location : GetRailCurveLocations(step.tile)) {
-			const auto &other = *location.curve;
-			if (checked.insert(other.start).second && RailCurvesOverlap(curve, other)) return false;
+	auto samples = std::span<const CurvePoint>{curve.path};
+	while (!samples.empty()) {
+		const auto &p = samples.front();
+		const auto tile = TileXY(p.x / TILE, p.y / TILE);
+		size_t count = 1;
+		while (count < samples.size() && samples[count].x / TILE == p.x / TILE && samples[count].y / TILE == p.y / TILE) ++count;
+		for (TileArea neighbours(tile, 1, 1); const auto other : neighbours.Expand(1)) {
+			if (!IsPlainRailTile(other) && !IsLevelCrossingTile(other)) continue;
+			if (GetTileZ(other) != GetTileZ(curve.start)) continue;
+			const auto routes = GetRailCurveLocations(other);
+			if (routes.empty()) {
+				const TrackBits tracks = IsPlainRailTile(other) ? GetTrackBits(other) : TrackBits{GetCrossingRailTrack(other)};
+				for (Track track : tracks) {
+					if (TrackSegment(other, track).Overlaps(curve, samples.first(count))) return false;
+				}
+			}
+			for (const auto &location : routes) {
+				const auto &line = *location.curve;
+				if (checked.insert(line.start).second && RailCurvesOverlap(curve, line)) return false;
+			}
 		}
+		samples = samples.subspan(count);
 	}
 	if (!checked.empty()) FitCorners(curve, false);
 	return true;
