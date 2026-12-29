@@ -210,6 +210,14 @@ static Point MapXYZToViewport(const Viewport &vp, int x, int y, int z)
 	return p;
 }
 
+/** Follow the same centre line as the sprite, including fractional movement. */
+static Point VehicleToViewport(const Viewport &vp, const Vehicle &vehicle, int z)
+{
+	auto pt = MapXYZToViewport(vp, vehicle.x_pos, vehicle.y_pos, z);
+	auto offset = SurfaceVehicleOffset(vehicle);
+	return {pt.x + offset.x, pt.y + offset.y};
+}
+
 /**
  * Initialize viewport of the window for use.
  * @param w Window to use/display the viewport in
@@ -244,7 +252,7 @@ void InitializeWindowViewport(Window *w, int x, int y,
 
 		vp->follow_vehicle = std::get<VehicleID>(focus);
 		veh = Vehicle::Get(vp->follow_vehicle)->GetMovingFront();
-		pt = MapXYZToViewport(*vp, veh->x_pos, veh->y_pos, veh->z_pos);
+		pt = VehicleToViewport(*vp, *veh, veh->z_pos);
 	} else {
 		TileIndex tile = std::get<TileIndex>(focus);
 		if (tile == INVALID_TILE) {
@@ -630,10 +638,13 @@ void OffsetGroundSprite(int x, int y)
  * @param y position y of the sprite.
  * @param z position z of the sprite.
  * @param sub Only draw a part of the sprite.
+ * @param screen_offset Adjustment in viewport units before zoom.
  */
-static void AddCombinedSprite(SpriteID image, PaletteID pal, int x, int y, int z, const SubSprite *sub)
+static void AddCombinedSprite(SpriteID image, PaletteID pal, int x, int y, int z, const SubSprite *sub, Point screen_offset)
 {
 	Point pt = RemapCoords(x, y, z);
+	pt.x += screen_offset.x;
+	pt.y += screen_offset.y;
 	const Sprite *spr = GetSprite(image & SPRITE_MASK, SpriteType::Normal);
 
 	if (pt.x + spr->x_offs >= _vd.dpi.left + _vd.dpi.width ||
@@ -665,8 +676,9 @@ static void AddCombinedSprite(SpriteID image, PaletteID pal, int x, int y, int z
  * @param bounds Bounding box extent towards positive X/Y/Z (world).
  * @param transparent if true, switch the palette between the provided palette and the transparent palette,
  * @param sub Only draw a part of the sprite.
+ * @param screen_offset Adjustment in viewport units before zoom.
  */
-void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y, int z, const SpriteBounds &bounds, bool transparent, const SubSprite *sub)
+void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y, int z, const SpriteBounds &bounds, bool transparent, const SubSprite *sub, Point screen_offset)
 {
 	int32_t left, right, top, bottom;
 
@@ -684,13 +696,15 @@ void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y, int z,
 	}
 
 	if (_vd.combine_sprites == SpriteCombineMode::Active) {
-		AddCombinedSprite(image, pal, x + bounds.offset.x, y + bounds.offset.y, z + bounds.offset.z, sub);
+		AddCombinedSprite(image, pal, x + bounds.offset.x, y + bounds.offset.y, z + bounds.offset.z, sub, screen_offset);
 		return;
 	}
 
 	_vd.last_child = LAST_CHILD_NONE;
 
 	Point pt = RemapCoords(x + bounds.offset.x, y + bounds.offset.y, z + bounds.offset.z);
+	pt.x += screen_offset.x;
+	pt.y += screen_offset.y;
 	int tmp_left, tmp_top, tmp_x = pt.x, tmp_y = pt.y;
 
 	/* Compute screen extents of sprite */
@@ -2033,7 +2047,7 @@ void UpdateViewportPosition(Window *w, uint32_t delta_ms)
 		const Vehicle *veh = Vehicle::Get(vp.follow_vehicle)->GetMovingFront();
 		/* The underground overlay uses the surface projection for picking and drawing. */
 		int z = vp.followed_tunnel != INVALID_TILE && veh->z_pos < 0 ? GetSlopePixelZ(veh->x_pos, veh->y_pos) : veh->z_pos;
-		Point pt = MapXYZToViewport(vp, veh->x_pos, veh->y_pos, z);
+		Point pt = VehicleToViewport(vp, *veh, z);
 
 		vp.scrollpos_x = pt.x;
 		vp.scrollpos_y = pt.y;

@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "urban_rail.h"
+#include "surface_rail.h"
 #include "error.h"
 #include "roadveh.h"
 #include "ship.h"
@@ -1137,11 +1138,12 @@ static void DoDrawVehicle(const Vehicle *v)
 		if (to != TransparencyOption::Invalid && (IsTransparencySet(to) || IsInvisibilitySet(to))) return;
 	}
 
+	const auto offset = SurfaceVehicleOffset(*v, true);
 	StartSpriteCombine();
 	for (uint i = 0; i < v->sprite_cache.sprite_seq.count; ++i) {
 		PaletteID pal2 = v->sprite_cache.sprite_seq.seq[i].pal;
 		if (!pal2 || v->vehstatus.Test(VehState::Crashed)) pal2 = pal;
-		AddSortableSpriteToDraw(v->sprite_cache.sprite_seq.seq[i].sprite, pal2, v->x_pos, v->y_pos, v->z_pos, v->bounds, shadowed);
+		AddSortableSpriteToDraw(v->sprite_cache.sprite_seq.seq[i].sprite, pal2, v->x_pos, v->y_pos, v->z_pos, v->bounds, shadowed, nullptr, offset);
 	}
 	EndSpriteCombine();
 }
@@ -1717,6 +1719,9 @@ void Vehicle::UpdateBoundingBoxCoordinates(bool update_cache) const
 
 	/* z-bounds are not used. */
 	Point pt = RemapCoords(this->x_pos + this->bounds.origin.x + this->bounds.offset.x, this->y_pos + this->bounds.origin.y + this->bounds.offset.y, this->z_pos);
+	const auto offset = SurfaceVehicleOffset(*this, true);
+	pt.x += offset.x;
+	pt.y += offset.y;
 	new_coord.left   += pt.x;
 	new_coord.top    += pt.y;
 	new_coord.right  += pt.x + 2 * ZOOM_BASE;

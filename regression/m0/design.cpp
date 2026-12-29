@@ -25,7 +25,13 @@
 #include "rail_map.h"
 #include "clear_map.h"
 #include "saveload/saveload_func.h"
+#include "core/backup_type.hpp"
+#include "gfx_func.h"
+#include "landscape.h"
+#include "settings_type.h"
+#include "texteff.hpp"
 #include "viewport_func.h"
+#include "zoom_func.h"
 #include "safeguards.h"
 
 extern Company *DoStartupNewCompany(bool is_ai, CompanyID company);
@@ -48,6 +54,79 @@ static Money Build(const RailLayout &layout, uint32_t id)
 	Require(Company::Get(_current_company)->money == money - plan.cost, "Incorrect design charge");
 	return plan.cost;
 }
+
+/** Draw the real tile and alignment layers with the OpenGFX palette. */
+static std::vector<uint8_t> CurveFrame(Point centre, ZoomLevel zoom)
+{
+	const int scale = UnScaleByZoom(ZOOM_BASE, zoom);
+	const int w = 96 * scale, h = 48 * scale;
+	std::vector<uint8_t> pixels(static_cast<size_t>(w) * h);
+	DrawPixelInfo dpi{.dst_ptr = pixels.data(), .left = 0, .top = 0, .width = w, .height = h, .pitch = w, .zoom = ZoomLevel::Min};
+	AutoRestoreBackup screen(_screen, dpi);
+	AutoRestoreBackup animation(_screen_disable_anim, true);
+	AutoRestoreBackup current(_cur_dpi, &dpi);
+	Viewport vp{};
+	vp.zoom = zoom;
+	vp.width = w;
+	vp.height = h;
+	vp.virtual_width = ScaleByZoom(w, zoom);
+	vp.virtual_height = ScaleByZoom(h, zoom);
+	vp.virtual_left = centre.x - vp.virtual_width / 2;
+	vp.virtual_top = centre.y - vp.virtual_height / 2;
+	ViewportDoDraw(vp, vp.virtual_left, vp.virtual_top, vp.virtual_left + vp.virtual_width, vp.virtual_top + vp.virtual_height);
+	return pixels;
+}
+
+static void CheckCurveJoin(const SurfaceLine &line, bool start, ZoomLevel zoom)
+{
+	const auto &p = start ? line.path.front() : line.path.back();
+	const auto &step = start ? line.steps.front() : line.steps.back();
+	const auto centre = RemapCoords(p.X(), p.Y(), p.Z());
+	AutoRestoreBackup show(_settings_client.gui.show_track_reservation, true);
+	const auto normal = CurveFrame(centre, zoom);
+	const int scale = UnScaleByZoom(ZOOM_BASE, zoom);
+	/* Both steel heads cover two rows. Compare the eight columns on
+	 * either side of the joint with the straight sprite's 2:1 slope. */
+	for (int x = -8; x < 8; ++x) {
+		const int y = (start ? 1 : -1) * (x >> 1);
+		const int lower = start ? 1 + (x & 1) : 2 - (x & 1);
+		for (int row : {-4, -3, lower, lower + 1}) {
+			const size_t index = static_cast<size_t>(24 + y + row) * 96 * scale + (48 + x);
+			const auto colour = normal[index * scale];
+			Require(colour >= 3 && colour <= 7, "Gap or shift at a rail joint");
+		}
+	}
+	Require(TryReserveTrack(step.tile, step.track), "Reserve curve approach");
+	Require(CurveFrame(centre, zoom) != normal, "Reservation invisible on curve");
+	_settings_client.gui.show_track_reservation = false;
+	Require(CurveFrame(centre, zoom) == normal, "Reservation visible with setting off");
+	UnreserveTrack(step.tile, step.track);
+	_settings_client.gui.show_track_reservation = true;
+	Require(CurveFrame(centre, zoom) == normal, "Released curve still dark");
+}
+
+/** Follow the centre of the actual sprite, including changes of view. */
+struct CarFrame {
+	Point position{};
+	Point centre{};
+	bool on_curve = false;
+
+	void Check(const Train &car, bool vertical, bool returning)
+	{
+		const auto &r = car.coord;
+		const Point next{(r.left + r.right) / 2, (r.top + r.bottom) / 2};
+		if (this->on_curve && (car.x_pos != this->position.x || car.y_pos != this->position.y)) {
+			const int dx = next.x - this->centre.x, dy = next.y - this->centre.y;
+			const int advance = vertical ? dy : -dx;
+			Require((returning ? -advance : advance) > 0, "Coach stalled or moved backwards");
+			constexpr int scale = ZOOM_BASE;
+			Require(std::abs(dx) <= 4 * scale && std::abs(dy) <= 2 * scale, "Coach jumped sideways");
+		}
+		this->position = {car.x_pos, car.y_pos};
+		this->centre = next;
+		this->on_curve = true;
+	}
+};
 
 /** Run a locomotive and two coaches between stations with no alternative route. */
 static void CheckCurveService(const std::string &input, const std::string &output, bool split)
@@ -90,6 +169,10 @@ static void CheckCurveService(const std::string &input, const std::string &outpu
 	for (uint x = 7; x < 19; ++x) {
 		if (x < 10 || x > 13) rail(site(x, 27), Track::X);
 	}
+	InitTextEffects();
+	for (auto zoom : {ZoomLevel::Normal, ZoomLevel::Min}) {
+		for (bool start : {false, true}) CheckCurveJoin(*GetSurfaceLine(_rail_projects.at(1).installed.front()), start, zoom);
+	}
 	for (uint16_t engine : {27, 27, 8}) {
 		Require(Command<Commands::BuildVehicle>::Post(depot, EngineID(engine), true, INVALID_CARGO, ClientID::Invalid), "Buy rolling stock");
 	}
@@ -104,6 +187,7 @@ static void CheckCurveService(const std::string &input, const std::string &outpu
 	bool saved = false;
 	uint stops = 0;
 	uint cars = 0;
+	std::array<CarFrame, 3> frames{};
 	for (int tick = 0; tick < 5000 && stops < 3; ++tick) {
 		StateGameLoop();
 		if (train->current_order.IsType(OT_LOADING) && train->last_station_visited == GetStationIndex(stops == 1 ? b : a)) {
@@ -113,7 +197,14 @@ static void CheckCurveService(const std::string &input, const std::string &outpu
 		}
 		uint i = 0;
 		for (auto *part = train; part; part = part->Next(), ++i) {
-			if (!IsSurfaceRail(part->tile)) continue;
+			Require(i < frames.size(), "Unexpected vehicle on service");
+			if (!IsSurfaceRail(part->tile)) {
+				frames[i].on_curve = false;
+				continue;
+			}
+			/* Render the visible cars even when the locomotive has left the curve. */
+			if (i == 0 || !IsSurfaceRail(train->tile)) CurveFrame(RemapCoords(part->x_pos, part->y_pos, part->z_pos), ZoomLevel::Normal);
+			frames[i].Check(*part, split, stops == 2);
 			Require(SurfaceTrainPoint(*part) != nullptr && !part->vehstatus.Test(VehState::Hidden), "Missing surface car");
 			cars |= 1U << i;
 		}

@@ -17,8 +17,12 @@
 #include "palette_func.h"
 #include "rail.h"
 #include "rail_map.h"
+#include "settings_type.h"
+#include "spritecache.h"
 #include "transparency.h"
 #include "zoom_func.h"
+
+#include "table/sprites.h"
 
 #include "safeguards.h"
 
@@ -71,6 +75,7 @@ constexpr int TILE = TILE_SIZE;
 struct Section {
 	int x, y, z;
 	Point normal;
+	int overlap = 0;
 
 	Section(const AlignmentPoint &p)
 	{
@@ -116,6 +121,15 @@ bool OnConventionalTrack(int sx, int sy, int z)
 	const auto tile = TileVirtXY(x, y);
 	if (IsSurfaceRail(tile) || !IsPlainRailTile(tile) || GetTilePixelZ(tile) * UNIT != z) return false;
 	return NearTrack(GetTrackBits(tile), x % TILE - TILE / 2, y % TILE - TILE / 2, 3);
+}
+
+/** A tile edge can cut through both rows of the rail head. Continue the
+ * steel over the first two movement units of the connecting straight. */
+void JoinStraight(Section &s, int sign)
+{
+	const int x = s.x - sign * 2 * (s.normal.x + s.normal.y);
+	const int y = s.y + sign * (s.normal.y - s.normal.x);
+	if (OnConventionalTrack(x, y, s.z)) s.overlap = 2 * 4 * UNIT * UNIT;
 }
 
 /** Index only the visible surface samples. A fence needs clearance on both sides. */
@@ -211,40 +225,45 @@ struct SurfaceRailPainter {
 
 	/** Sample across the bed between the two perpendiculars at the ends of the chord.
 	 * Inverse isometric projection gives the along-track and lateral distances in world units. */
-	void Track(const Section &a, const Section &b, std::vector<RailPixel> &rails) const
+	void Track(const Section &a, const Section &b, std::vector<RailPixel> &rails, const uint8_t *remap) const
 	{
+		auto colour = [remap](PixelColour c) { return remap == nullptr ? c : PixelColour{remap[c.p]}; };
 		const Point p = a.Pixel(), q = b.Pixel();
 		const int left = std::min(p.x, q.x) - 11, top = std::min(p.y, q.y) - 6;
 		for (int y = top - (top & (this->step - 1)); y <= std::max(p.y, q.y) + 6; y += this->step) {
 			for (int x = left - (left & (this->step - 1)); x <= std::max(p.x, q.x) + 11; x += this->step) {
-				const int sx = x * UNIT + UNIT / 2;
-				const int sy = y * UNIT + UNIT;
+				/* Sampling phase of the conventional track sprites. In the two
+				 * diagonal views the rail centres differ by half a row. */
+				const int sx = x * UNIT - UNIT / 2;
+				const int sy = y * UNIT + 3 * UNIT / 4;
 				const int ax = 2 * (sy - a.y) - (sx - a.x), ay = 2 * (sy - a.y) + (sx - a.x);
 				const int bx = 2 * (sy - b.y) - (sx - b.x), by = 2 * (sy - b.y) + (sx - b.x);
 				const int u = ax * a.normal.y - ay * a.normal.x;
 				const int v = by * b.normal.x - bx * b.normal.y;
-				if (u < 0 || v <= 0) continue;
+				if (u < -a.overlap || v <= -b.overlap) continue;
 				const int da = ax * a.normal.x + ay * a.normal.y;
 				const int db = bx * b.normal.x + by * b.normal.y;
-				const double t = static_cast<double>(u) / (u + v);
+				const int along = std::max(u, 0);
+				const double t = static_cast<double>(along) / std::max(1, along + std::max(v, 0));
 				const double d = std::abs(da + t * (db - da)) / (4 * UNIT * UNIT);
 				if (d > 3.65) continue;
-				const double rail = std::abs(d - 1.5);
+				const double rail = std::abs(d - 1.375);
 				const uint noise = TileHash(x * 299U, y * 137U);
+				if ((u < 0 || v <= 0) && rail >= 0.5) continue;
 				if (rail < 0.5) {
-					/* Keep one continuous highlight and shade the edges of the head.
-					 * In the straight sprite the two rows alternate 7/5 and 4/7. */
-					const auto shade = rail < 0.25 ? 7 : (rail < 0.4 ? 5 : 4);
-					rails.push_back({{x, y}, GREY_SCALE(shade)});
+					/* The sunlit side of a rail changes with the tangent. */
+					const bool along_y = std::abs(a.normal.x) > std::abs(a.normal.y);
+					const auto shade = (rail < 0.25 ? 7 : 5) - along_y;
+					rails.push_back({{x, y}, colour(GREY_SCALE(shade))});
 				} else if (OnConventionalTrack(sx, sy, a.z)) {
 					continue;
 				} else if (rail < 0.76) {
-					this->Pixel(x, y, GREY_SCALE(1 + (noise & 1)));
+					this->Pixel(x, y, colour(GREY_SCALE(1 + (noise & 1))));
 				} else if (d < 3.15 && t < 0.47) {
-					this->Pixel(x, y, PixelColour{0x46});
+					this->Pixel(x, y, colour(PixelColour{0x46}));
 				} else if (d < 3.15 + (noise & 7) / 14.0) {
 					static constexpr PixelColour gravel[] = {GREY_SCALE(2), GREY_SCALE(3), PixelColour{0x69}, PixelColour{0x70}};
-					this->Pixel(x, y, gravel[(noise >> 3) & 3]);
+					this->Pixel(x, y, colour(gravel[(noise >> 3) & 3]));
 				}
 			}
 		}
@@ -265,18 +284,23 @@ void DrawSurfaceRails(const std::set<uint32_t> &ids, ZoomLevel zoom, const Rect 
 	FenceClearance clearance;
 	std::vector<FenceSpan> fences;
 	const bool detail = _display_opt.Test(DisplayOption::FullDetail) && zoom <= ZoomLevel::Detail;
+	const bool reservations = _game_mode != GameMode::Menu && _settings_client.gui.show_track_reservation;
 	std::set<const AlignmentPath *> drawn;
 	for (auto id : ids) {
 		const auto &piece = *_alignments.Get(id);
 		if (piece.spec.way != AlignmentWay::Rail) continue;
-		const auto *joined = SurfacePath(id);
+		const auto *line = GetSurfaceLine(id);
+		const auto *joined = line ? &line->path : nullptr;
 		if (joined && !drawn.insert(joined).second) continue;
 		for (const auto &path : joined ? std::span(joined, 1) : std::span(piece.paths)) {
+			size_t step = 0;
 			for (size_t i = 0; i + 1 < path.size(); i += 2) {
 				const auto &p = path[i];
 				const auto &q = path[std::min(i + 2, path.size() - 1)];
 				if (!joined && (p.z16 < GetTileZ(p.Tile()) * Z16_LEVEL || q.z16 < GetTileZ(q.Tile()) * Z16_LEVEL)) continue;
-				const Section a(p), b(q);
+				Section a(p), b(q);
+				if (joined && i == 0) JoinStraight(a, -1);
+				if (joined && i + 3 >= path.size()) JoinStraight(b, 1);
 				const auto xy = a.Pixel();
 				const Point centre{UnScaleByZoom(xy.x * ZOOM_BASE, zoom), UnScaleByZoom(xy.y * ZOOM_BASE, zoom)};
 				if (!joined && i % 12 == 0 && p.z16 > GetTileMaxZ(p.Tile()) * Z16_LEVEL) {
@@ -286,16 +310,23 @@ void DrawSurfaceRails(const std::set<uint32_t> &ids, ZoomLevel zoom, const Rect 
 					GfxDrawLine(foot.x, foot.y, centre.x, centre.y, GREY_SCALE(8), UnScaleByZoom(3 * ZOOM_BASE, zoom));
 				}
 				if (!painter.clip.Contains(xy)) continue;
+				const uint8_t *remap = nullptr;
+				if (line && reservations) {
+					while (step + 1 < line->steps.size() && line->steps[step + 1].sample <= i) ++step;
+					const auto &part = line->steps[step];
+					if (GetRailReservationTrackBits(part.tile).Test(part.track)) remap = GetNonSprite(PALETTE_CRASH, SpriteType::Recolour) + 1;
+				}
 				if (piece.spec.platform || zoom > ZoomLevel::Detail) {
 					const auto end = b.Pixel();
 					const Point to{UnScaleByZoom(end.x * ZOOM_BASE, zoom), UnScaleByZoom(end.y * ZOOM_BASE, zoom)};
 					if (piece.spec.platform) GfxDrawLine(centre.x, centre.y, to.x, to.y, PC_LIGHT_YELLOW, UnScaleByZoom(20 * ZOOM_BASE, zoom));
 					if (zoom > ZoomLevel::Detail) {
-						GfxDrawLine(centre.x, centre.y, to.x, to.y, GREY_SCALE(3), UnScaleByZoom(12 * ZOOM_BASE, zoom));
+						const auto colour = remap ? PixelColour{remap[GREY_SCALE(3).p]} : GREY_SCALE(3);
+						GfxDrawLine(centre.x, centre.y, to.x, to.y, colour, UnScaleByZoom(12 * ZOOM_BASE, zoom));
 						continue;
 					}
 				}
-				painter.Track(a, b, rails);
+				painter.Track(a, b, rails, remap);
 				if (detail && !piece.spec.platform && (joined || (p.z16 == GetTileZ(p.Tile()) * Z16_LEVEL && p.z16 == q.z16 && q.z16 == GetTileZ(q.Tile()) * Z16_LEVEL))) {
 					clearance.tracks[p.Tile()].push_back({p.X(), p.Y()});
 					fences.push_back({p, q, piece.owner, i % 4 == 0, joined != nullptr});

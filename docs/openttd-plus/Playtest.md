@@ -124,3 +124,28 @@ The [original train window](Playtest/train-curve.png) showed grass between the a
 ### Regression results for PT-009 to PT-013
 
 CTest passed all 108 tests in Debug and all 108 in Release. The `m6_design` test includes both services. The train stopped at the first station on tick 214, at the second on tick 775 and at the first again on tick 1291 in both test layouts. The window checks used separate configurations at 1280 × 720 and 1400 × 800 with 150% interface scale.
+
+## PT-014 · Keep the coaches steady through a curve
+
+At 2× zoom the first coach moved 20 pixels horizontally from frame 491 to 492. It then moved back four pixels from frame 512 to 514. The sprite followed the curve, but its origin still changed with the direction of the underlying tile track.
+
+The game now maps each movement step to a position on the curve. It projects that position before it rounds the screen coordinates. The [train window](Playtest/curve-follow.png) follows the same path. The eight standard sprite views use a common pivot when the vehicle turns. NewGRF vehicles keep their own sprite offsets.
+
+The check used 941 frames per layout, from tick 250 through 1190. At each movement step it compared the screen centre of the locomotive and both coaches with the previous frame. Both services ran in both directions and reloaded a save on the curve.
+
+| Layout at 2× zoom | Largest displacement before | Largest displacement after | Steps with a stationary or reversing sprite after |
+|---|---:|---:|---:|
+| [One 90° turn](Playtest/curve-release.png) | 20.88 px | 8.00 px | 0 |
+| [Two 45° turns](Playtest/curve-coaches.png) | 13.42 px | 4.47 px | 0 |
+
+## PT-015 · Keep the rails straight at the join
+
+The renderer samples the two rail heads at the pixel positions of the conventional track. It continues the steel across the tile edge at each [connection to a straight](Playtest/curve-clear.png). The sleepers and ballast stop at the edge.
+
+The `m6_design` regression renders both ends of each layout with OpenGFX at normal and maximum zoom. It checks the two rows of each rail head in eight columns on each side of the joint. The rows follow the 2:1 slope of the straight.
+
+## PT-016 · Show reservations on curves
+
+The renderer checks the reservation bit for each track and applies the same palette as the conventional railway. The fences keep their company colour. The [return trip](Playtest/curve-release.png) shows the section that the last coach has released.
+
+The regression reserves the track at each end of the curve. It checks that the image changes and then compares the pixels with the original frame after hiding the reservation and after releasing it. Both comparisons match. The [free](Playtest/curve-clear.png) and [reserved](Playtest/curve-reserved.png) examples show the same view with all curve sections free or reserved.

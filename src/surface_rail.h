@@ -13,18 +13,22 @@
 #include "alignment.h"
 #include "track_type.h"
 
+struct Vehicle;
 struct RailProject;
 struct DesignPlan;
 
 struct SurfaceStep {
 	TileIndex tile;
-	size_t sample;
+	size_t sample = 0; ///< First centre line sample for the reservation display.
 	Track track = Track::Invalid;
+	DiagDirection entry = DiagDirection::Invalid;
+	size_t first = 0; ///< First movement position on this track.
 };
 
 struct SurfaceLine {
 	std::vector<SurfaceStep> steps{};
 	AlignmentPath path{};
+	AlignmentPath movement{}; ///< One point per native vehicle step.
 };
 
 struct SurfacePlan {
@@ -34,7 +38,8 @@ struct SurfacePlan {
 
 bool IsSurfaceRail(TileIndex tile);
 bool ReplacesSurfaceRail(TileIndex tile, std::span<const uint32_t> ids);
-const AlignmentPath *SurfacePath(uint32_t piece);
+const SurfaceLine *GetSurfaceLine(uint32_t piece);
+Point SurfaceVehicleOffset(const Vehicle &vehicle, bool align_sprite = false);
 const AlignmentPoint *SurfaceTrainPoint(const Train &train);
 void PlanSurfaceRail(DesignPlan &plan, size_t legs, const RailProject *previous);
 void InstallSurfaceRail(const RailProject &project, SurfacePlan plan, std::span<const uint32_t> old);

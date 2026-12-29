@@ -12,6 +12,7 @@
 #include <filesystem>
 
 #include "probe.h"
+#include "blitter/factory.hpp"
 #include "command_func.h"
 #include "company_base.h"
 #include "core/random_func.hpp"
@@ -269,6 +270,14 @@ struct M0Driver : VideoDriver_Null {
 	Probe &probe;
 
 	explicit M0Driver(Probe &probe) : probe(probe) {}
+
+	/* Only the frame regression needs actual sprites and palette pixels. */
+	std::optional<std::string_view> Start(const StringList &params) override
+	{
+		auto error = VideoDriver_Null::Start(params);
+		if (!error && this->probe.mode == "m6-surface" && BlitterFactory::SelectBlitter("8bpp-optimized") == nullptr) return "Missing 8-bit blitter";
+		return error;
+	}
 
 	void MainLoop() override
 	{

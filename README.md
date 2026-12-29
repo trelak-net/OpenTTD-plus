@@ -8,11 +8,17 @@ OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD
 
 Build a 90° turn or two 45° turns on flat ground in **Rail design**. Use **Railroad Construction** to extend the track from the first free tile at each end. Connect a station to each approach and give the train orders for both stations.
 
-| Train window and main map | Two 45° turns and a conventional approach |
+| [Train window and main map](docs/openttd-plus/Playtest/curve-follow.png) | [Track released behind the train](docs/openttd-plus/Playtest/curve-release.png) |
 |---|---|
-| [![Train on the same curve in both views](docs/openttd-plus/Playtest/curve-service.png)](docs/openttd-plus/Playtest/curve-service.png) | [![Train leaving the bend for M1 Transfer](docs/openttd-plus/Playtest/curve-return.png)](docs/openttd-plus/Playtest/curve-return.png) |
+| [![Train on the curve in both views](docs/openttd-plus/Playtest/curve-follow.png)](docs/openttd-plus/Playtest/curve-follow.png) | [![Coaches leave the curve on the return trip](docs/openttd-plus/Playtest/curve-release.png)](docs/openttd-plus/Playtest/curve-release.png) |
 
-The train uses the standard routing and reservation system. The [rails and fences](docs/openttd-plus/Playtest/curve-tangents.png) follow the curve. A drag across it stops at the occupied track. Press **A** to [bring the construction toolbar forward](docs/openttd-plus/Playtest/toolbar-front.png). See the [playtest results and sample game commands](docs/openttd-plus/Playtest.md#repeat-the-surface-checks).
+Each coach follows the centre line of the curve. The camera follows the locomotive on the same path. With track reservations visible, the game darkens each reserved section. The normal colours return when the train releases the section.
+
+| Free track | The same curve with all sections reserved |
+|---|---|
+| [![Both joins with the conventional approaches](docs/openttd-plus/Playtest/curve-clear.png)](docs/openttd-plus/Playtest/curve-clear.png) | [![The reservation ends where the conventional track starts](docs/openttd-plus/Playtest/curve-reserved.png)](docs/openttd-plus/Playtest/curve-reserved.png) |
+
+A drag across the curve stops at the occupied track. Press **A** to [bring the construction toolbar forward](docs/openttd-plus/Playtest/toolbar-front.png). See the [sample game commands](docs/openttd-plus/Playtest.md#repeat-the-surface-checks) and [frame checks](docs/openttd-plus/Playtest.md#pt-014--keep-the-coaches-steady-through-a-curve).
 
 ## First playtest · Build a curve
 

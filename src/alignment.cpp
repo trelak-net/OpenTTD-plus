@@ -537,7 +537,7 @@ CommandCost CmdRemoveAlignment(DoCommandFlags flags, TileIndex tile, uint32_t id
 	auto check = CheckAlignmentEdit(piece, tile);
 	if (check.Failed()) return check;
 	if (UrbanAt(piece->spec.block) != nullptr) return CommandCost(STR_URBAN_BUSY);
-	if (SurfacePath(id) != nullptr) return CommandCost(STR_ALIGNMENT_LOCKED);
+	if (GetSurfaceLine(id) != nullptr) return CommandCost(STR_ALIGNMENT_LOCKED);
 	for (const auto &[key, project] : _rail_projects)
 		if (std::ranges::find(project.installed, id) != project.installed.end()) return CommandCost(STR_ALIGNMENT_LOCKED);
 	const auto spec = piece->spec;

@@ -14,6 +14,7 @@
 #include "company_gui.h"
 #include "corridor.h"
 #include "landscape.h"
+#include "viewport_func.h"
 #include "pathfinder/yapf/yapf_cache.h"
 #include "rail_map.h"
 #include "train.h"
@@ -71,24 +72,61 @@ void JoinEdge(AlignmentPath &path, DiagDirection out, bool start, int blend)
 		path.insert(path.end(), lead.rbegin(), lead.rend());
 }
 
+/** A native train advances by one unit on each moving axis per step. Measure
+ * the smooth path in the same units. This also covers a corner crossed by
+ * just one sample. Spread the difference in length over the complete run. */
+void BuildMovement(SurfaceLine &line)
+{
+	const auto &path = line.path;
+	std::vector<int64_t> distance(path.size());
+	for (size_t i = 1; i < path.size(); ++i) {
+		distance[i] = distance[i - 1] + std::max(std::abs(path[i].x - path[i - 1].x), std::abs(path[i].y - path[i - 1].y));
+	}
+	size_t count = 0;
+	for (auto &step : line.steps) {
+		step.first = count;
+		count += IsDiagonalTrack(step.track) ? TILE_SIZE : TILE_SIZE / 2;
+	}
+
+	/* A tile owns its low edge. A train entering at the high edge starts
+	 * one unit inside the tile. Match this convention at both ends. */
+	auto high_edge = [](DiagDirection dir) { return dir == DiagDirection::NE || dir == DiagDirection::NW; };
+	const size_t start = high_edge(line.steps.front().entry);
+	const auto &last = line.steps.back();
+	const size_t end = high_edge(TrackdirToExitdir(TrackEnterdirToTrackdir(last.track, last.entry)));
+	line.movement.reserve(count);
+	size_t j = 1, step = 0;
+	for (size_t i = 0; i < count; ++i) {
+		const int64_t d = distance.back() * static_cast<int64_t>(i + start) / static_cast<int64_t>(count + start - end);
+		while (j + 1 < path.size() && distance[j] < d) ++j;
+		if (step + 1 < line.steps.size() && line.steps[step + 1].first == i) line.steps[++step].sample = j - 1;
+		const auto &a = path[j - 1], &b = path[j];
+		const int span = std::max(1, static_cast<int>(distance[j] - distance[j - 1]));
+		const int t = static_cast<int>(d - distance[j - 1]);
+		auto &p = line.movement.emplace_back(t * 2 < span ? a : b);
+		p.x = a.x + RoundDivSU((b.x - a.x) * t, span);
+		p.y = a.y + RoundDivSU((b.y - a.y) * t, span);
+	}
+}
+
 /** Follow the crossed tile edges in order. A diagonal sample can cross
  * two edges at a corner. Insert the intervening half track in that case. */
 TileIndex Trace(SurfaceLine &line, SurfacePlan &plan)
 {
 	auto &path = line.path;
 	auto &route = line.steps;
-	for (size_t i = 0; i < path.size(); ++i) {
-		const TileIndex tile = path[i].Tile();
+	for (const auto &point : path) {
+		const TileIndex tile = point.Tile();
 		if (!route.empty()) {
 			const auto last = route.back().tile;
 			if (last == tile) continue;
 			if (DiagdirBetweenTiles(last, tile) == DiagDirection::Invalid) {
-				const auto n = path[i].Normal();
+				const auto n = point.Normal();
 				const auto middle = std::abs(n.y) >= std::abs(n.x) ? TileXY(TileX(tile), TileY(last)) : TileXY(TileX(last), TileY(tile));
-				route.push_back({middle, i});
+				route.push_back({middle});
 			}
 		}
-		route.push_back({tile, i});
+		route.push_back({tile});
 	}
 	if (route.size() < 2) return route.front().tile;
 	const auto first = EndDirection(path.front().angle + 512, DiagdirBetweenTiles(route[0].tile, route[1].tile));
@@ -98,6 +136,7 @@ TileIndex Trace(SurfaceLine &line, SurfacePlan &plan)
 		auto &step = route[i];
 		const auto exit = i + 1 == route.size() ? last : DiagdirBetweenTiles(step.tile, route[i + 1].tile);
 		if (exit == ReverseDiagDir(enter)) return step.tile;
+		step.entry = enter;
 		step.track = TrackBitsToTrack(DiagdirReachesTracks(enter) & DiagdirReachesTracks(ReverseDiagDir(exit)));
 		auto &bits = plan.tracks[step.tile];
 		if (bits.Test(step.track) || TracksOverlap(bits | step.track)) return step.tile;
@@ -109,7 +148,6 @@ TileIndex Trace(SurfaceLine &line, SurfacePlan &plan)
 	 * 45 degree turn the whole arc shares it, with zero slope at each end. */
 	const int blend = std::min<size_t>(4 * TILE_SIZE, original - 1);
 	JoinEdge(path, first, true, blend);
-	for (auto &step : route) step.sample += path.size() - original;
 	JoinEdge(path, last, false, blend);
 	return INVALID_TILE;
 }
@@ -145,6 +183,7 @@ void Index(std::span<const uint32_t> ids, size_t legs, SurfacePlan plan)
 	for (size_t i = 0; i < plan.lines.size(); ++i) {
 		auto &line = plan.lines[i];
 		if (line.path.empty()) continue;
+		BuildMovement(line);
 		const auto root = ids[i * legs];
 		for (size_t j = 0; j < legs; ++j) roots.emplace(ids[i * legs + j], root);
 		for (size_t j = 0; j < line.steps.size(); ++j) steps.emplace(line.steps[j].tile, std::pair{root, j});
@@ -168,14 +207,14 @@ bool ReplacesSurfaceRail(TileIndex tile, std::span<const uint32_t> ids)
 	return true;
 }
 
-const AlignmentPath *SurfacePath(uint32_t piece)
+const SurfaceLine *GetSurfaceLine(uint32_t piece)
 {
 	const auto it = roots.find(piece);
-	return it == roots.end() ? nullptr : &lines.at(it->second).path;
+	return it == roots.end() ? nullptr : &lines.at(it->second);
 }
 
-/** Use the train's native track to select its lane. Restrict the projection
- * to nearby samples so that a hairpin cannot move a coach to the other arm. */
+/** Use the absolute sub-tile position so a reversal or a reload gives
+ * exactly the same point. A half track has eight steps on either axis. */
 const AlignmentPoint *SurfaceTrainPoint(const Train &train)
 {
 	if (steps.empty()) return nullptr;
@@ -185,20 +224,43 @@ const AlignmentPoint *SurfaceTrainPoint(const Train &train)
 		const auto &line = lines.at(root);
 		const auto &step = line.steps[index];
 		if (!train.track.Test(step.track)) continue;
-		const size_t from = step.sample > 16 ? step.sample - 16 : 0;
-		const size_t to = std::min(line.path.size(), step.sample + 40);
-		const AlignmentPoint *nearest = nullptr;
-		int64_t best = INT64_MAX;
-		for (size_t i = from; i < to; ++i) {
-			const auto &p = line.path[i];
-			const int64_t dx = p.x - train.x_pos * UNIT, dy = p.y - train.y_pos * UNIT;
-			if (dx * dx + dy * dy >= best) continue;
-			best = dx * dx + dy * dy;
-			nearest = &p;
-		}
-		return nearest;
+		const uint x = train.x_pos & TILE_UNIT_MASK, y = train.y_pos & TILE_UNIT_MASK;
+		const DiagDirectionIndexArray<uint> offset{TILE_UNIT_MASK - x, y, x, TILE_UNIT_MASK - y};
+		const uint pos = offset[step.entry];
+		if (!IsDiagonalTrack(step.track) && pos >= TILE_SIZE / 2) continue;
+		return &line.movement[step.first + pos];
 	}
 	return nullptr;
+}
+
+/** Return an adjustment in viewport units for a camera or a vehicle sprite. */
+Point SurfaceVehicleOffset(const Vehicle &vehicle, bool align_sprite)
+{
+	if (vehicle.type != VehicleType::Train || steps.empty()) return {};
+	const auto *p = SurfaceTrainPoint(*Train::From(&vehicle));
+	if (p == nullptr) return {};
+	/* Project before rounding. Rounding world X and Y independently can
+	 * move a sprite sideways by several pixels at maximum zoom. */
+	const auto delta = RemapCoords(p->x - vehicle.x_pos * UNIT, p->y - vehicle.y_pos * UNIT, 0);
+	Point offset{RoundDivSU(delta.x, UNIT), RoundDivSU(delta.y, UNIT)};
+	if (!align_sprite || IsCustomVehicleSpriteNum(vehicle.spritenum)) return offset;
+
+	/* The eight original views have different origins and bounding boxes.
+	 * Centre them on the diagonal vehicle pivot during a turn. Fade out
+	 * the correction as the tangent reaches a native sprite direction. */
+	const int weight = std::min(32, std::abs(((p->angle + 64) & 127) - 64));
+	if (weight == 0) return offset;
+	Rect rect;
+	vehicle.sprite_cache.sprite_seq.GetBounds(&rect);
+	const auto &bounds = vehicle.bounds;
+	const auto origin = RemapCoords(bounds.origin.x + bounds.offset.x, bounds.origin.y + bounds.offset.y, 0);
+	const int cx = origin.x + (rect.left + rect.right + 1) / 2;
+	const int cy = origin.y + (rect.top + rect.bottom + 1) / 2;
+	constexpr int scale = ZOOM_BASE;
+	constexpr Point pivot{scale, -4 * scale};
+	offset.x += RoundDivSU((pivot.x - cx) * weight, 32);
+	offset.y += RoundDivSU((pivot.y - cy) * weight, 32);
+	return offset;
 }
 
 void PlanSurfaceRail(DesignPlan &plan, size_t legs, const RailProject *previous)
