@@ -8,6 +8,7 @@
 /** @file openttd.cpp Functions related to starting OpenTTD. */
 
 #include "stdafx.h"
+#include "investment.h"
 #include "corridor.h"
 #include "urban_rail.h"
 
@@ -1201,6 +1202,8 @@ void StateGameLoop()
 	if (!_networking || _network_server) {
 		StateGameLoop_LinkGraphPauseControl();
 	}
+
+	if (!_investments.empty() && !HasModalProgress()) UpdateInvestments();
 
 	/* Don't execute the state loop during pause or when modal windows are open. */
 	if (_pause_mode.Any() || HasModalProgress()) {

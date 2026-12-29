@@ -33,6 +33,7 @@ struct Cheats {
 	Cheat setup_prod{}; ///< setup raw-material production in game
 	Cheat edit_max_hl{}; ///< edit the maximum heightlevel; this is a cheat because of the fact that it needs to reset NewGRF game state and doing so as a simple configuration breaks the expectation of many
 	Cheat station_rating{}; ///< Fix station ratings at 100%
+	Cheat build_project{}; ///< Allow project construction during a normal pause.
 };
 
 extern Cheats _cheats;

@@ -10,6 +10,7 @@
 /** @defgroup SnowLineGroup Snowline functions and data structures */
 
 #include "stdafx.h"
+#include "investment.h"
 #include "bridge_map.h"
 #include "heightmap.h"
 #include "clear_map.h"
@@ -687,6 +688,7 @@ bool IsMapSurroundedByWater()
  */
 CommandCost CmdLandscapeClear(DoCommandFlags flags, TileIndex tile)
 {
+	if (!_investments.empty() && IsValidTile(tile) && !flags.Test(DoCommandFlag::Bankrupt) && ReservedSpace(tile, GetTileZ(tile) * Z16_LEVEL, GetTileMaxZ(tile) * Z16_LEVEL)) return CommandCost(STR_IP_SPACE);
 	CommandCost cost(ExpensesType::Construction);
 	bool do_clear = false;
 	/* Test for stuff which results in water when cleared. Then add the cost to also clear the water. */

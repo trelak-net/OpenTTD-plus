@@ -14,6 +14,7 @@ struct Train;
 const Train *BuildService(uint y, uint entry, uint exit);
 void CheckFollow(const Train *train, int32_t z16);
 void CheckSurfaceView();
+void CheckInvestment(const std::string &input, const std::string &output);
 void CheckMainLine(const std::string &input, const std::string &output);
 void CheckUrban(const std::string &input, const std::string &output);
 void CheckGeometry(std::string_view mode, const std::string &input, const std::string &output, const std::string &extended);

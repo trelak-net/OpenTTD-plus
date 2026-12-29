@@ -61,6 +61,7 @@
  */
 
 #include "stdafx.h"
+#include "investment.h"
 #include "corridor.h"
 #include "core/backup_type.hpp"
 #include "landscape.h"
@@ -1870,12 +1871,13 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 		vp.overlay->Draw(&dp);
 	}
 
-	if (underground != nullptr || !_vd.string_sprites_to_draw.empty() || !_corridors.sections.empty() || !_lift_bridges.empty() || FindWindowById(WindowClass::UndergroundRail, 1) != nullptr) {
+	if (underground != nullptr || !_investments.empty() || !_vd.string_sprites_to_draw.empty() || !_corridors.sections.empty() || !_lift_bridges.empty() || FindWindowById(WindowClass::UndergroundRail, 1) != nullptr) {
 		/* translate to world coordinates */
 		dp.left = UnScaleByZoom(_vd.dpi.left, zoom);
 		dp.top = UnScaleByZoom(_vd.dpi.top, zoom);
 		if (underground != nullptr) underground->Draw(zoom);
 		DrawCorridors(zoom);
+		if (!_investments.empty()) DrawInvestments(zoom);
 		if (!_vd.string_sprites_to_draw.empty() && (underground == nullptr || underground->view != UndergroundView::Cutaway)) ViewportDrawStrings(zoom, &_vd.string_sprites_to_draw);
 	}
 

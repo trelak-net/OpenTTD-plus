@@ -36,8 +36,9 @@ static const SaveLoad _cheats_desc[] = {
 	SaveLoad::Variable<VarFileType::Bool>("edit_max_hl.value", SLE_OBJECT_ADDRESS(Cheats, edit_max_hl.value)),
 	SaveLoad::Variable<VarFileType::Bool>("station_rating.been_used", SLE_OBJECT_ADDRESS(Cheats, station_rating.been_used), SaveLoadVersion::StationRatingCheat),
 	SaveLoad::Variable<VarFileType::Bool>("station_rating.value", SLE_OBJECT_ADDRESS(Cheats, station_rating.value), SaveLoadVersion::StationRatingCheat),
+	SaveLoad::Variable<VarFileType::Bool>("build_project.been_used", SLE_OBJECT_ADDRESS(Cheats, build_project.been_used)),
+	SaveLoad::Variable<VarFileType::Bool>("build_project.value", SLE_OBJECT_ADDRESS(Cheats, build_project.value)),
 };
-
 
 struct CHTSChunkHandler : ChunkHandler {
 	CHTSChunkHandler() : ChunkHandler("CHTS", ChunkType::Table) {}

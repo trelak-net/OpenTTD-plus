@@ -8,6 +8,7 @@
 /** @file rail_gui.cpp %File for dealing with rail construction user interface. */
 
 #include "stdafx.h"
+#include "investment.h"
 #include "corridor.h"
 #include "gui.h"
 #include "station_base.h"
@@ -685,6 +686,10 @@ struct BuildRailToolbarWindow : Window {
 
 	EventState OnHotkey(int hotkey) override
 	{
+		if (hotkey == 1801) {
+			ShowInvestmentWindow();
+			return EventState::Handled;
+		}
 		if (hotkey == 1800) {
 			ShowCorridorWindow();
 			return EventState::Handled;
@@ -915,6 +920,7 @@ struct BuildRailToolbarWindow : Window {
 		Hotkey('S', "signal", WID_RAT_BUILD_SIGNALS),
 		Hotkey('B', "bridge", WID_RAT_BUILD_BRIDGE),
 		Hotkey('T', "tunnel", WID_RAT_BUILD_TUNNEL),
+		Hotkey('P' | WKC_SHIFT | WKC_GLOBAL_HOTKEY, "projects", 1801),
 		Hotkey('M' | WKC_SHIFT | WKC_GLOBAL_HOTKEY, "mainlines", 1800),
 		Hotkey('U' | WKC_SHIFT | WKC_GLOBAL_HOTKEY, "underground", WID_RAT_UNDERGROUND),
 		Hotkey('R', "remove", WID_RAT_REMOVE),

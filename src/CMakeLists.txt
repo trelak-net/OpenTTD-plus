@@ -579,6 +579,9 @@ add_files(
     urban_rail.h
     underground.cpp
     underground.h
+    investment.h
+    investment.cpp
+    investment_gui.cpp
     corridor.h
     corridor.cpp
     corridor_gui.cpp

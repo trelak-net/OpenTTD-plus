@@ -8,6 +8,7 @@
 /** @file map.cpp Base functions related to the map and distances on them. */
 
 #include "stdafx.h"
+#include "investment.h"
 #include "corridor.h"
 #include "urban_rail.h"
 #include "alignment.h"
@@ -53,6 +54,7 @@
 	_underground_rail = {};
 	_alignments = {};
 	_urban_stations.clear();
+	ClearInvestments();
 	_corridors = {};
 	_lift_bridges.clear();
 

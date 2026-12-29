@@ -221,7 +221,9 @@ struct Probe {
 
 	void Run()
 	{
-		if (this->mode.starts_with("m4-")) {
+		if (this->mode.starts_with("m5-")) {
+			CheckInvestment(this->input, this->output);
+		} else if (this->mode.starts_with("m4-")) {
 			CheckMainLine(this->input, this->output);
 		} else if (this->mode.starts_with("m3-")) {
 			CheckUrban(this->input, this->output);
@@ -295,15 +297,15 @@ int main(int argc, char **argv)
 		probe.input = argv[2];
 		probe.output = argv[3];
 		if (argc == 5) probe.extended = argv[4];
-	} else if ((mode == "m11-check" || mode == "m12-create" || mode == "m2-check" || mode == "m3-create" || mode == "m4-create") && argc == 4) {
+	} else if ((mode == "m11-check" || mode == "m12-create" || mode == "m2-check" || mode == "m3-create" || mode == "m4-create" || mode == "m5-create") && argc == 4) {
 		probe.input = argv[2];
 		probe.output = argv[3];
-	} else if ((mode == "m11-reject" || mode == "m12-check" || mode == "m2-routes" || mode == "m3-check" || mode == "m4-check") && argc == 3) {
+	} else if ((mode == "m11-reject" || mode == "m12-check" || mode == "m2-routes" || mode == "m3-check" || mode == "m4-check" || mode == "m5-check") && argc == 3) {
 		probe.input = argv[2];
 	} else if (mode == "create" && argc == 3) {
 		probe.output = argv[2];
 	} else {
-		fmt::print(stderr, "Usage: openttd_m0 benchmark [FILE.sav] | check FILE.sav [COPY.sav] | create FILE.sav | m11-create BEFORE AFTER [EXTENDED] | m11-check AFTER CLASSIC | m11-reject FILE | m12-create AFTER PORTAL | m12-check PORTAL | m2-create AFTER GRADES BRANCH | m2-check GRADES BRANCH | m2-routes AFTER | m3-create AFTER CITY | m3-check CITY | m4-create AFTER MAIN | m4-check MAIN\n");
+		fmt::print(stderr, "Usage: openttd_m0 benchmark [FILE.sav] | check FILE.sav [COPY.sav] | create FILE.sav | m11-create BEFORE AFTER [EXTENDED] | m11-check AFTER CLASSIC | m11-reject FILE | m12-create AFTER PORTAL | m12-check PORTAL | m2-create AFTER GRADES BRANCH | m2-check GRADES BRANCH | m2-routes AFTER | m3-create AFTER CITY | m3-check CITY | m4-create AFTER MAIN | m4-check MAIN | m5-create AFTER PROJECT | m5-check PROJECT\n");
 		return 2;
 	}
 

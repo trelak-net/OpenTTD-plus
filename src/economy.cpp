@@ -8,6 +8,7 @@
 /** @file economy.cpp Handling of the economy. */
 
 #include "stdafx.h"
+#include "investment.h"
 #include "corridor.h"
 #include "urban_rail.h"
 #include "alignment.h"
@@ -469,6 +470,7 @@ void ChangeOwnershipOfCompanyItems(Owner old_owner, Owner new_owner)
 	/*  Change ownership of tiles */
 	{
 		/* Removing a portal also removes the section used to locate its platform. */
+		TransferInvestments(old_owner, new_owner);
 		_corridors.ChangeOwner(old_owner, new_owner);
 		if (new_owner == INVALID_OWNER) RemoveUrbanOwner(old_owner);
 		for (const auto tile : Map::Iterate()) {

@@ -8,6 +8,7 @@
 /** @file underground.cpp Construction, validation and removal of underground rail. */
 
 #include "stdafx.h"
+#include "investment.h"
 #include "corridor.h"
 #include "urban_rail.h"
 #include "alignment.h"
@@ -71,6 +72,7 @@ CommandCost UndergroundRailMap::Check(const UndergroundSection &section, std::op
 	bool contact = false;
 	for (TileIndex tile = section.first; tile <= section.last; tile += section.Step()) {
 		if (!IsValidTile(tile)) return CMD_ERROR;
+		if (mode && ReservedSpace(tile, section.z16, section.z16)) return CommandCost(STR_IP_SPACE);
 		if ((section.z16 > -2 * Z16_LEVEL && this->AtPortal(tile) != nullptr) || (mode && _alignments.Obstructs(tile, section.z16))) {
 			if (obstacle != nullptr) *obstacle = tile;
 			return CommandCost(STR_UNDERGROUND_COLLISION);

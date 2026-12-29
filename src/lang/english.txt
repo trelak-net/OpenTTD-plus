@@ -6253,3 +6253,57 @@ STR_MC_OPEN                                                     :Open
 STR_MC_CLOSING                                                  :Closing
 STR_MC_VIEW                                                     :{BLACK}All levels
 STR_MC_GROUND                                                   :{BLACK}Surface
+
+STR_IP_TITLE                                                    :{WHITE}Investment projects
+STR_IP_BUTTON                                                   :{BLACK}Projects
+STR_IP_NEW                                                      :{BLACK}New
+STR_IP_NEXT                                                     :{BLACK}Project {NUM}
+STR_IP_COPY                                                     :{BLACK}Duplicate
+STR_IP_DELETE                                                   :{BLACK}Discard
+STR_IP_ADD                                                      :{BLACK}Add point
+STR_IP_UNDO                                                     :{BLACK}Undo
+STR_IP_REDO                                                     :{BLACK}Redo
+STR_IP_WIDTH                                                    :{BLACK}Tracks {NUM}
+STR_IP_LEVEL                                                    :{BLACK}Level {RAW_STRING}
+STR_IP_AVOID                                                    :{BLACK}No surface
+STR_IP_LOCK                                                     :{BLACK}Lock section
+STR_IP_CALC                                                     :{BLACK}Calculate
+STR_IP_STOP                                                     :{BLACK}Cancel
+STR_IP_CHEAP                                                    :{BLACK}Low cost
+STR_IP_FAST                                                     :{BLACK}Fast
+STR_IP_FLAT                                                     :{BLACK}Level
+STR_IP_UNDER                                                    :{BLACK}Underground
+STR_IP_BALANCED                                                 :{BLACK}Balanced
+STR_IP_STRATEGY                                                 :{BLACK}Strategy
+STR_IP_VEHICLE                                                  :{BLACK}Train {NUM} km/h
+STR_IP_RESERVE                                                  :{BLACK}Reserve space
+STR_IP_LIMIT                                                    :{BLACK}Keep {CURRENCY_LONG}
+STR_IP_AUTO                                                     :{BLACK}Automatic
+STR_IP_BUILD                                                    :{BLACK}Next stage
+STR_IP_ALL                                                      :{BLACK}Build all
+STR_IP_BUDGET                                                   :{BLACK}Affordable
+STR_IP_REPRICE                                                  :{BLACK}Update quote
+STR_IP_RENAME                                                   :{BLACK}Name
+STR_IP_NAME                                                     :{WHITE}Project name
+STR_IP_HIDE                                                     :{BLACK}Show route
+STR_IP_CHEAT                                                    :{LTBLUE}Build projects while paused  {ORANGE}{STRING}
+STR_IP_PAUSE                                                    :{BLACK}Resume the game or enable the cheat to build projects while paused.
+STR_IP_ERR                                                      :Cannot change project
+STR_IP_STALE                                                    :The route or cost changed. Check the quote again.
+STR_IP_CASH                                                     :The company must keep its cash reserve
+STR_IP_SPACE                                                    :Reserved space
+STR_IP_FAILED                                                   :No feasible route among the checked alternatives
+STR_IP_STATUS                                                   :{WHITE}{RAW_STRING}    •    {NUM}/{NUM}    •    {NUM} tiles
+STR_IP_TOTAL                                                    :{WHITE}Total {CURRENCY_LONG}    •    Due {CURRENCY_LONG}
+STR_IP_PAID                                                     :{WHITE}Reservation {CURRENCY_LONG}    •    Paid {CURRENCY_LONG}
+STR_IP_SPEED                                                    :{WHITE}{NUM} s    •    {NUM} km/h avg    •    {NUM} km/h max    •    Braking {NUM}
+STR_IP_PROFIT                                                   :{WHITE}Demand {NUM}/yr   •   Net {CURRENCY_LONG}/yr
+STR_IP_POINTS                                                   :{WHITE}Click the start, intermediate points and destination.
+STR_IP_WORK                                                     :{WHITE}Checking route {NUM} of {NUM}
+STR_IP_PLAY                                                     :{BLACK}Test run
+STR_IP_TIP                                                      :{BLACK}Click to increase. Hold Ctrl to decrease.
+STR_IP_EDIT                                                     :{WHITE}Choose a project or start a new one.
+STR_IP_PROGRESS                                                 :{WHITE}Stage {NUM}    •    Z {NUM}    •    {CURRENCY_LONG}
+STR_IP_LOCKTIP                                                  :{BLACK}Click a section to keep it during recalculation. Click it again to unlock.
+STR_IP_PAUSETXT                                                 :{WHITE}Construction waits for the game to resume.
+STR_IP_MAINTENANCE                                               :{WHITE}Upkeep {CURRENCY_LONG}/yr

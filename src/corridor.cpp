@@ -8,6 +8,7 @@
 /** @file corridor.cpp Shared validation of main line construction and bridge operations. */
 
 #include "stdafx.h"
+#include "investment.h"
 #include "corridor.h"
 #include "alignment.h"
 #include "bridge_map.h"
@@ -174,6 +175,7 @@ bool CorridorPier(TileIndex tile)
 
 bool CorridorOccupied(TileIndex tile, int low, int high)
 {
+	if (ReservedSpace(tile, low, high)) return true;
 	for (auto id : _corridors.At(tile)) {
 		const int level = _corridors.Get(id)->spec.level;
 		const int z = (level == 0 ? GetTileMaxZ(tile) : level) * Z16_LEVEL;
@@ -191,6 +193,8 @@ int HouseClearance(TileIndex tile, uint16_t house)
 
 bool AllowsHouseHeight(TileIndex tile, int height)
 {
+	const int base = GetTileMaxZ(tile);
+	if (ReservedSpace(tile, base * Z16_LEVEL, (base + height) * Z16_LEVEL)) return false;
 	for (auto id : _corridors.At(tile)) {
 		const auto &section = *_corridors.Get(id);
 		if (section.spec.level > 0 && (section.PierAt(tile) || GetTileMaxZ(tile) + height >= section.spec.level)) return false;
@@ -250,7 +254,7 @@ CommandCost PlanCorridor(Corridor &c, TileIndex &error)
 		if (CorridorOccupied(tile, z, z) || _alignments.Obstructs(tile, z)) return CommandCost(STR_MC_BLOCKED);
 		if (s.level == 0) {
 			if (!IsTileType(tile, TileType::Clear) || GetTileSlope(tile) != SLOPE_FLAT || CorridorPier(tile)) return CommandCost(STR_MC_BLOCKED);
-			auto price = Command<Commands::BuildRail>::Do({}, tile, RAILTYPE_RAIL, *bits.begin(), false);
+			auto price = Command<Commands::BuildRail>::Do(DoCommandFlag::QueryCost, tile, RAILTYPE_RAIL, *bits.begin(), false);
 			if (price.Failed()) return price;
 			c.track_cost += price.GetCost() + RailBuildCost(RAILTYPE_RAIL) * (bits.Count() - 1);
 		} else if (s.level > 0) {

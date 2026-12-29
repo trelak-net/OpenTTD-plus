@@ -6694,3 +6694,57 @@ STR_MC_OPEN                                                     :Otwarty
 STR_MC_CLOSING                                                  :Zamykanie
 STR_MC_VIEW                                                     :{BLACK}Poziomy
 STR_MC_GROUND                                                   :{BLACK}Teren
+
+STR_IP_TITLE                                                    :{WHITE}Projekty inwestycyjne
+STR_IP_BUTTON                                                   :{BLACK}Projekty
+STR_IP_NEW                                                      :{BLACK}Nowy
+STR_IP_NEXT                                                     :{BLACK}Projekt {NUM}
+STR_IP_COPY                                                     :{BLACK}Powiel
+STR_IP_DELETE                                                   :{BLACK}Porzuć
+STR_IP_ADD                                                      :{BLACK}Dodaj punkt
+STR_IP_UNDO                                                     :{BLACK}Cofnij
+STR_IP_REDO                                                     :{BLACK}Ponów
+STR_IP_WIDTH                                                    :{BLACK}Tory {NUM}
+STR_IP_LEVEL                                                    :{BLACK}Poziom {STRING}
+STR_IP_AVOID                                                    :{BLACK}Bez gruntu
+STR_IP_LOCK                                                     :{BLACK}Zablokuj odcinek
+STR_IP_CALC                                                     :{BLACK}Przelicz
+STR_IP_STOP                                                     :{BLACK}Anuluj
+STR_IP_CHEAP                                                    :{BLACK}Tania
+STR_IP_FAST                                                     :{BLACK}Szybka
+STR_IP_FLAT                                                     :{BLACK}Płaska
+STR_IP_UNDER                                                    :{BLACK}Podziemna
+STR_IP_BALANCED                                                 :{BLACK}Zrównoważona
+STR_IP_STRATEGY                                                 :{BLACK}Strategia
+STR_IP_VEHICLE                                                  :{BLACK}Pociąg {NUM} km/h
+STR_IP_RESERVE                                                  :{BLACK}Rezerwuj teren
+STR_IP_LIMIT                                                    :{BLACK}Zostaw {CURRENCY_LONG}
+STR_IP_AUTO                                                     :{BLACK}Automat
+STR_IP_BUILD                                                    :{BLACK}Kolejny etap
+STR_IP_ALL                                                      :{BLACK}Zbuduj całość
+STR_IP_BUDGET                                                   :{BLACK}Do limitu
+STR_IP_REPRICE                                                  :{BLACK}Nowa wycena
+STR_IP_RENAME                                                   :{BLACK}Nazwa
+STR_IP_NAME                                                     :{WHITE}Nazwa projektu
+STR_IP_HIDE                                                     :{BLACK}Pokaż trasę
+STR_IP_CHEAT                                                    :{LTBLUE}Budowa projektów na pauzie  {ORANGE}{STRING}
+STR_IP_PAUSE                                                    :{BLACK}Wznów grę lub włącz cheat budowy projektów na pauzie.
+STR_IP_ERR                                                      :Nie można zmienić projektu
+STR_IP_STALE                                                    :Zmiana trasy lub ceny. Sprawdź ponownie kosztorys.
+STR_IP_CASH                                                     :Firma musi zachować rezerwę finansową
+STR_IP_SPACE                                                    :Zarezerwowana przestrzeń
+STR_IP_FAILED                                                   :Brak trasy wśród sprawdzonych wariantów
+STR_IP_STATUS                                                   :{WHITE}{STRING}    •    {NUM}/{NUM}    •    {NUM} pól
+STR_IP_TOTAL                                                    :{WHITE}Razem {CURRENCY_LONG}    •    Pozostało {CURRENCY_LONG}
+STR_IP_PAID                                                     :{WHITE}Rezerwacja {CURRENCY_LONG}    •    Wpłacono {CURRENCY_LONG}
+STR_IP_SPEED                                                    :{WHITE}{NUM} s    •    śr. {NUM} km/h    •    maks. {NUM} km/h    •    Hamowania {NUM}
+STR_IP_PROFIT                                                   :{WHITE}Popyt {NUM}/rok   •   Wynik {CURRENCY_LONG}/rok
+STR_IP_POINTS                                                   :{WHITE}Wskaż początek, punkty pośrednie i cel.
+STR_IP_WORK                                                     :{WHITE}Sprawdzanie wariantu {NUM} z {NUM}
+STR_IP_PLAY                                                     :{BLACK}Przejazd
+STR_IP_TIP                                                      :{BLACK}Kliknij, aby zwiększyć. Przytrzymaj Ctrl, aby zmniejszyć.
+STR_IP_EDIT                                                     :{WHITE}Wybierz projekt lub utwórz nowy.
+STR_IP_PROGRESS                                                 :{WHITE}Etap {NUM}    •    Z {NUM}    •    {CURRENCY_LONG}
+STR_IP_LOCKTIP                                                  :{BLACK}Kliknij odcinek, by zachować go przy przeliczeniu. Kliknij ponownie, aby odblokować.
+STR_IP_PAUSETXT                                                 :{WHITE}Budowa czeka na wznowienie gry.
+STR_IP_MAINTENANCE                                               :{WHITE}Utrzymanie {CURRENCY_LONG}/rok

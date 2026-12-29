@@ -178,6 +178,7 @@ enum CheatNumbers : uint8_t {
 	CHT_EDIT_MAX_HL,     ///< Edit maximum allowed heightlevel
 	CHT_CHANGE_DATE,     ///< Do time traveling.
 
+	CHT_BUILD_PROJECT, ///< Build a project during a normal pause.
 	CHT_NUM_CHEATS,      ///< Number of cheats.
 };
 
@@ -201,6 +202,7 @@ struct CheatEntry {
  * The available cheats.
  * Order matches with the values of #CheatNumbers
  */
+// clang-format off
 static const CheatEntry _cheats_ui[] = {
 	{ VarMemType::I32, STR_CHEAT_MONEY, &_money_cheat_amount, &_cheats.money.been_used, &ClickMoneyCheat },
 	{ VarMemType::U8, STR_CHEAT_CHANGE_COMPANY, &_local_company, &_cheats.switch_company.been_used, &ClickChangeCompanyCheat },
@@ -211,7 +213,9 @@ static const CheatEntry _cheats_ui[] = {
 	{ VarMemType::Bool, STR_CHEAT_STATION_RATING, &_cheats.station_rating.value, &_cheats.station_rating.been_used, nullptr },
 	{ VarMemType::U8, STR_CHEAT_EDIT_MAX_HL, &_settings_game.construction.map_height_limit, &_cheats.edit_max_hl.been_used, &ClickChangeMaxHlCheat },
 	{ VarMemType::I32, STR_CHEAT_CHANGE_DATE, &TimerGameCalendar::year, &_cheats.change_date.been_used, &ClickChangeDateCheat },
+	{ VarMemType::Bool, STR_IP_CHEAT, &_cheats.build_project.value, &_cheats.build_project.been_used, nullptr },
 };
+// clang-format on
 
 static_assert(CHT_NUM_CHEATS == lengthof(_cheats_ui));
 

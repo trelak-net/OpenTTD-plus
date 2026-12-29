@@ -388,6 +388,7 @@ enum class Commands : uint8_t {
 	SetAlignmentRoute, ///< Select the route before the block is reserved.
 	ManageUrbanRail, ///< Build a station or configure its signals and metro lines.
 	ManageCorridor, ///< Construct and edit a main line or movable bridge.
+	ManageInvestment, ///< Edit a project or commission its verified stages.
 
 	End, ///< @important Must ALWAYS be on the end of this list!! (period)
 };

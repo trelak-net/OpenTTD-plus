@@ -41,6 +41,9 @@ DEF_CMD_TRAIT(Commands::SetAlignmentRoute, CmdSetAlignmentRoute, {}, CommandType
 CommandCost CmdManageCorridor(DoCommandFlags flags, TileIndex tile, TileIndex end, uint32_t settings, uint32_t id, uint8_t action, uint32_t value);
 DEF_CMD_TRAIT(Commands::ManageCorridor, CmdManageCorridor, {}, CommandType::LandscapeConstruction)
 
+CommandCost CmdManageInvestment(DoCommandFlags flags, TileIndex tile, uint32_t id, uint32_t revision, uint8_t action, uint32_t value, const std::string &text);
+DEF_CMD_TRAIT(Commands::ManageInvestment, CmdManageInvestment, {}, CommandType::CompanySetting)
+
 enum class UrbanAction : uint8_t {
 	Station,
 	Remove,

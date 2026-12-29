@@ -47,6 +47,7 @@ add_files(
     subsidy_sl.cpp
     town_sl.cpp
     underground_sl.cpp
+    investment_sl.cpp
     vehicle_sl.cpp
     waypoint_sl.cpp
     water_regions_sl.cpp
