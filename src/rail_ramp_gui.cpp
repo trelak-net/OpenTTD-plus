@@ -34,7 +34,7 @@ static RailType _ramp_type = INVALID_RAILTYPE;
 static std::unordered_set<TileIndex> _ramp_targets;
 
 /** Match the two rail heights used to draw the span or its approach. */
-static RailSignalTarget SignalDeck(TileIndex tile, TileIndex head)
+RailSignalTarget SignalDeck(TileIndex tile, TileIndex head)
 {
 	const auto dir = GetTunnelBridgeDirection(head);
 	const auto axis = DiagDirToAxis(dir);
@@ -88,7 +88,8 @@ std::optional<RailSignalTarget> PickRailSignalTarget(Point ground)
 		const int next = i + TILE_SIZE - std::max(x & TILE_UNIT_MASK, y & TILE_UNIT_MASK);
 		auto test = [&](TileIndex head) {
 			if (GetTunnelBridgeTransportType(head) != TransportType::Rail) return;
-			const auto deck = SignalDeck(tile, head);
+			auto deck = SignalDeck(tile, head);
+			deck.head = head;
 			for (int d = i; d < next; ++d) {
 				const int along = ((deck.axis == Axis::X ? ground.x : ground.y) + d) & TILE_UNIT_MASK;
 				const int across = ((deck.axis == Axis::X ? ground.y : ground.x) + d) & TILE_UNIT_MASK;
@@ -118,7 +119,7 @@ void RailSignalTarget::MarkDirty() const
 			p.x + margin, p.y - std::min(this->start_z, this->end_z) + margin);
 }
 
-/** Outline one track after the bridge sprites so the lower selection
+/** Outline the complete tile after the bridge sprites so the lower selection
  * stays visible through the deck. */
 void RailSignalTarget::Draw(ZoomLevel zoom, bool remove) const
 {
@@ -128,20 +129,14 @@ void RailSignalTarget::Draw(ZoomLevel zoom, bool remove) const
 		const auto p = RemapCoords(x, y, 0);
 		return Point{UnScaleByZoom(p.x, zoom), UnScaleByZoom(p.y - z, zoom)};
 	};
-	constexpr int far_edge = TILE_SIZE / 2 - HALF_WIDTH, near_edge = TILE_SIZE / 2 + HALF_WIDTH;
-	const Point corners[] = {corner(0, far_edge, this->start_z), corner(TILE_SIZE, far_edge, this->end_z),
-		corner(TILE_SIZE, near_edge, this->end_z), corner(0, near_edge, this->start_z)};
-	auto outline = [&](PixelColour colour, int width) {
-		for (size_t i = 0; i < std::size(corners); ++i) {
-			const auto &a = corners[i], &b = corners[(i + 1) % std::size(corners)];
-			GfxDrawLine(a.x, a.y, b.x, b.y, colour, width);
-		}
-	};
+	const Point corners[] = {corner(0, 0, this->start_z), corner(TILE_SIZE, 0, this->end_z),
+		corner(TILE_SIZE, TILE_SIZE, this->end_z), corner(0, TILE_SIZE, this->start_z)};
+	const auto colour = remove ? PC_RED : (this->elevated ? PC_YELLOW : PC_WHITE);
 	const int width = UnScaleByZoom(ZOOM_BASE, zoom);
-	outline(PC_BLACK, width + 2);
-	outline(remove ? PC_RED : this->elevated ? PC_YELLOW
-											 : PC_WHITE,
-			width);
+	for (size_t i = 0; i < std::size(corners); ++i) {
+		const auto &a = corners[i], &b = corners[(i + 1) % std::size(corners)];
+		GfxDrawLine(a.x, a.y, b.x, b.y, colour, width);
+	}
 }
 
 /** The cursor normally selects the ground. Follow the projection up

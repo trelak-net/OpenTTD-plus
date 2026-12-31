@@ -11,6 +11,7 @@
  */
 
 #include "stdafx.h"
+#include "bridge_signal.h"
 #include "bridge.h"
 #include "rail_ramp.h"
 #include "rail_curve.h"
@@ -1047,6 +1048,9 @@ static CommandCost DoClearBridge(TileIndex tile, DoCommandFlags flags)
 		ChangeTownRating(t, RATING_TUNNEL_BRIDGE_DOWN_STEP, RATING_TUNNEL_BRIDGE_MINIMUM, flags);
 	}
 
+	const auto north = std::min(tile, endtile);
+	const auto *span = GetBridgeSignals(north);
+	const uint signals = span == nullptr ? 0 : span->Count();
 	Money base_cost = TunnelBridgeClearCost(tile, Price::ClearBridge);
 	uint len = GetTunnelBridgeLength(tile, endtile) + 2; // Don't forget the end tiles.
 
@@ -1074,6 +1078,10 @@ static CommandCost DoClearBridge(TileIndex tile, DoCommandFlags flags)
 		}
 		DirtyCompanyInfrastructureWindows(owner);
 
+		if (signals > 0) {
+			if (Company::IsValidID(owner)) Company::Get(owner)->infrastructure.signal -= signals;
+			_bridge_signals.erase(north);
+		}
 		DoClearSquare(tile);
 		DoClearSquare(endtile);
 
@@ -1100,7 +1108,7 @@ static CommandCost DoClearBridge(TileIndex tile, DoCommandFlags flags)
 		}
 	}
 
-	return CommandCost(ExpensesType::Construction, len * base_cost);
+	return CommandCost(ExpensesType::Construction, len * base_cost + signals * _price[Price::ClearSignals]);
 }
 
 /** @copydoc ClearTileProc */
@@ -1545,6 +1553,7 @@ static void DrawTile_TunnelBridge(TileInfo *ti)
 			DrawGroundSprite(SPR_FLAT_SNOW_DESERT_TILE + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
 		}
 
+		if (transport_type == TransportType::Rail) DrawBridgeSignals(ti->tile, ti->tile);
 		if (IsRailRampHead(ti->tile)) {
 			AddRailRampTile(RailRamp(ti->tile, GetOtherBridgeEnd(ti->tile)), ti->tile, GetRailType(ti->tile));
 			return;
@@ -1707,6 +1716,7 @@ void DrawBridgeMiddle(const TileInfo *ti, BridgePillarFlags blocked_pillars)
 
 	TileIndex rampnorth = GetNorthernBridgeEnd(ti->tile);
 	TileIndex rampsouth = GetSouthernBridgeEnd(ti->tile);
+	if (!IsInvisibilitySet(TransparencyOption::Bridges)) DrawBridgeSignals(rampnorth, ti->tile);
 	if (IsRailRampHead(rampnorth)) {
 		if (!IsInvisibilitySet(TransparencyOption::Bridges)) AddRailRampTile(RailRamp(rampnorth, rampsouth), ti->tile, GetRailType(rampnorth));
 		return;
@@ -1948,7 +1958,9 @@ static TrackStatus GetTileTrackStatus_TunnelBridge(TileIndex tile, TransportType
 
 	DiagDirection dir = GetTunnelBridgeDirection(tile);
 	if (side != DiagDirection::Invalid && side != ReverseDiagDir(dir)) return {};
-	return {TrackBitsToTrackdirBits(DiagDirToDiagTrack(dir)), {}};
+	auto tracks = TrackBitsToTrackdirBits(DiagDirToDiagTrack(dir));
+	if (auto *span = GetBridgeSignals(tile); span != nullptr && !span->Allows(tile)) tracks.Reset(DiagDirToDiagTrackdir(dir));
+	return {tracks, {}};
 }
 
 /** @copydoc ChangeTileOwnerProc */
@@ -1984,6 +1996,12 @@ static void ChangeTileOwner_TunnelBridge(TileIndex tile, Owner old_owner, Owner 
 	 * No need to dirty windows here, we'll redraw the whole screen anyway. */
 	Company *old = Company::Get(old_owner);
 	if (tt == TransportType::Rail) {
+		if (new_owner != INVALID_OWNER && num_pieces != 0) {
+			if (auto *span = GetBridgeSignals(tile)) {
+				old->infrastructure.signal -= span->Count();
+				Company::Get(new_owner)->infrastructure.signal += span->Count();
+			}
+		}
 		old->infrastructure.rail[GetRailType(tile)] -= num_pieces;
 		if (new_owner != INVALID_OWNER) Company::Get(new_owner)->infrastructure.rail[GetRailType(tile)] += num_pieces;
 	} else if (tt == TransportType::Water) {

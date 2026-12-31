@@ -8,6 +8,7 @@
 /** @file pbs.cpp PBS support routines. */
 
 #include "stdafx.h"
+#include "bridge_signal.h"
 #include "viewport_func.h"
 #include "vehicle_func.h"
 #include "newgrf_station.h"
@@ -209,7 +210,7 @@ static PBSTileInfo FollowReservation(Owner o, RailTypes rts, TileIndex tile, Tra
 
 	/* Do not disallow 90 deg turns as the setting might have changed between reserving and now. */
 	CFollowTrackRail ft(o, rts);
-	while (ft.Follow(tile, trackdir)) {
+	while (!IsSignalledBridgeEntrance(tile, trackdir) && ft.Follow(tile, trackdir)) {
 		TrackdirBits reserved = ft.new_td_bits & TrackBitsToTrackdirBits(GetReservedTrackbits(ft.new_tile));
 
 		/* No reservation --> path end found */
@@ -397,7 +398,7 @@ bool IsSafeWaitingPosition(const Train *v, TileIndex tile, Trackdir trackdir, bo
 	if (IsRailDepotTile(tile)) return true;
 
 	/* For non-pbs signals, stop on the signal tile. */
-	if (HasBlockSignalOnTrackdir(tile, trackdir)) return true;
+	if (HasBlockSignalOnTrackdir(tile, trackdir) || IsSignalledBridgeEntrance(tile, trackdir)) return true;
 
 	/* Check next tile. For performance reasons, we check for 90 degree turns ourself. */
 	CFollowTrackRail ft(v, GetAllCompatibleRailTypes(v->railtypes));
@@ -443,6 +444,7 @@ bool IsWaitingPositionFree(const Train *v, TileIndex tile, Trackdir trackdir, bo
 
 	/* Tile reserved? Can never be a free waiting position. */
 	if (TrackOverlapsTracks(reserved, track)) return false;
+	if (IsSignalledBridgeEntrance(tile, trackdir)) return GetBridgeSignals(tile)->Free(tile, INVALID_TILE, v->First());
 
 	/* Not reserved and depot or not a pbs signal -> free. */
 	if (IsRailDepotTile(tile)) return true;

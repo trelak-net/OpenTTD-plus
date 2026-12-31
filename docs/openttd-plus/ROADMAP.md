@@ -10,7 +10,7 @@ Build each route with the tools on the railway toolbar. Check the preview on the
 | 2 | Parallel rail curves | Build concentric turns and offset S-curves. Two routes on opposite halves of a tile have separate signals and reservations. [Parallel routes](curves/parallel.sav) · [Signal test loop](curves/signals.sav) |
 | 3 | Monorail and maglev | Use all five shapes on conventional rail, electric rail, monorail and maglev. [Sample game](curves/modern.sav) |
 | 4 | Track clearance | The preview and construction command check the gap to nearby tracks. All four rail types use the same minimum distance. [Examples and test maps](curves/clearance/README.md) |
-| 5.1 | Straight rail ramps | Drag between whole levels. The game calculates the grade and leaves space for a route below the deck. [Sample game](ramps/crossing.sav) |
+| 5.1 | Straight rail ramps | Drag between whole levels. The game calculates the grade and leaves space for a route below the deck. [Place signals](../../README.md#place-signals-on-bridges-and-ramps) on either level. [Two trains on one ramp](ramps/signal-blocks.sav) |
 
 ## Next steps
 
@@ -24,7 +24,7 @@ Build each route with the tools on the railway toolbar. Check the preview on the
 
 ## Stage 5.1 · Straight rail ramps
 
-[![Downhill preview of an ten-tile incline above a road, a railway and a canal](ramps/downhill.png)](ramps/downhill.png)
+[![Downhill preview of a ten-tile incline above a road, a railway and a canal](ramps/downhill.png)](ramps/downhill.png)
 
 Use the [valley map](ramps/valley.sav) and the [construction instructions](../../README.md#build-a-straight-rail-ramp). Reverse the drag to see the downhill preview shown above. The ramp follows one map axis. The game checks the terrain along the span.
 

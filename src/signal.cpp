@@ -8,6 +8,8 @@
 /** @file signal.cpp Functions related to rail signals updating. */
 
 #include "stdafx.h"
+#include "bridge_signal.h"
+#include "tunnelbridge.h"
 #include "debug.h"
 #include "station_map.h"
 #include "tunnelbridge_map.h"
@@ -274,6 +276,7 @@ using SigFlags = EnumBitSet<SigFlag, uint16_t>;
 static SigFlags ExploreSegment(Owner owner)
 {
 	SigFlags flags{};
+	std::vector<TileIndex> bridge_heads;
 
 	TileIndex tile = INVALID_TILE; // Stop GCC from complaining about a possibly uninitialized variable (issue #8280).
 	DiagDirection enterdir = DiagDirection::Invalid;
@@ -384,6 +387,16 @@ static SigFlags ExploreSegment(Owner owner)
 				if (GetTunnelBridgeTransportType(tile) != TransportType::Rail) continue;
 				DiagDirection dir = GetTunnelBridgeDirection(tile);
 
+				if (GetBridgeSignals(tile) != nullptr) {
+					if (enterdir != DiagDirection::Invalid && ReverseDiagDir(enterdir) != dir) continue;
+					bridge_heads.push_back(tile);
+					if (enterdir != DiagDirection::Invalid) continue;
+					enterdir = dir;
+					exitdir = ReverseDiagDir(dir);
+					tile += TileOffsByDiagDir(exitdir);
+					break;
+				}
+
 				if (enterdir == DiagDirection::Invalid) { // incoming from the wormhole
 					if (!flags.Test(SigFlag::Train) && HasVehicleOnTile(tile, IsTrainAndNotInDepot)) flags.Set(SigFlag::Train);
 					enterdir = dir;
@@ -406,6 +419,19 @@ static SigFlags ExploreSegment(Owner owner)
 		if (!MaybeAddToTodoSet(tile, enterdir, oldtile, exitdir)) return flags | SigFlag::Full;
 	}
 
+	/* Each head connects the outside block to the nearest signal only.
+	 * Keep outside occupancy separate so a train approaching the last
+	 * signal does not see its own wagons as an obstruction. */
+	const bool outside = flags.Test(SigFlag::Train);
+	for (auto head : bridge_heads) {
+		auto *span = GetBridgeSignals(head);
+		auto &busy = head == span->north ? span->north_busy : span->south_busy;
+		if (busy != outside) {
+			busy = outside;
+			MarkBridgeDirty(head);
+		}
+		if (!span->Free(head, INVALID_TILE)) flags.Set(SigFlag::Train);
+	}
 	return flags;
 }
 
@@ -509,7 +535,7 @@ static SigSegState UpdateSignalsInBuffer(Owner owner)
 				assert(GetTunnelBridgeTransportType(tile) == TransportType::Rail);
 				assert(dir == DiagDirection::Invalid || dir == ReverseDiagDir(GetTunnelBridgeDirection(tile)));
 				_tbdset.Add(tile, DiagDirection::Invalid);  // we can safely start from wormhole centre
-				_tbdset.Add(GetOtherTunnelBridgeEnd(tile), DiagDirection::Invalid);
+				if (GetBridgeSignals(tile) == nullptr) _tbdset.Add(GetOtherTunnelBridgeEnd(tile), DiagDirection::Invalid);
 				break;
 
 			case TileType::Railway:

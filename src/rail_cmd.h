@@ -18,6 +18,8 @@
 
 enum class RailCurveShape : uint8_t;
 
+CommandCost DragBridgeSignals(DoCommandFlags flags, TileIndex start, TileIndex end, TileIndex head, SignalType type, SignalVariant variant, uint8_t spacing, bool remove, uint8_t directions);
+CommandCost CmdBridgeSignals(DoCommandFlags flags, TileIndex start, TileIndex end, TileIndex head, SignalType type, SignalVariant variant, uint8_t spacing, bool remove, bool convert, bool ctrl, SignalType cycle_start, SignalType cycle_stop);
 CommandCost CmdBuildRailRamp(DoCommandFlags flags, TileIndex end, TileIndex start, RailType type);
 CommandCost CmdBuildRailCurve(DoCommandFlags flags, TileIndex end, TileIndex start, RailType type, bool side, RailCurveShape shape);
 CommandCost CmdBuildRailroadTrack(DoCommandFlags flags, TileIndex end_tile, TileIndex start_tile, RailType railtype, Track track, bool auto_remove_signals, bool fail_on_obstacle);
@@ -31,6 +33,7 @@ CommandCost CmdConvertRail(DoCommandFlags flags, TileIndex tile, TileIndex area_
 CommandCost CmdBuildSignalTrack(DoCommandFlags flags, TileIndex tile, TileIndex end_tile, Track track, SignalType sigtype, SignalVariant sigvar, bool mode, bool autofill, bool minimise_gaps, uint8_t signal_density);
 CommandCost CmdRemoveSignalTrack(DoCommandFlags flags, TileIndex tile, TileIndex end_tile, Track track, bool autofill);
 
+DEF_CMD_TRAIT(Commands::BridgeSignals, CmdBridgeSignals, CommandFlag::Auto, CommandType::LandscapeConstruction)
 DEF_CMD_TRAIT(Commands::BuildRailRamp, CmdBuildRailRamp, CommandFlag::Auto, CommandType::LandscapeConstruction)
 DEF_CMD_TRAIT(Commands::BuildRailCurve, CmdBuildRailCurve, CommandFlags({CommandFlag::Auto, CommandFlag::NoWater}), CommandType::LandscapeConstruction)
 DEF_CMD_TRAIT(Commands::BuildRailLong, CmdBuildRailroadTrack, CommandFlags({CommandFlag::Auto, CommandFlag::NoWater}), CommandType::LandscapeConstruction)

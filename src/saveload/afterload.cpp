@@ -8,6 +8,7 @@
 /** @file afterload.cpp Code updating data after game load. */
 
 #include "../stdafx.h"
+#include "../bridge_signal.h"
 #include "../void_map.h"
 #include "../signs_base.h"
 #include "../depot_base.h"
@@ -3430,6 +3431,9 @@ bool AfterLoadGame()
 
 	AfterLoadLabelMaps();
 	AfterLoadCompanyStats();
+	for (const auto &[head, span] : _bridge_signals) {
+		for (auto end : {head, span.south}) UpdateSignalsOnSegment(end, DiagDirection::Invalid, GetTileOwner(end));
+	}
 	AfterLoadStoryBook();
 
 	_gamelog.PrintDebug(Severity::Error);

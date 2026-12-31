@@ -8,6 +8,7 @@
 /** @file company_sl.cpp Code handling saving and loading of company data. */
 
 #include "../stdafx.h"
+#include "../bridge_signal.h"
 
 #include "saveload.h"
 #include "saveload_error.hpp"
@@ -239,7 +240,10 @@ void AfterLoadCompanyStats()
 					switch (GetTunnelBridgeTransportType(tile)) {
 						case TransportType::Rail:
 							c = Company::GetIfValid(GetTileOwner(tile));
-							if (c != nullptr) c->infrastructure.rail[GetRailType(tile)] += len;
+							if (c != nullptr) {
+								c->infrastructure.rail[GetRailType(tile)] += len;
+								if (auto *span = GetBridgeSignals(tile)) c->infrastructure.signal += span->Count();
+							}
 							break;
 
 						case TransportType::Road: {

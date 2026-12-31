@@ -8,6 +8,7 @@
 /** @file train_cmd.cpp Handling of trains. */
 
 #include "stdafx.h"
+#include "bridge_signal.h"
 #include "rail_ramp.h"
 #include "rail_curve.h"
 #include "error.h"
@@ -2347,6 +2348,8 @@ static void CheckNextTrainTile(Train *consist)
 
 	Trackdir td = moving_front->GetVehicleTrackdir();
 
+	if (IsSignalledBridgeEntrance(moving_front->tile, td)) return;
+
 	/* On a tile with a red non-pbs signal, don't look ahead. */
 	if (HasBlockSignalOnTrackdir(moving_front->tile, td) && GetSignalStateByTrackdir(moving_front->tile, td) == SignalState::Red) return;
 
@@ -2475,7 +2478,10 @@ static void ClearPathReservation(const Train *v, TileIndex tile, Trackdir track_
 		if (GetTunnelBridgeDirection(tile) == ReverseDiagDir(dir)) {
 			TileIndex end = GetOtherTunnelBridgeEnd(tile);
 
-			if (TunnelBridgeIsFree(tile, end, v).Succeeded()) {
+			if (GetBridgeSignals(tile) != nullptr) {
+				SetTunnelBridgeReservation(tile, false);
+				MarkBridgeDirty(tile);
+			} else if (TunnelBridgeIsFree(tile, end, v).Succeeded()) {
 				/* Free the reservation only if no other train is on the tiles. */
 				SetTunnelBridgeReservation(tile, false);
 				SetTunnelBridgeReservation(end, false);
@@ -2529,7 +2535,7 @@ void FreeTrainTrackReservation(const Train *consist)
 	if (TracksOverlap(GetReservedTrackbits(tile) | TrackdirToTrack(td))) return;
 
 	CFollowTrackRail ft(consist, GetAllCompatibleRailTypes(consist->railtypes));
-	while (ft.Follow(tile, td)) {
+	while (!IsSignalledBridgeEntrance(tile, td) && ft.Follow(tile, td)) {
 		tile = ft.new_tile;
 		TrackdirBits bits = ft.new_td_bits & TrackBitsToTrackdirBits(GetReservedTrackbits(tile));
 		td = RemoveFirstTrackdir(bits);
@@ -3397,6 +3403,52 @@ static bool CheckTrainCollision(Train *moving_front)
 	return true;
 }
 
+/** A vehicle can leave a ramp and enter the adjacent bridge in one step.
+ * Check both boundaries before moving. Release the approach reservation only
+ * after the tail has actually passed the first signal. */
+struct BridgeSignalMove {
+	const BridgeSignalSpan *from = nullptr;
+	const BridgeSignalSpan *to = nullptr;
+	TileIndex release = INVALID_TILE;
+
+	bool CanAdvance(const Train *v, const GetNewVehiclePosResult &gp)
+	{
+		if (_bridge_signals.empty() || (!v->IsMovingFront() && v->GetMovingNext() != nullptr)) return true;
+		const auto old_tile = TileVirtXY(v->x_pos, v->y_pos);
+		const auto new_tile = TileVirtXY(gp.x, gp.y);
+		if (old_tile == new_tile) return true;
+
+		const auto *first = v->First();
+		const bool check = v->IsMovingFront() && first->force_proceed == TFP_NONE;
+		if (const auto *span = GetBridgeSignals(v->tile)) {
+			const bool forward = old_tile < new_tile;
+			const auto entrance = forward ? span->north : span->south;
+			if (old_tile == (forward ? span->south : span->north)) this->from = span;
+			if (span->signals.contains(old_tile)) {
+				if (check && !span->Free(entrance, old_tile, first)) return false;
+				this->from = span;
+				if (v->GetMovingNext() == nullptr && old_tile == (forward ? span->signals.begin()->first : span->signals.rbegin()->first)) {
+					this->release = entrance;
+				}
+			}
+		}
+
+		/* In the wormhole the ground tile can be an unrelated bridge head. */
+		if (v->track != Track::Wormhole) this->to = GetBridgeSignals(new_tile);
+		return !check || this->to == nullptr || this->to->Free(new_tile, INVALID_TILE, first);
+	}
+
+	void Update(Owner owner) const
+	{
+		if (this->release != INVALID_TILE) SetTunnelBridgeReservation(this->release, false);
+		for (const auto *span : {this->from, this->to}) {
+			if (span == nullptr) continue;
+			for (auto head : {span->north, span->south}) UpdateSignalsOnSegment(head, DiagDirection::Invalid, owner);
+			MarkBridgeDirty(span->north);
+		}
+	}
+};
+
 /**
  * Move a vehicle chain one movement stop forwards.
  * @param v First vehicle to move.
@@ -3416,6 +3468,13 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 		bool update_signals_crossing = false; // will we update signals or crossing state?
 
 		GetNewVehiclePosResult gp = GetNewVehiclePos(v);
+		BridgeSignalMove bridge;
+		if (!bridge.CanAdvance(v, gp)) {
+			first->cur_speed = 0;
+			first->subspeed = 0;
+			first->progress = 255;
+			return false;
+		}
 		if (v->track != Track::Wormhole) {
 			/* Not inside tunnel */
 			if (gp.old_tile == gp.new_tile) {
@@ -3656,6 +3715,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 					v->z_pos = z;
 				}
 				v->UpdatePosition();
+				if (bridge.from || bridge.to) bridge.Update(v->owner);
 				if (!v->vehstatus.Test(VehState::Hidden)) v->Vehicle::UpdateViewport(true);
 				continue;
 			}
@@ -3674,6 +3734,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 			AffectSpeedByZChange(first, v->z_pos - old_z);
 		}
 
+		if (bridge.from || bridge.to) bridge.Update(v->owner);
 		if (update_signals_crossing) {
 			if (v->IsMovingFront()) {
 				if (TrainMovedChangeSignals(gp.new_tile, enterdir)) {

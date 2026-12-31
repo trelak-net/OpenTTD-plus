@@ -8,6 +8,7 @@
 /** @file map_sl.cpp Code handling saving and loading of map. */
 
 #include "../stdafx.h"
+#include "../bridge_signal.h"
 
 #include "saveload.h"
 #include "saveload_error.hpp"
@@ -388,6 +389,47 @@ struct RCRVChunkHandler : ChunkHandler {
 	}
 };
 
+struct SavedBridgeSignal {
+	TileIndex head, tile;
+	BridgeSignal signal;
+};
+
+static const SaveLoad _bridge_signal_desc[] = {
+	SaveLoad::Variable<VarFileType::U32>("head", SLE_OBJECT_ADDRESS(SavedBridgeSignal, head)),
+	SaveLoad::Variable<VarFileType::U32>("tile", SLE_OBJECT_ADDRESS(SavedBridgeSignal, tile)),
+	SaveLoad::Variable<VarFileType::U8>("type", SLE_OBJECT_ADDRESS(SavedBridgeSignal, signal.type)),
+	SaveLoad::Variable<VarFileType::U8>("variant", SLE_OBJECT_ADDRESS(SavedBridgeSignal, signal.variant)),
+	SaveLoad::Variable<VarFileType::U8>("directions", SLE_OBJECT_ADDRESS(SavedBridgeSignal, signal.directions)),
+};
+
+struct BSIGChunkHandler : ChunkHandler {
+	BSIGChunkHandler() : ChunkHandler("BSIG", ChunkType::Table) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_bridge_signal_desc);
+		int index = 0;
+		for (const auto &[head, span] : _bridge_signals) {
+			for (const auto &[tile, signal] : span.signals) {
+				SavedBridgeSignal item{head, tile, signal};
+				SlSetArrayIndex(index++);
+				SlObject(&item, _bridge_signal_desc);
+			}
+		}
+	}
+
+	void Load() const override
+	{
+		const auto fields = SlTableHeader(_bridge_signal_desc);
+		while (SlIterateArray() != -1) {
+			SavedBridgeSignal item{};
+			SlObject(&item, fields);
+			if (!RestoreBridgeSignal(item.head, item.tile, item.signal)) SlErrorCorrupt("Invalid bridge signal");
+		}
+	}
+};
+
+static const BSIGChunkHandler BSIG;
 static const RCRVChunkHandler RCRV;
 static const MAPSChunkHandler MAPS;
 static const MAPTChunkHandler MAPT;
@@ -413,6 +455,7 @@ static const ChunkHandlerRef map_chunk_handlers[] = {
 	MAP7,
 	MAP8,
 	RCRV,
+	BSIG,
 };
 
 extern const ChunkHandlerTable _map_chunk_handlers(map_chunk_handlers);

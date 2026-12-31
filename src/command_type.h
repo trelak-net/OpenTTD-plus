@@ -384,6 +384,8 @@ enum class Commands : uint8_t {
 
 	BuildRailRamp, ///< Connect two rail levels with a straight incline.
 
+	BridgeSignals, ///< Edit signals on one rail bridge or ramp.
+
 	End, ///< @important Must ALWAYS be on the end of this list!! (period)
 };
 

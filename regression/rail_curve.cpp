@@ -17,6 +17,7 @@
 #include "transparency.h"
 #include "rail_curve.h"
 #include "rail_ramp.h"
+#include "bridge_signal.h"
 #include "landscape.h"
 #include "pbs.h"
 #include "road_cmd.h"
@@ -867,11 +868,21 @@ static void CheckSignalLevels(TileIndex tile, Axis axis, int height)
 		Require(PickRailSignalTarget(upper) == ground, "Selected a hidden deck");
 	}
 
-	/* Clicking a deck in preview mode must not start a drag on the lower track. */
+	/* Build on the deck, then edit the track directly below it. */
 	auto *toolbar = ShowBuildRailToolbar(RAILTYPE_RAIL);
 	toolbar->OnClick({}, WID_RAT_BUILD_SIGNALS, 1);
 	toolbar->OnPlaceObject(upper, tile);
-	Require((_thd.place_mode & HT_DRAG_MASK) == HT_RECT && !HasSignals(tile), "Deck click reached the lower track");
+	toolbar->OnPlaceDrag(VPM_SIGNALDIRS, DDSP_BUILD_SIGNALS, upper);
+	toolbar->OnPlaceMouseUp(VPM_SIGNALDIRS, DDSP_BUILD_SIGNALS, upper, tile, tile);
+	const auto *span = GetBridgeSignals(deck->head);
+	Require(span && span->signals.contains(tile) && !HasSignals(tile), "Deck click reached the lower track");
+	Require(BuildSignal(tile, AxisToTrack(ground->axis), SignalType::Block, SignalVariant::Electric), "Build signal underneath");
+	Require(Command<Commands::BridgeSignals>::Post(tile, tile, deck->head, SignalType::Block, SignalVariant::Electric, 1, true, false, false, SignalType::Block, SignalType::PathOneWay), "Remove upper signal");
+	Require(GetBridgeSignals(deck->head) == nullptr && HasSignals(tile), "Removed the lower signal");
+	Require(Command<Commands::RemoveSignal>::Post(tile, AxisToTrack(ground->axis)), "Remove lower signal");
+	toolbar->OnPlaceObject(upper, tile);
+	toolbar->OnPlaceMouseUp(VPM_SIGNALDIRS, DDSP_BUILD_SIGNALS, upper, tile, tile);
+	Require(GetBridgeSignals(deck->head) != nullptr, "Rebuild upper signal");
 	toolbar->OnPlaceObject(lower, tile);
 	Require((_thd.place_mode & HT_DRAG_MASK) == HT_SPECIAL && _thd.select_proc == DDSP_BUILD_SIGNALS, "Lower track lost signal dragging");
 	ResetObjectToPlace();
@@ -901,7 +912,7 @@ static void CheckRampConstruction()
 			Require(GetRailRampHead(at(23)) == INVALID_TILE && GetBridgeHeightAbove(at(23)) == 2, "Changed normal bridge");
 			Require(rail(at(23)), "Build under a bridge");
 			CheckSignalLevels(at(23), GetBridgeAxis(at(23)), 2 * TILE_HEIGHT);
-			Require(clear(a), "Remove normal bridge");
+			Require(clear(a) && _bridge_signals.empty() && Company::Get(_current_company)->infrastructure.signal == 0, "Remove normal bridge and signals");
 			Require(!PickRailSignalTarget({int(TileX(at(23)) * TILE_SIZE + 8), int(TileY(at(23)) * TILE_SIZE + 8)}) && clear(at(23)), "Stale bridge selection");
 			Require(!build(a, a) && !build(a, span) && !build(at(31), b), "Invalid ramp geometry");
 			Require(build(at(26), at(35)) && clear(at(35)), "Flat upper approach");
@@ -931,7 +942,7 @@ static void CheckRampConstruction()
 			Require(rail(span) && road(at(31)) && canal(at(32)), "Build below deck");
 			CheckSignalLevels(span, GetBridgeAxis(span), RailRamp(a, b).VehicleZ(TileX(span) * TILE_SIZE + 8, TileY(span) * TILE_SIZE + 8));
 			Require(clear(span) && IsPlainRailTile(span) && IsNormalRoadTile(at(31)) && IsCanal(at(32)), "Demolition damaged lower route");
-			Require(!IsBridgeAbove(fill) && !IsBridgeTile(b) && !IsBridgeTile(a), "Incomplete removal");
+			Require(!IsBridgeAbove(fill) && !IsBridgeTile(b) && !IsBridgeTile(a) && _bridge_signals.empty() && Company::Get(_current_company)->infrastructure.signal == 0, "Incomplete removal");
 			const auto original = Company::Get(_current_company)->infrastructure.rail;
 			Require(build(a, b) && Command<Commands::ClearArea>::Post(at(32), fill, false), "Drag across lower routes");
 			Require(build(a, b) && clear(fill), "Build uphill over existing routes");
@@ -1053,10 +1064,14 @@ static void CheckRampPixels()
 	BlitterFactory::SelectBlitter("null");
 }
 
-static VehicleID BuildRampService(int y, RailType type)
+static VehicleID BuildRampService(int y, RailType type, bool bridge = false)
 {
 	const auto depot = TileXY(5, y), a = TileXY(9, y), b = TileXY(39, y);
-	Require(Command<Commands::BuildRailRamp>::Post(TileXY(34, y), TileXY(25, y), type), "Build 1 in 5 ramp");
+	if (bridge) {
+		Require(Command<Commands::BuildBridge>::Post(TileXY(34, y), TileXY(25, y), TransportType::Rail, 4, type, INVALID_ROADTYPE), "Build rail bridge");
+	} else {
+		Require(Command<Commands::BuildRailRamp>::Post(TileXY(34, y), TileXY(25, y), type), "Build 1 in 5 ramp");
+	}
 	Require(Command<Commands::BuildRailDepot>::Post(depot, type, DiagDirection::SW), "Ramp depot");
 	for (auto station : {a, b}) Require(Command<Commands::BuildRailStation>::Post(station, type, Axis::X, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Ramp station");
 	for (int x = 6; x < 39; ++x) {
@@ -1077,12 +1092,92 @@ static VehicleID BuildLowerService(int x)
 	return BuyTrain(depot, a, b, RAILTYPE_RAIL);
 }
 
+/** The second train must enter the deck while the first one is still on it.
+ * The occupied section must survive a save and reload. */
+static void CheckBridgeSignals(const std::string &filename, bool bridge, SignalType type)
+{
+	RampTerrain(false, false, bridge ? 0 : 2);
+	auto at = [](int x) { return TileXY(x, 20); };
+	const auto leader = BuildRampService(20, RAILTYPE_RAIL, bridge);
+	auto edit = [&](int start, int end, bool remove = false) {
+		return Command<Commands::BridgeSignals>::Post(at(start), at(end), at(34), type, SignalVariant::Electric, 5, remove, false, false, SignalType::Block, SignalType::PathOneWay);
+	};
+	Require(!edit(24, 27) && !edit(27, 35), "Signal drag escaped the deck");
+	const auto quote = Command<Commands::BridgeSignals>::Do(DoCommandFlag::QueryCost, at(25), at(34), at(25), type, SignalVariant::Electric, 3, false, false, false, SignalType::Block, SignalType::PathOneWay);
+	Require(quote.Succeeded() && quote.GetCost() > 0 && _bridge_signals.empty(), "Signal cost query changed the deck");
+	Require(Command<Commands::BridgeSignals>::Post(at(25), at(25), at(25), SignalType::PathOneWay, SignalVariant::Semaphore, 1, false, false, false, SignalType::Path, SignalType::PathOneWay), "One-way head signal");
+	Require(GetBridgeSignals(at(25))->Allows(at(25)) && !GetBridgeSignals(at(34))->Allows(at(34)), "One-way direction");
+	Require(edit(25, 25) && !GetBridgeSignals(at(25))->Allows(at(25)) && GetBridgeSignals(at(34))->Allows(at(34)), "Rotate one-way signal");
+	Require(Command<Commands::BridgeSignals>::Post(at(25), at(25), at(25), SignalType::Block, SignalVariant::Electric, 1, false, true, false, SignalType::Block, SignalType::PathOneWay), "Convert one-way signal");
+	const auto converted = GetBridgeSignals(at(25))->signals.at(at(25));
+	Require(converted.type == SignalType::Block && converted.variant == SignalVariant::Electric && converted.directions == 2, "Conversion changed direction");
+	Require(edit(25, 25, true), "Remove converted signal");
+	Require(edit(34, 25) && edit(25, 34, true), "Reverse signal drag");
+	Require(Command<Commands::BuildSignalLong>::Post(at(22), at(36), Track::X, type, SignalVariant::Electric, false, false, false, 3), "Drag from approach");
+	const auto *dragged = GetBridgeSignals(at(25));
+	Require(dragged && dragged->signals.size() == 4 && dragged->signals.contains(at(25)) && dragged->signals.contains(at(34)), "Drag lost spacing at bridge head");
+	Require(Command<Commands::RemoveSignalLong>::Post(at(36), at(22), Track::X, false), "Remove across bridge");
+	Require(GetBridgeSignals(at(25)) == nullptr, "Drag left deck signals");
+	Require(Command<Commands::BuildSignalLong>::Post(at(22), at(23), Track::X, type, SignalVariant::Electric, false, true, true, 3), "Auto-fill from approach");
+	Require(GetBridgeSignals(at(25)) && GetBridgeSignals(at(25))->signals.size() == 4 && HasSignals(at(37)), "Auto-fill stopped at the bridge");
+	Require(Command<Commands::RemoveSignalLong>::Post(at(22), at(23), Track::X, true) && GetBridgeSignals(at(25)) == nullptr, "Auto-remove from approach");
+	Require(edit(27, 32), "Space signals on the deck");
+	Require(BuildSignal(at(23), Track::X, type, SignalVariant::Electric), "Entry signal before deck");
+	if (!HasSignalOnTrackdir(at(23), Trackdir::X_SW)) Require(BuildSignal(at(23), Track::X, type, SignalVariant::Electric), "Rotate approach signal");
+	const auto expected = type == SignalType::Block ? 6U : 3U;
+	Require(GetBridgeSignals(at(25))->signals.size() == 2 && Company::Get(_current_company)->infrastructure.signal == expected, "Deck signal spacing");
+	auto toggle = [](VehicleID id) { Require(Command<Commands::StartStopVehicle>::Post(Train::Get(id)->tile, id, true), "Start or stop bridge train"); };
+	auto run_until = [](auto condition) {
+		for (int tick = 0; tick < 2200; ++tick) {
+			StateGameLoop();
+			if (condition()) return true;
+		}
+		return false;
+	};
+	auto position = [](const Train *unit) { return unit->x_pos / static_cast<int>(TILE_SIZE); };
+	toggle(leader);
+	Require(run_until([&] { return position(Train::Get(leader)) == 30; }), "Leader did not reach the middle section");
+	toggle(leader);
+	const auto follower = BuyTrain(at(5), at(9), at(39), RAILTYPE_RAIL);
+	toggle(follower);
+	auto waiting = [&] {
+		const auto *train = Train::Get(follower);
+		return position(train) == 27 && train->cur_speed == 0;
+	};
+	Require(run_until(waiting), "Follower did not wait on the deck");
+	Require(!GetBridgeSignals(at(25))->Free(at(25), at(27)), "Occupied section shows green");
+	Require(!edit(27, 32, true), "Changed spacing under moving trains");
+	Require(SaveOrLoad(filename, SaveLoadOperation::Save, DetailedFileType::GameFile, Subdirectory::None, false) == SaveLoadResult::Ok, "Save occupied deck");
+	_file_to_saveload.SetMode(FIOS_TYPE_FILE);
+	_file_to_saveload.name = filename;
+	SwitchToMode(SwitchMode::LoadGame);
+	const auto *span = GetBridgeSignals(at(34));
+	Require(span && span->signals.at(at(32)).type == type && Company::Get(_current_company)->infrastructure.signal == expected, "Lost deck signals on reload");
+	Require(waiting() && !span->Free(at(25), at(27)), "Lost occupied deck block on reload");
+	toggle(leader);
+	Require(run_until([&] {
+		if (position(Train::Get(leader)->Last()) > 32) return true;
+		Require(position(Train::Get(follower)) == 27, "Follower passed the last wagon");
+		return false;
+	}),
+			"Leader did not leave the middle section");
+	Require(run_until([&] { return position(Train::Get(follower)) == 32; }), "Follower failed to advance one section");
+	Require(run_until([&] { return Train::Get(leader)->tile == at(39); }), "Leader did not reach the station");
+	Require(position(Train::Get(follower)) == 32, "Follower entered occupied exit block");
+}
+
 static void CheckRampTrips(const std::string &filename)
 {
 	RampTerrain(false, false);
 	std::array<VehicleID, 4> trains{};
 	for (auto type : {RAILTYPE_RAIL, RAILTYPE_ELECTRIC, RAILTYPE_MONO, RAILTYPE_MAGLEV}) {
-		const auto id = BuildRampService(10 + type * 7, type);
+		const int y = 10 + type * 7;
+		const auto id = BuildRampService(y, type);
+		if (type != RAILTYPE_RAIL) {
+			/* Include both heads, then run in both directions above the lower service. */
+			const auto head = TileXY(25, y);
+			Require(Command<Commands::BridgeSignals>::Post(head, TileXY(34, y), head, SignalType::Block, SignalVariant::Semaphore, 3, false, false, false, SignalType::Block, SignalType::PathOneWay), "Signals on both ramp heads");
+		}
 		trains[type] = id;
 		Require(Command<Commands::StartStopVehicle>::Post(Train::Get(id)->tile, id, true), "Start ramp train");
 	}
@@ -1157,6 +1252,8 @@ struct CurveDriver : VideoDriver_Null {
 			CheckRampFoundations();
 			CheckRampConstruction();
 			CheckRampPixels();
+			CheckBridgeSignals(path + ".deck.sav", false, SignalType::Block);
+			CheckBridgeSignals(path + ".bridge.sav", true, SignalType::Path);
 			CheckRampTrips(path + ".ramps.sav");
 			CheckCurveSignals(path + ".signals.sav", SignalType::Block);
 			CheckCurveSignals(path + ".path.sav", SignalType::Path);

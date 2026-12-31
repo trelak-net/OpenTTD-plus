@@ -15,23 +15,27 @@
 #include "rail_type.h"
 #include "zoom_type.h"
 #include <optional>
+#include <vector>
 
 struct Viewport;
 
 /** One track under the signal cursor. Heights at the two tile edges are in viewport units. */
 struct RailSignalTarget {
-	static constexpr int HALF_WIDTH = 5; ///< Lateral distance from the track centre to the outline.
+	static constexpr int HALF_WIDTH = 5; ///< Maximum distance from the track centre for hit testing.
 
 	TileIndex tile;
 	Axis axis;
 	int start_z, end_z;
 	bool elevated;
+	TileIndex head = INVALID_TILE; ///< Head of the selected structure, independent of the ground tile.
 
 	bool operator==(const RailSignalTarget &) const = default;
 	void Draw(ZoomLevel zoom, bool remove) const;
 	void MarkDirty() const;
 };
 
+void SetBridgeSignalPreview(std::vector<RailSignalTarget> preview);
+RailSignalTarget SignalDeck(TileIndex tile, TileIndex head);
 std::optional<RailSignalTarget> PickRailSignalTarget(Point ground);
 
 /** The incline runs from the outer edge of one head to the other.

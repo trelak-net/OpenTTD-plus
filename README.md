@@ -4,18 +4,28 @@
 
 OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD). It uses the original isometric map and tile-based construction tools.
 
-## Try the signal level picker
+## Place signals on bridges and ramps
 
 Load the [two crossings](docs/openttd-plus/ramps/signal-levels.sav). Press **A** to open **Railroad Construction**, then **S** to select the signal tool.
 
-Move the pointer along the ramp on the left. The yellow outline follows the upper track. At the crossing, move the pointer slightly down towards the lower rails. The outline turns white and follows the lower track. Try the same movement at the wooden bridge on the right.
+Move the pointer over the ramp on the left. A **yellow** outline marks the full tile on the deck. Move the pointer slightly down towards the crossing track. A **white** outline marks the tile at ground level. Try the same movement at the wooden bridge on the right.
 
 | Upper track | Lower track |
 |---|---|
 | [![Yellow outline on the ramp](docs/openttd-plus/ramps/signal-ramp.png)](docs/openttd-plus/ramps/signal-ramp.png) | [![White outline on the track under the ramp](docs/openttd-plus/ramps/signal-under-ramp.png)](docs/openttd-plus/ramps/signal-under-ramp.png) |
 | [![Yellow outline on the wooden bridge](docs/openttd-plus/ramps/signal-bridge.png)](docs/openttd-plus/ramps/signal-bridge.png) | [![White outline on the track under the bridge](docs/openttd-plus/ramps/signal-under-bridge.png)](docs/openttd-plus/ramps/signal-under-bridge.png) |
 
-This prototype previews the upper track. A click on the deck leaves the lower track unchanged. On the lower track, click to place a signal or press **R** and click to remove it. In removal mode, the outline turns red and still follows the selected track.
+Click to place a signal on the selected track. Click again to change its direction. Press **R** to remove signals. The outline turns red at the selected height.
+
+Drag along the deck to place several signals. The yellow outlines show the spacing set in **Signal Selection**. You can also start on a straight approach and drag across the bridge or ramp. Wait until the deck is clear of trains and reservations before you change its signals.
+
+[![Signal spacing on a ramp](docs/openttd-plus/ramps/signal-drag.png)](docs/openttd-plus/ramps/signal-drag.png)
+
+### Test the sections with two trains
+
+Load the [two-train example](docs/openttd-plus/ramps/signal-blocks.sav). Train 1 is stopped on the left half of the ramp. Train 2 waits at the red signal on the right. Start Train 1. When its last carriage clears the next signal, Train 2 can enter the middle section. Trains in the opposite direction wait for the full span to clear.
+
+[![Two trains on separate sections of the same ramp](docs/openttd-plus/ramps/signal-blocks.png)](docs/openttd-plus/ramps/signal-blocks.png)
 
 ## Build a straight rail ramp
 

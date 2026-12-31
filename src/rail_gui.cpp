@@ -8,9 +8,11 @@
 /** @file rail_gui.cpp %File for dealing with rail construction user interface. */
 
 #include "stdafx.h"
+#include "bridge_signal.h"
 #include <numbers>
 #include "rail_curve.h"
 #include "rail_ramp.h"
+#include "bridge_map.h"
 #include "landscape_cmd.h"
 #include "rail_curve_gui.h"
 #include "palette_func.h"
@@ -255,6 +257,30 @@ static Track PickSignalTrack(TileIndex tile)
 	return FindFirstTrack(trackbits);
 }
 
+/** Apply the signal picker cycle settings to both ground and deck signals. */
+static std::pair<SignalType, SignalType> SignalCycle(SignalType current)
+{
+	if (_settings_client.gui.cycle_signal_types == SIGNAL_CYCLE_ALL) {
+		return {_settings_client.gui.signal_gui_mode == SIGNAL_GUI_ALL ? SignalType::Block : SignalType::Path, SignalType::PathOneWay};
+	}
+	if (current <= SignalType::Combo) return {SignalType::Block, SignalType::Combo};
+	return {SignalType::Path, SignalType::PathOneWay};
+}
+
+static void PlaceBridgeSignals(const RailSignalTarget &target, TileIndex end)
+{
+	const bool gui = FindWindowById(WindowClass::BuildSignal, 0) != nullptr;
+	const auto type = gui ? _cur_signal_type : _settings_client.gui.default_signal_type;
+	const auto variant = gui ? _cur_signal_variant : (TimerGameCalendar::year < _settings_client.gui.semaphore_build_before ? SignalVariant::Semaphore : SignalVariant::Electric);
+	const auto *span = GetBridgeSignals(target.head);
+	const auto [low, high] = SignalCycle(span && span->signals.contains(target.tile) ? span->signals.at(target.tile).type : type);
+	const bool convert = gui && _convert_signal_button;
+	const auto error = _remove_button_clicked ? STR_ERROR_CAN_T_REMOVE_SIGNALS_FROM : convert ? STR_ERROR_SIGNAL_CAN_T_CONVERT_SIGNALS_HERE
+																							  : STR_ERROR_CAN_T_BUILD_SIGNALS_HERE;
+	Command<Commands::BridgeSignals>::Post(error, CcPlaySound_CONSTRUCTION_RAIL, target.tile, end, target.head, type, variant,
+			_settings_client.gui.drag_signals_density, _remove_button_clicked, convert, IsCtrlPressed(), low, high);
+}
+
 /** Build, edit or remove a signal on the track under the pointer. */
 static void GenericPlaceSignals(TileIndex tile)
 {
@@ -266,25 +292,7 @@ static void GenericPlaceSignals(TileIndex tile)
 		/* Which signals should we cycle through? */
 		bool tile_has_signal = IsPlainRailTile(tile) && IsValidTrack(track) && HasSignalOnTrack(tile, track);
 		SignalType cur_signal_on_tile = tile_has_signal ? GetSignalType(tile, track) : _cur_signal_type;
-		SignalType cycle_start;
-		SignalType cycle_end;
-
-		/* Start with the least restrictive case: the player wants to cycle through all signals they can see. */
-		if (_settings_client.gui.cycle_signal_types == SIGNAL_CYCLE_ALL) {
-			cycle_start = _settings_client.gui.signal_gui_mode == SIGNAL_GUI_ALL ? SignalType::Block : SignalType::Path;
-			cycle_end = SignalType::PathOneWay;
-		} else {
-			/* Only cycle through signals of the same group (block or path) as the current signal on the tile. */
-			if (cur_signal_on_tile <= SignalType::Combo) {
-				/* Block signals only. */
-				cycle_start = SignalType::Block;
-				cycle_end = SignalType::Combo;
-			} else {
-				/* Path signals only. */
-				cycle_start = SignalType::Path;
-				cycle_end = SignalType::PathOneWay;
-			}
-		}
+		const auto [cycle_start, cycle_end] = SignalCycle(cur_signal_on_tile);
 
 		if (FindWindowById(WindowClass::BuildSignal, 0) != nullptr) {
 			/* signal GUI is used */
@@ -453,6 +461,7 @@ static void HandleAutoSignalPlacement()
 
 /** Rail toolbar management class. */
 struct BuildRailToolbarWindow : Window {
+	std::optional<RailSignalTarget> signal_start; ///< Lock the drag to the deck selected on mouse down.
 	RailCurveShape shape = RailCurveShape::Arc90;
 	RailType railtype = INVALID_RAILTYPE; ///< Rail type to build.
 	WidgetID last_user_action = INVALID_WIDGET; ///< Last started user action.
@@ -869,9 +878,14 @@ struct BuildRailToolbarWindow : Window {
 				break;
 
 			case WID_RAT_BUILD_SIGNALS:
-				/* Deck selection is a preview. Never pass a click through to the track below. */
-				if (const auto target = PickRailSignalTarget(pt); target && target->elevated) return;
-				VpStartPlaceSizing(tile, VPM_SIGNALDIRS, DDSP_BUILD_SIGNALS);
+				if (const auto target = PickRailSignalTarget(pt); target && target->elevated) {
+					this->signal_start = target;
+					VpStartPlaceSizing(target->tile, VPM_SIGNALDIRS, DDSP_BUILD_SIGNALS);
+					_thd.next_drawstyle = HT_NONE;
+					SetBridgeSignalPreview({*target});
+				} else {
+					VpStartPlaceSizing(tile, VPM_SIGNALDIRS, DDSP_BUILD_SIGNALS);
+				}
 				break;
 
 			case WID_RAT_BUILD_BRIDGE:
@@ -892,6 +906,43 @@ struct BuildRailToolbarWindow : Window {
 
 	void OnPlaceDrag(ViewportPlaceMethod select_method, [[maybe_unused]] ViewportDragDropSelectionProcess select_proc, [[maybe_unused]] Point pt) override
 	{
+		if (select_proc == DDSP_BUILD_SIGNALS && this->signal_start) {
+			const auto &start = *this->signal_start;
+			if (pt.x == -1 || !IsBridgeTile(start.head)) {
+				_thd.selend = {-1, -1};
+				SetBridgeSignalPreview({});
+				return;
+			}
+			const auto other = GetOtherBridgeEnd(start.head);
+			const auto [north, south] = std::minmax(start.head, other);
+			if (start.tile < north || start.tile > south || DiagDirToAxis(GetTunnelBridgeDirection(start.head)) != start.axis) {
+				_thd.selend = {-1, -1};
+				SetBridgeSignalPreview({});
+				return;
+			}
+			auto end = start.tile;
+			if (const auto target = PickRailSignalTarget(pt); target && target->elevated && (target->head == start.head || target->head == other)) {
+				end = target->tile;
+			} else {
+				/* Project the pointer onto the same axis, even above a crossing. */
+				const int along = start.axis == Axis::X ? pt.x : pt.y;
+				const int across = start.axis == Axis::X ? pt.y : pt.x;
+				const int centre = (start.axis == Axis::X ? TileY(north) : TileX(north)) * TILE_SIZE + TILE_SIZE / 2;
+				const int offset = (along + centre - across) / static_cast<int>(TILE_SIZE);
+				end = start.axis == Axis::X ? TileXY(std::clamp<int>(offset, TileX(north), TileX(south)), TileY(north)) : TileXY(TileX(north), std::clamp<int>(offset, TileY(north), TileY(south)));
+			}
+			if (_convert_signal_button && FindWindowById(WindowClass::BuildSignal, 0)) end = start.tile;
+			_thd.selend = {static_cast<int>(TileX(end) * TILE_SIZE), static_cast<int>(TileY(end) * TILE_SIZE)};
+			const auto step = TileOffsByDiagDir(GetTunnelBridgeDirection(start.tile <= end ? north : south));
+			std::vector<RailSignalTarget> preview;
+			uint distance = 0;
+			for (auto tile = start.tile;; tile += step, ++distance) {
+				if (_remove_button_clicked || distance % _settings_client.gui.drag_signals_density == 0) preview.push_back(SignalDeck(tile, tile == south ? south : north));
+				if (tile == end) break;
+			}
+			SetBridgeSignalPreview(std::move(preview));
+			return;
+		}
 		if (select_proc == DDSP_BUILD_RAIL_RAMP) {
 			const auto start = TileVirtXY(_thd.selstart.x, _thd.selstart.y);
 			VpSelectTilesWithMethod(pt.x, pt.y, select_method);
@@ -932,6 +983,12 @@ struct BuildRailToolbarWindow : Window {
 
 	void OnPlaceMouseUp([[maybe_unused]] ViewportPlaceMethod select_method, ViewportDragDropSelectionProcess select_proc, [[maybe_unused]] Point pt, TileIndex start_tile, TileIndex end_tile) override
 	{
+		if (select_proc == DDSP_BUILD_SIGNALS && this->signal_start) {
+			SetBridgeSignalPreview({});
+			if (pt.x != -1) PlaceBridgeSignals(*this->signal_start, end_tile);
+			this->signal_start.reset();
+			return;
+		}
 		if (select_proc == DDSP_BUILD_RAIL_RAMP) {
 			ClearRailRampPreview();
 			SetSelectionRed(false);
@@ -1011,6 +1068,8 @@ struct BuildRailToolbarWindow : Window {
 
 	void OnPlaceObjectAbort() override
 	{
+		this->signal_start.reset();
+		SetBridgeSignalPreview({});
 		ClearRailRampPreview();
 		ClearRailCurvePreview();
 		if (this->IsWidgetLowered(WID_RAT_BUILD_STATION)) SetViewportCatchmentStation(nullptr, true);

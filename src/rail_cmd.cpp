@@ -8,6 +8,8 @@
 /** @file rail_cmd.cpp Handling of rail tiles. */
 
 #include "stdafx.h"
+#include "bridge_signal.h"
+#include "rail_ramp.h"
 #include "rail_curve.h"
 #include "rail_curve_gui.h"
 #include "object_base.h"
@@ -1442,6 +1444,37 @@ static CommandCost CmdSignalTrackHelper(DoCommandFlags flags, TileIndex tile, Ti
 	};
 
 	for (;;) {
+		/* Stay on the deck if the drag follows the rails onto a bridge.
+		 * A drag along the crossing track never enters this branch. */
+		if (IsDiagonalTrackdir(trackdir) && IsBridgeTile(tile) && GetTunnelBridgeTransportType(tile) == TransportType::Rail && GetTunnelBridgeDirection(tile) == TrackdirToExitdir(trackdir)) {
+			const auto other = GetOtherBridgeEnd(tile);
+			const auto step = TileOffsByDiagDir(GetTunnelBridgeDirection(tile));
+			const int length = GetTunnelBridgeLength(tile, other) + 2;
+			const int count = autofill ? length : std::min<int>(length, DistanceManhattan(tile, end_tile) + 1);
+			const int gap = last_used_ctr + signal_density - signal_ctr;
+			const int offset = remove || gap <= 0 ? 0 : CeilDiv(gap, TILE_AXIAL_DISTANCE);
+			const int spacing = signal_density / TILE_AXIAL_DISTANCE;
+			if (offset < count) {
+				const auto directions = tile < other || signal_dir == 3 ? signal_dir : 3 - signal_dir;
+				auto result = DragBridgeSignals(flags, tile + offset * step, tile + (count - 1) * step, tile, sigtype, sigvar, spacing, remove, directions);
+				if (result.Succeeded()) {
+					had_success = true;
+					total_cost.AddCost(result.GetCost());
+					last_used_ctr = signal_ctr + (offset + ((count - 1 - offset) / spacing) * spacing) * TILE_AXIAL_DISTANCE;
+					last_suitable_tile = INVALID_TILE;
+				} else {
+					last_error = result;
+				}
+			}
+			signal_ctr += count * TILE_AXIAL_DISTANCE;
+			if (autofill) {
+				if (!AdvanceSignalAutoFill(tile, trackdir, remove) || (tile == start_tile && trackdir == start_trackdir)) break;
+			} else {
+				if (count < length || other == end_tile) break;
+				tile = other + step;
+			}
+			continue;
+		}
 		if (remove) {
 			/* In remove mode last_* stuff doesn't matter, we simply try to clear every tile. */
 			build_signal(tile, trackdir, false);
@@ -1991,10 +2024,8 @@ static bool IsTrainSignalSideRight()
 }
 
 /** Resolve both native and NewGRF sprites for the selected direction and state. */
-static SpriteID GetRailSignalSprite(TileIndex tile, const RailTypeInfo *rti, Track track, SignalState condition, SignalOffsets image)
+static SpriteID GetRailSignalSprite(TileIndex tile, const RailTypeInfo *rti, SignalType type, SignalVariant variant, SignalState condition, SignalOffsets image)
 {
-	const SignalType type = GetSignalType(tile, track);
-	const SignalVariant variant = GetSignalVariant(tile, track);
 	SpriteID sprite = GetCustomSignalSprite(rti, tile, type, variant, condition);
 	if (sprite != 0) {
 		sprite += image;
@@ -2033,12 +2064,12 @@ static void DrawCurveSignals(TileIndex tile, const RailTypeInfo *rti, const Curv
 		const int x = RoundDivSU(point.x + side * normal.x, CurvePoint::UNIT);
 		const int y = RoundDivSU(point.y + side * normal.y, CurvePoint::UNIT);
 		const auto image = images[((point.angle + 64 + (reverse ? 512 : 0)) / 128) & 7];
-		const auto sprite = GetRailSignalSprite(tile, rti, step.track, GetSignalStateByTrackdir(tile, td), image);
+		const auto sprite = GetRailSignalSprite(tile, rti, GetSignalType(tile, step.track), GetSignalVariant(tile, step.track), GetSignalStateByTrackdir(tile, td), image);
 		AddSortableSpriteToDraw(sprite, PAL_NONE, x, y, point.Z(), {{}, {1, 1, BB_HEIGHT_UNDER_BRIDGE}, {}});
 	}
 }
 
-static void DrawSingleSignal(TileIndex tile, const RailTypeInfo *rti, Track track, SignalState condition, SignalOffsets image, uint pos)
+static Point SignalPosition(TileIndex tile, uint pos)
 {
 	static const Point SignalPositions[2][12] = {
 		{ // Signals on the left side
@@ -2058,7 +2089,37 @@ static void DrawSingleSignal(TileIndex tile, const RailTypeInfo *rti, Track trac
 	uint x = TileX(tile) * TILE_SIZE + SignalPositions[signal_on_right][pos].x;
 	uint y = TileY(tile) * TILE_SIZE + SignalPositions[signal_on_right][pos].y;
 
-	const auto sprite = GetRailSignalSprite(tile, rti, track, condition, image);
+	return {static_cast<int>(x), static_cast<int>(y)};
+}
+
+/** Use the same positions and sprites as straight railway tiles at deck height. */
+void DrawBridgeSignals(TileIndex head, TileIndex tile)
+{
+	const auto *span = GetBridgeSignals(head);
+	if (span == nullptr) return;
+	auto it = span->signals.find(tile);
+	if (it == span->signals.end()) return;
+	const auto &signal = it->second;
+	const auto deck = SignalDeck(tile, head);
+	const bool x_axis = deck.axis == Axis::X;
+	for (auto entrance : {span->north, span->south}) {
+		const bool forward = entrance == span->north;
+		if (!(signal.directions & (forward ? 1 : 2))) continue;
+		const bool high_bit = SignalAlongTrackdir(DiagDirToDiagTrackdir(GetTunnelBridgeDirection(entrance))) == 8;
+		const auto image = x_axis ? (high_bit ? SIGNAL_TO_SOUTHWEST : SIGNAL_TO_NORTHEAST) : (high_bit ? SIGNAL_TO_SOUTHEAST : SIGNAL_TO_NORTHWEST);
+		const auto [x, y] = SignalPosition(tile, (x_axis ? 8 : 10) + !high_bit);
+		const int along = (x_axis ? x : y) & TILE_UNIT_MASK;
+		const int z = RoundDivSU(deck.start_z * (TILE_SIZE - along) + deck.end_z * along, TILE_SIZE * ZOOM_BASE);
+		const auto state = span->Free(entrance, tile) ? SignalState::Green : SignalState::Red;
+		const auto sprite = GetRailSignalSprite(head, GetRailTypeInfo(GetRailType(head)), signal.type, signal.variant, state, image);
+		AddSortableSpriteToDraw(sprite, PAL_NONE, x, y, z, {{}, {1, 1, BB_HEIGHT_UNDER_BRIDGE}, {}});
+	}
+}
+
+static void DrawSingleSignal(TileIndex tile, const RailTypeInfo *rti, Track track, SignalState condition, SignalOffsets image, uint pos)
+{
+	const auto [x, y] = SignalPosition(tile, pos);
+	const auto sprite = GetRailSignalSprite(tile, rti, GetSignalType(tile, track), GetSignalVariant(tile, track), condition, image);
 	AddSortableSpriteToDraw(sprite, PAL_NONE, x, y, GetSafeSlopeZ(x, y, track), {{}, {1, 1, BB_HEIGHT_UNDER_BRIDGE}, {}});
 }
 

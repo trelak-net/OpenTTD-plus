@@ -245,6 +245,15 @@ void AddRailRampTile(const RailRamp &ramp, TileIndex tile, RailType type, bool p
 
 TileHighlightData _thd;
 static std::optional<RailSignalTarget> _signal_target;
+static std::vector<RailSignalTarget> _signal_drag;
+
+void SetBridgeSignalPreview(std::vector<RailSignalTarget> preview)
+{
+	if (preview == _signal_drag) return;
+	for (const auto &target : _signal_drag) target.MarkDirty();
+	_signal_drag = std::move(preview);
+	for (const auto &target : _signal_drag) target.MarkDirty();
+}
 static TileInfo _cur_ti;
 bool _draw_bounding_boxes = false;
 bool _draw_dirty_blocks = false;
@@ -1957,10 +1966,11 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 	dp.height = UnScaleByZoom(dp.height, zoom);
 	AutoRestoreBackup cur_dpi(_cur_dpi, &dp);
 
-	if (_signal_target) {
+	if (_signal_target || !_signal_drag.empty()) {
 		dp.left = UnScaleByZoom(_vd.dpi.left, zoom);
 		dp.top = UnScaleByZoom(_vd.dpi.top, zoom);
-		_signal_target->Draw(zoom, _thd.make_square_red);
+		if (_signal_target) _signal_target->Draw(zoom, _thd.make_square_red);
+		for (const auto &target : _signal_drag) target.Draw(zoom, _thd.make_square_red);
 	}
 
 	if (vp.overlay != nullptr && vp.overlay->GetCargoMask().Any() && vp.overlay->GetCompanyMask().Any()) {
@@ -2372,6 +2382,7 @@ void SetSelectionRed(bool b)
 {
 	_thd.make_square_red = b;
 	if (_signal_target) _signal_target->MarkDirty();
+	for (const auto &target : _signal_drag) target.MarkDirty();
 	SetSelectionTilesDirty();
 }
 
@@ -2765,6 +2776,7 @@ static HighLightStyle GetAutorailHT(int x, int y)
 void TileHighlightData::Reset()
 {
 	_signal_target.reset();
+	_signal_drag.clear();
 	this->pos.x = 0;
 	this->pos.y = 0;
 	this->new_pos.x = 0;
