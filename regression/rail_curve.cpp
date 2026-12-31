@@ -12,6 +12,7 @@
 #include "blitter/factory.hpp"
 #include "core/backup_type.hpp"
 #include "gfx_func.h"
+#include "palette_func.h"
 #include "rail.h"
 #include "spritecache.h"
 #include "transparency.h"
@@ -1019,6 +1020,50 @@ static void CheckRampLengths()
 	}
 }
 
+/** Compare the actual pixels with the base set's tile selection at each close zoom. */
+static void CheckSignalOutlines()
+{
+	const auto tile = TileXY(20, 20);
+	const auto origin = RemapCoords(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE, TILE_HEIGHT);
+	constexpr int base = ZOOM_BASE, width = 80 * base, height = 64 * base;
+	for (auto zoom : {ZoomLevel::Normal, ZoomLevel::In2x, ZoomLevel::In4x}) {
+		const int stride = UnScaleByZoom(width, zoom);
+		AutoRestoreBackup pitch(_screen.pitch, stride);
+		auto paint = [&](auto draw) {
+			std::vector<uint8_t> pixels(static_cast<size_t>(stride) * UnScaleByZoom(height, zoom));
+			DrawPixelInfo dpi{pixels.data(), origin.x - width / 2, origin.y - 16 * base, width, height, stride, zoom};
+			AutoRestoreBackup current(_cur_dpi, &dpi);
+			draw();
+			return pixels;
+		};
+		auto reference = [&](Slope slope, PaletteID palette) {
+			return paint([&] { DrawSpriteViewport(SPR_SELECT_TILE + SlopeToSpriteOffset(slope), palette, origin.x, origin.y - 7 * base); });
+		};
+		for (auto axis : {Axis::X, Axis::Y}) {
+			constexpr int level = TILE_HEIGHT * base;
+			for (int rise : {-level, 0, level}) {
+				const auto dir = AxisToDiagDir(axis);
+				const auto slope = rise == 0 ? SLOPE_FLAT : InclinedSlope(rise > 0 ? dir : ReverseDiagDir(dir));
+				RailSignalTarget target{tile, axis, level + std::max(-rise, 0), level + std::max(rise, 0), false};
+				const auto white = reference(slope, PAL_NONE);
+				Require(paint([&] { target.Draw(false); }) == white, "Ground highlight differs from normal selection");
+				target.elevated = true;
+				const auto yellow = paint([&] { target.Draw(false); });
+				Require(std::ranges::equal(white, yellow, [](uint8_t a, uint8_t b) { return (a == 0) == (b == 0); }), "Deck highlight changed the tile outline");
+				Require(white != yellow && std::ranges::count(yellow, PC_YELLOW.p) > 0, "Missing yellow deck highlight");
+				Require(paint([&] { target.Draw(true); }) == reference(slope, PALETTE_SEL_TILE_RED), "Removal highlight differs from normal selection");
+			}
+			const auto flat = reference(SLOPE_FLAT, PAL_NONE);
+			/* Each edge of a gentle ramp rises or falls by at most half a level. */
+			for (int rise = -level / 2; rise <= level / 2; ++rise) {
+				RailSignalTarget target{tile, axis, level, level + rise, true};
+				const auto ramp = paint([&] { target.Draw(false); });
+				Require(std::ranges::count(ramp, 0) == std::ranges::count(flat, 0), "Ramp highlight lost outline pixels");
+			}
+		}
+	}
+}
+
 /** A retaining wall at a tile joint used to cover the next tile's rails
  * on a descending ramp. Draw the same track in both sorting orders. */
 static void CheckRampPixels()
@@ -1027,6 +1072,7 @@ static void CheckRampPixels()
 	Require(BlitterFactory::SelectBlitter("8bpp-simple") != nullptr, "Ramp palette blitter");
 	CheckRampLengths();
 	RampTerrain(true, true);
+	CheckSignalOutlines();
 	constexpr int width = 384, height = 208, base = ZOOM_BASE;
 	AutoRestoreBackup pitch(_screen.pitch, width);
 	AutoRestoreBackup reservations(_settings_client.gui.show_track_reservation, true);

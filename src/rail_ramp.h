@@ -30,7 +30,7 @@ struct RailSignalTarget {
 	TileIndex head = INVALID_TILE; ///< Head of the selected structure, independent of the ground tile.
 
 	bool operator==(const RailSignalTarget &) const = default;
-	void Draw(ZoomLevel zoom, bool remove) const;
+	void Draw(bool remove) const;
 	void MarkDirty() const;
 };
 

@@ -10,6 +10,10 @@ Load the [two crossings](docs/openttd-plus/ramps/signal-levels.sav). Press **A**
 
 Move the pointer over the ramp on the left. A **yellow** outline marks the full tile on the deck. Move the pointer slightly down towards the crossing track. A **white** outline marks the tile at ground level. Try the same movement at the wooden bridge on the right.
 
+Compare the outlines at 4× zoom. From left to right, the pointer selects a regular tile, the track under the bridge and the bridge deck.
+
+[![Regular tile, lower track and bridge deck at the same zoom](docs/openttd-plus/ramps/signal-outlines.png)](docs/openttd-plus/ramps/signal-outlines.png)
+
 | Upper track | Lower track |
 |---|---|
 | [![Yellow outline on the ramp](docs/openttd-plus/ramps/signal-ramp.png)](docs/openttd-plus/ramps/signal-ramp.png) | [![White outline on the track under the ramp](docs/openttd-plus/ramps/signal-under-ramp.png)](docs/openttd-plus/ramps/signal-under-ramp.png) |

@@ -78,6 +78,7 @@
 #include "vehicle_gui.h"
 #include "blitter/factory.hpp"
 #include "spritecache.h"
+#include "palette_func.h"
 #include "strings_func.h"
 #include "zoom_func.h"
 #include "vehicle_func.h"
@@ -984,6 +985,8 @@ static void DrawSelectionSprite(SpriteID image, PaletteID pal, const TileInfo *t
 	}
 }
 
+static constexpr int SELECTION_Z = 7; ///< Vertical offset of the tile selection sprites.
+
 /**
  * Draws a selection rectangle on a tile.
  *
@@ -998,7 +1001,7 @@ static void DrawTileSelectionRect(const TileInfo *ti, PaletteID pal)
 	if (IsHalftileSlope(ti->tileh)) {
 		Corner halftile_corner = GetHalftileSlopeCorner(ti->tileh);
 		SpriteID sel2 = SPR_HALFTILE_SELECTION_FLAT + to_underlying(halftile_corner);
-		DrawSelectionSprite(sel2, pal, ti, 7 + TILE_HEIGHT, FoundationPart::Halftile);
+		DrawSelectionSprite(sel2, pal, ti, SELECTION_Z + TILE_HEIGHT, FoundationPart::Halftile);
 
 		Corner opposite_corner = OppositeCorner(halftile_corner);
 		if (IsSteepSlope(ti->tileh)) {
@@ -1010,7 +1013,82 @@ static void DrawTileSelectionRect(const TileInfo *ti, PaletteID pal)
 	} else {
 		sel = SPR_SELECT_TILE + SlopeToSpriteOffset(ti->tileh);
 	}
-	DrawSelectionSprite(sel, pal, ti, 7, FoundationPart::Normal);
+	DrawSelectionSprite(sel, pal, ti, SELECTION_Z, FoundationPart::Normal);
+}
+
+/** Keep the shading of the base set's tile outline when tinting the deck yellow.
+ * The company yellow recolour sprite only affects company colours. */
+static const std::array<uint8_t, 256> &YellowSelectionPalette()
+{
+	static const auto remap = [] {
+		/* The normal outline uses grey 13 for the main stroke. Map it to
+		 * yellow and lighten the highlights above it towards white. */
+		constexpr int stroke = 216;
+		std::array<uint8_t, 256> colours{};
+		for (size_t i = 1; i < colours.size(); ++i) {
+			const int brightness = GetColourBrightness(_cur_palette.palette[i]);
+			const int yellow = std::min(255, brightness * 255 / stroke);
+			const int highlight = std::max(0, brightness - stroke) * 255 / (255 - stroke);
+			colours[i] = GetNearestColourIndex(yellow, yellow, highlight);
+		}
+		return colours;
+	}();
+	return remap;
+}
+
+/** Draw the regular selection sprite at the selected rail height. */
+void RailSignalTarget::Draw(bool remove) const
+{
+	const auto origin = RemapCoords(TileX(this->tile) * TILE_SIZE, TileY(this->tile) * TILE_SIZE, SELECTION_Z);
+	auto draw = [&](SpriteID sprite, int z, const SubSprite *clip = nullptr) {
+		if (this->elevated && !remove) {
+			DrawSpriteViewport(sprite, YellowSelectionPalette(), origin.x, origin.y - z, clip);
+		} else {
+			DrawSpriteViewport(sprite, remove ? PALETTE_SEL_TILE_RED : PAL_NONE, origin.x, origin.y - z, clip);
+		}
+	};
+
+	const int rise = this->end_z - this->start_z;
+	if (rise == 0) {
+		draw(SPR_SELECT_TILE, this->start_z);
+		return;
+	}
+	if (std::abs(rise) == TILE_HEIGHT * ZOOM_BASE) {
+		const auto dir = AxisToDiagDir(this->axis);
+		const auto slope = InclinedSlope(rise > 0 ? dir : ReverseDiagDir(dir));
+		draw(SPR_SELECT_TILE + SlopeToSpriteOffset(slope), std::min(this->start_z, this->end_z));
+		return;
+	}
+
+	/* A gentle ramp has no matching slope sprite. Shift strips of the flat
+	 * sprite along the incline. The two edges across the track stay level. */
+	const int steps = RoundDivSU(std::abs(rise), ZOOM_BASE);
+	if (steps == 0 || _cur_dpi->zoom > ZoomLevel::Normal) {
+		draw(SPR_SELECT_TILE, (this->start_z + this->end_z) / 2);
+		return;
+	}
+	const auto *sprite = GetSprite(SPR_SELECT_TILE, SpriteType::Normal);
+	const int left = UnScaleByZoom(sprite->x_offs, ZoomLevel::Normal);
+	const int top = UnScaleByZoom(sprite->y_offs, ZoomLevel::Normal);
+	const int width = UnScaleByZoom(sprite->width, ZoomLevel::Normal);
+	const int height = UnScaleByZoom(sprite->height, ZoomLevel::Normal);
+	const int middle = top + height / 2;
+	/* Run the grade between the centres of the corner caps. Both halves
+	 * of each cap must move together where the two edges meet. */
+	const int inset = width / 16 + 1;
+	const int run = width / 2 - 2 * inset;
+	for (int i = 0; i <= steps; ++i) {
+		const int z = this->start_z + RoundDivSU(i * rise, steps);
+		for (bool lower : {false, true}) {
+			const int offset = inset + (lower ? 0 : width / 2);
+			const int first = i == 0 ? 0 : offset + RoundDivSU((2 * i - 1) * run, 2 * steps);
+			const int last = i == steps ? width : offset + RoundDivSU((2 * i + 1) * run, 2 * steps);
+			const bool mirror = this->axis == Axis::X;
+			const SubSprite clip{left + (mirror ? width - last : first), lower ? middle : top,
+				left + (mirror ? width - first : last) - 1, lower ? top + height - 1 : middle - 1};
+			draw(SPR_SELECT_TILE, z, &clip);
+		}
+	}
 }
 
 static bool IsPartOfAutoLine(int px, int py)
@@ -1956,6 +2034,10 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 	_vp_sprite_sorter(&_vd.parent_sprites_to_sort);
 	ViewportDrawParentSprites(&_vd.parent_sprites_to_sort, &_vd.child_screen_sprites_to_draw);
 
+	/* Keep the selected level visible even when the deck covers the lower track. */
+	if (_signal_target) _signal_target->Draw(_thd.make_square_red);
+	for (const auto &target : _signal_drag) target.Draw(_thd.make_square_red);
+
 	if (_draw_bounding_boxes) ViewportDrawBoundingBoxes(&_vd.parent_sprites_to_sort);
 	if (_draw_dirty_blocks) ViewportDrawDirtyBlocks();
 
@@ -1965,13 +2047,6 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 	dp.width = UnScaleByZoom(dp.width, zoom);
 	dp.height = UnScaleByZoom(dp.height, zoom);
 	AutoRestoreBackup cur_dpi(_cur_dpi, &dp);
-
-	if (_signal_target || !_signal_drag.empty()) {
-		dp.left = UnScaleByZoom(_vd.dpi.left, zoom);
-		dp.top = UnScaleByZoom(_vd.dpi.top, zoom);
-		if (_signal_target) _signal_target->Draw(zoom, _thd.make_square_red);
-		for (const auto &target : _signal_drag) target.Draw(zoom, _thd.make_square_red);
-	}
 
 	if (vp.overlay != nullptr && vp.overlay->GetCargoMask().Any() && vp.overlay->GetCompanyMask().Any()) {
 		/* translate to window coordinates */

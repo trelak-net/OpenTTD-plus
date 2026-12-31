@@ -1020,6 +1020,13 @@ void DrawSpriteViewport(SpriteID img, PaletteID pal, int x, int y, const SubSpri
 	}
 }
 
+/** Draw a viewport sprite with a local palette instead of a recolour sprite. */
+void DrawSpriteViewport(SpriteID img, std::span<const uint8_t, 256> remap, int x, int y, const SubSprite *sub)
+{
+	AutoRestoreBackup colour_remap(_colour_remap_ptr, remap.data());
+	GfxMainBlitterViewport(GetSprite(img, SpriteType::Normal), x, y, BlitterMode::ColourRemap, sub, img);
+}
+
 /**
  * Draw a sprite, not in a viewport
  * @param img  Image number to draw

@@ -15,9 +15,7 @@
 #include "rail_curve_gui.h"
 #include "command_func.h"
 #include "elrail_func.h"
-#include "gfx_func.h"
 #include "landscape.h"
-#include "palette_func.h"
 #include "rail_cmd.h"
 #include "transparency.h"
 #include "tunnelbridge.h"
@@ -25,7 +23,6 @@
 #include "viewport_func.h"
 #include "window_func.h"
 #include "window_gui.h"
-#include "zoom_func.h"
 
 #include "safeguards.h"
 
@@ -117,26 +114,6 @@ void RailSignalTarget::MarkDirty() const
 	constexpr int margin = (TILE_PIXELS + 3) * ZOOM_BASE;
 	MarkAllViewportsDirty(p.x - margin, p.y - std::max(this->start_z, this->end_z) - 3 * ZOOM_BASE,
 			p.x + margin, p.y - std::min(this->start_z, this->end_z) + margin);
-}
-
-/** Outline the complete tile after the bridge sprites so the lower selection
- * stays visible through the deck. */
-void RailSignalTarget::Draw(ZoomLevel zoom, bool remove) const
-{
-	auto corner = [&](int along, int across, int z) {
-		const int x = TileX(this->tile) * TILE_SIZE + (this->axis == Axis::X ? along : across);
-		const int y = TileY(this->tile) * TILE_SIZE + (this->axis == Axis::X ? across : along);
-		const auto p = RemapCoords(x, y, 0);
-		return Point{UnScaleByZoom(p.x, zoom), UnScaleByZoom(p.y - z, zoom)};
-	};
-	const Point corners[] = {corner(0, 0, this->start_z), corner(TILE_SIZE, 0, this->end_z),
-		corner(TILE_SIZE, TILE_SIZE, this->end_z), corner(0, TILE_SIZE, this->start_z)};
-	const auto colour = remove ? PC_RED : (this->elevated ? PC_YELLOW : PC_WHITE);
-	const int width = UnScaleByZoom(ZOOM_BASE, zoom);
-	for (size_t i = 0; i < std::size(corners); ++i) {
-		const auto &a = corners[i], &b = corners[(i + 1) % std::size(corners)];
-		GfxDrawLine(a.x, a.y, b.x, b.y, colour, width);
-	}
 }
 
 /** The cursor normally selects the ground. Follow the projection up
