@@ -278,6 +278,11 @@ static void CheckConstruction()
 	Require(Company::Get(_current_company)->infrastructure.rail == original && _rail_curves.empty(), "Infrastructure after demolition");
 }
 
+static bool BuildSignal(TileIndex tile, Track track, SignalType type, SignalVariant variant, bool convert = false)
+{
+	return Command<Commands::BuildSignal>::Post(tile, track, type, variant, convert, false, false, SignalType::Block, SignalType::PathOneWay, 0, 0);
+}
+
 /** The two routes must stay independent on every shared tile. */
 static void CheckParallelCurves()
 {
@@ -335,6 +340,14 @@ static void CheckParallelCurves()
 			}
 		}
 
+		const auto signals = Company::Get(_current_company)->infrastructure.signal;
+		Require(BuildSignal(tile, first, SignalType::Block, SignalVariant::Electric), "Block signals on a curve");
+		Require(BuildSignal(tile, second, SignalType::Path, SignalVariant::Semaphore), "Path signal on the other curve");
+		Require(Company::Get(_current_company)->infrastructure.signal == signals + 3, "Shared signal count");
+		Require(BuildSignal(tile, second, SignalType::PathOneWay, SignalVariant::Electric, true), "Convert a curve signal");
+		Require(GetSignalType(tile, first) == SignalType::Block && GetSignalType(tile, second) == SignalType::PathOneWay, "Changed adjacent signal");
+		Require(Command<Commands::RemoveSignal>::Post(tile, second) && HasSignalOnTrack(tile, first), "Remove one signal");
+		Require(BuildSignal(tile, second, SignalType::Path, SignalVariant::Semaphore), "Restore path signal");
 		Require(TryReserveTrack(tile, first) && TryReserveTrack(tile, second), "Independent reservations");
 		Require(Command<Commands::RemoveRail>::Do({}, tile, first).Failed(), "Removed reserved curve");
 		UnreserveTrack(tile, first);
@@ -348,6 +361,7 @@ static void CheckParallelCurves()
 		ClearRailCurves();
 		Require(RestoreRailCurve(other, target, side, shape) && ValidateRailCurveTracks(), "Restore single remaining route");
 		Require(GetRailCurve(tile, second) == GetRailCurve(other), "Lost the saved half track");
+		Require(HasSignalOnTrack(tile, second) && GetSignalVariant(tile, second) == SignalVariant::Semaphore, "Lost signal on the surviving curve");
 		Require(build(start, end), "Rebuild next to preserved curve");
 		const auto one = Command<Commands::LandscapeClear>::Do({}, start);
 		const auto two = Command<Commands::LandscapeClear>::Do({}, other);
@@ -357,6 +371,7 @@ static void CheckParallelCurves()
 		Require(Command<Commands::ClearArea>::Post(adjacent, tile, false), "Clear both curves");
 		Require(_rail_curves.empty() && Company::Get(_current_company)->money == money - cost.GetCost(), "Parallel demolition cost");
 		Require(Company::Get(_current_company)->infrastructure.rail == original, "Parallel infrastructure count");
+		Require(Company::Get(_current_company)->infrastructure.signal == signals, "Signals left after demolition");
 	}
 
 	/* The native tracks are separate, but the beds overlap near the exit. */
@@ -486,6 +501,59 @@ static VehicleID BuildService(uint radius, RailType type = RAILTYPE_ELECTRIC)
 		if (x < 9 || x > 12) Require(Command<Commands::BuildRail>::Post(TileXY(x, d), type, Track::X, false), "Approach X");
 	}
 	return BuyTrain(depot, a, b, type);
+}
+
+/** Keep the first train in the middle block of a turn. Save while the
+ * second train waits, then release the block with the last wagon. */
+static void CheckCurveSignals(const std::string &filename, SignalType type)
+{
+	FlatWorld();
+	const auto leader = BuildService(9, RAILTYPE_RAIL);
+	const auto &steps = GetRailCurve(TileXY(18, 27))->steps;
+	const auto approach = steps.at(3).tile, stop = steps.at(9).tile, clear = steps.at(15).tile;
+	const auto entry = steps.at(4), exit = steps.at(14);
+	const auto td = TrackEnterdirToTrackdir(entry.track, entry.entry);
+	for (const auto &step : {entry, exit}) {
+		Require(BuildSignal(step.tile, step.track, type, SignalVariant::Electric), "Signal on bend");
+		if (!HasSignalOnTrackdir(step.tile, TrackEnterdirToTrackdir(step.track, step.entry))) {
+			Require(BuildSignal(step.tile, step.track, type, SignalVariant::Electric), "Reverse path signal");
+		}
+	}
+	auto toggle = [](VehicleID id) { Require(Command<Commands::StartStopVehicle>::Post(Train::Get(id)->tile, id, true), "Start or stop train"); };
+	auto run_until = [](auto condition) {
+		for (int tick = 0; tick < 1500; ++tick) {
+			StateGameLoop();
+			if (condition()) return true;
+		}
+		return false;
+	};
+	toggle(leader);
+	Require(run_until([&] { return Train::Get(leader)->tile == stop; }), "Leader did not enter the curve block");
+	toggle(leader);
+	const auto follower = BuyTrain(TileXY(5, 27), TileXY(9, 27), TileXY(27, 9), RAILTYPE_RAIL);
+	toggle(follower);
+	auto waiting = [&] {
+		const auto *train = Train::Get(follower);
+		return train->tile == approach && train->cur_speed == 0;
+	};
+	Require(run_until(waiting), "Follower did not stop at the signal");
+	Require(GetSignalStateByTrackdir(entry.tile, td) == SignalState::Red, "Train stopped at green");
+	Require(SaveOrLoad(filename, SaveLoadOperation::Save, DetailedFileType::GameFile, Subdirectory::None, false) == SaveLoadResult::Ok, "Save occupied curve");
+	_file_to_saveload.SetMode(FIOS_TYPE_FILE);
+	_file_to_saveload.name = filename;
+	SwitchToMode(SwitchMode::LoadGame);
+	Require(GetRailCurve(entry.tile, entry.track) && HasSignalOnTrackdir(entry.tile, td) && GetSignalType(entry.tile, entry.track) == type, "Lost signal on reload");
+	Require(waiting() && GetSignalStateByTrackdir(entry.tile, td) == SignalState::Red, "Reload occupied block");
+	toggle(leader);
+	/* Both trains can move in the same tick. The entry signal is red again
+	 * when the follower enters the block. Check the last wagon instead. */
+	auto block_clear = [&] {
+		if (Train::Get(leader)->Last()->tile == clear) return true;
+		Require(Train::Get(follower)->tile == approach, "Follower entered an occupied block");
+		return false;
+	};
+	Require(run_until(block_clear), "Last wagon did not clear the block");
+	Require(run_until([&] { return Train::Get(follower)->tile == entry.tile; }), "Follower did not restart");
 }
 
 /** Continue both half tracks with standard pieces before the station approach. */
@@ -656,6 +724,7 @@ static void CheckGuideways()
 				Require(curve && curve->shape == shape, "Guideway shape");
 				for (const auto &step : curve->steps) Require(GetRailType(step.tile) == type, "Wrong rail type");
 				const auto &piece = curve->steps[curve->steps.size() / 2];
+				Require(BuildSignal(piece.tile, piece.track, SignalType::Path, SignalVariant::Electric), "Guideway signal");
 				const auto other = type == RAILTYPE_MONO ? RAILTYPE_MAGLEV : RAILTYPE_MONO;
 				Require(Command<Commands::ConvertRail>::Post(piece.tile, piece.tile, other, false), "Partial conversion");
 				Require(GetRailType(piece.tile) == other && GetRailType(start) == type, "Conversion outside selection");
@@ -1046,6 +1115,8 @@ struct CurveDriver : VideoDriver_Null {
 			CheckRampConstruction();
 			CheckRampPixels();
 			CheckRampTrips(path + ".ramps.sav");
+			CheckCurveSignals(path + ".signals.sav", SignalType::Block);
+			CheckCurveSignals(path + ".path.sav", SignalType::Path);
 			CheckService(path);
 			passed = true;
 		} catch (const std::exception &error) {

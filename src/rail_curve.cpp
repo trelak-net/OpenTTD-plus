@@ -603,7 +603,7 @@ bool RestoreRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape 
 	FitCorners(*curve, true);
 	for (const auto &step : curve->steps) {
 		const auto t = step.tile;
-		if (GetRailCurve(t, step.track) || !IsPlainRailTile(t) || HasSignals(t) || GetTileOwner(t) != GetTileOwner(start)) return false;
+		if (GetRailCurve(t, step.track) || !IsPlainRailTile(t) || GetTileOwner(t) != GetTileOwner(start)) return false;
 		if (!GetTrackBits(t).Test(step.track) || TracksOverlap(GetTrackBits(t)) || GetTileSlope(t) != SLOPE_FLAT || GetTileZ(t) != GetTileZ(start)) return false;
 	}
 	InstallRailCurve(std::move(*curve));

@@ -1149,7 +1149,6 @@ CommandCost CmdBuildTrainDepot(DoCommandFlags flags, TileIndex tile, RailType ra
  */
 CommandCost CmdBuildSingleSignal(DoCommandFlags flags, TileIndex tile, Track track, SignalType sigtype, SignalVariant sigvar, bool convert_signal, bool skip_existing_signals, bool ctrl_pressed, SignalType cycle_start, SignalType cycle_stop, uint8_t num_dir_cycle, uint8_t signals_copy)
 {
-	if (GetRailCurve(tile)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
 	if (sigtype >= SignalType::End || sigvar >= SignalVariant::End) return CMD_ERROR;
 	if (cycle_start > cycle_stop || cycle_stop >= SignalType::End) return CMD_ERROR;
 
@@ -1991,6 +1990,54 @@ static bool IsTrainSignalSideRight()
 	}
 }
 
+/** Resolve both native and NewGRF sprites for the selected direction and state. */
+static SpriteID GetRailSignalSprite(TileIndex tile, const RailTypeInfo *rti, Track track, SignalState condition, SignalOffsets image)
+{
+	const SignalType type = GetSignalType(tile, track);
+	const SignalVariant variant = GetSignalVariant(tile, track);
+	SpriteID sprite = GetCustomSignalSprite(rti, tile, type, variant, condition);
+	if (sprite != 0) {
+		sprite += image;
+	} else {
+		/* Normal electric signals are stored in a different sprite block than all other signals. */
+		sprite = (type == SignalType::Block && variant == SignalVariant::Electric) ? SPR_ORIGINAL_SIGNALS_BASE : SPR_SIGNALS_BASE - 16;
+		sprite += to_underlying(type) * 16 + to_underlying(variant) * 64 + image * 2 + to_underlying(condition) + (type >= SignalType::Path ? 64 : 0);
+	}
+
+	return sprite;
+}
+
+/** A signal faces the driver. Follow the local tangent at the same quarter
+ * point as a signal on straight track, including on shared half tracks. */
+static void DrawCurveSignals(TileIndex tile, const RailTypeInfo *rti, const CurveLocation &location)
+{
+	static constexpr SignalOffsets images[] = {
+		SIGNAL_TO_NORTHEAST,
+		SIGNAL_TO_NORTH,
+		SIGNAL_TO_SOUTHEAST,
+		SIGNAL_TO_WEST,
+		SIGNAL_TO_SOUTHWEST,
+		SIGNAL_TO_SOUTH,
+		SIGNAL_TO_NORTHWEST,
+		SIGNAL_TO_EAST,
+	};
+	const auto &step = *location.step;
+	const auto forward = TrackEnterdirToTrackdir(step.track, step.entry);
+	const int length = IsDiagonalTrack(step.track) ? TILE_SIZE : TILE_SIZE / 2;
+	for (auto td : {forward, ReverseTrackdir(forward)}) {
+		if (!HasSignalOnTrackdir(tile, td)) continue;
+		const bool reverse = td != forward;
+		const auto &point = location.curve->movement[step.first + (reverse ? 3 : 1) * length / 4];
+		const auto normal = point.Normal();
+		const int side = IsTrainSignalSideRight() == reverse ? 5 : -5;
+		const int x = RoundDivSU(point.x + side * normal.x, CurvePoint::UNIT);
+		const int y = RoundDivSU(point.y + side * normal.y, CurvePoint::UNIT);
+		const auto image = images[((point.angle + 64 + (reverse ? 512 : 0)) / 128) & 7];
+		const auto sprite = GetRailSignalSprite(tile, rti, step.track, GetSignalStateByTrackdir(tile, td), image);
+		AddSortableSpriteToDraw(sprite, PAL_NONE, x, y, point.Z(), {{}, {1, 1, BB_HEIGHT_UNDER_BRIDGE}, {}});
+	}
+}
+
 static void DrawSingleSignal(TileIndex tile, const RailTypeInfo *rti, Track track, SignalState condition, SignalOffsets image, uint pos)
 {
 	static const Point SignalPositions[2][12] = {
@@ -2011,18 +2058,7 @@ static void DrawSingleSignal(TileIndex tile, const RailTypeInfo *rti, Track trac
 	uint x = TileX(tile) * TILE_SIZE + SignalPositions[signal_on_right][pos].x;
 	uint y = TileY(tile) * TILE_SIZE + SignalPositions[signal_on_right][pos].y;
 
-	SignalType type       = GetSignalType(tile, track);
-	SignalVariant variant = GetSignalVariant(tile, track);
-
-	SpriteID sprite = GetCustomSignalSprite(rti, tile, type, variant, condition);
-	if (sprite != 0) {
-		sprite += image;
-	} else {
-		/* Normal electric signals are stored in a different sprite block than all other signals. */
-		sprite = (type == SignalType::Block && variant == SignalVariant::Electric) ? SPR_ORIGINAL_SIGNALS_BASE : SPR_SIGNALS_BASE - 16;
-		sprite += to_underlying(type) * 16 + to_underlying(variant) * 64 + image * 2 + to_underlying(condition) + (type >= SignalType::Path ? 64 : 0);
-	}
-
+	const auto sprite = GetRailSignalSprite(tile, rti, track, condition, image);
 	AddSortableSpriteToDraw(sprite, PAL_NONE, x, y, GetSafeSlopeZ(x, y, track), {{}, {1, 1, BB_HEIGHT_UNDER_BRIDGE}, {}});
 }
 
@@ -2571,15 +2607,17 @@ static void DrawTile_Rail(TileInfo *ti)
 	if (IsPlainRail(ti->tile)) {
 		TrackBits rails = GetTrackBits(ti->tile);
 
-		if (GetRailCurve(ti->tile)) {
+		if (const auto curves = GetRailCurveLocations(ti->tile); !curves.empty()) {
 			DrawClearLandTile(ti, 3);
+			if (HasSignals(ti->tile)) {
+				for (const auto &location : curves) DrawCurveSignals(ti->tile, rti, location);
+			}
 		} else {
 			DrawTrackBits(ti, rails);
 			if (_display_opt.Test(DisplayOption::FullDetail)) DrawTrackDetails(ti, rti, pal);
 			if (HasRailCatenaryDrawn(GetRailType(ti->tile))) DrawRailCatenary(ti);
+			if (HasSignals(ti->tile)) DrawSignals(ti->tile, rails, rti);
 		}
-
-		if (HasSignals(ti->tile)) DrawSignals(ti->tile, rails, rti);
 
 		if (IsBridgeAbove(ti->tile)) {
 			if (rails.Any(TRACK_BIT_3WAY_NE)) blocked_pillars.Set(BridgePillarFlag::EdgeNE);

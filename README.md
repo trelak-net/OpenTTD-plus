@@ -64,6 +64,22 @@ Load the [four-route sample game](docs/openttd-plus/curves/bends.sav). Follow th
 
 [![Four working rail routes with different curve shapes](docs/openttd-plus/curves/shapes.png)](docs/openttd-plus/curves/shapes.png)
 
+### Place signals on a curve
+
+Load the [signal test loop](docs/openttd-plus/curves/signals.sav). Four trains run between two stations. Each 90° turn has three block signals. Watch the top curve as a train approaches Oak Hill North. The next train can enter a block as soon as the last wagon leaves it.
+
+[![Four trains on the loop and two separate S-curves in the centre](docs/openttd-plus/curves/signals.png)](docs/openttd-plus/curves/signals.png)
+
+Use the two S-curves in the centre to try the signal tool while the trains run.
+
+1. Open **Railroad Construction** and click the signal button. Choose a signal in **Signal Selection**. To include block signals, set **Show signal types** to **All signals** in **Settings**.
+2. Click the track on any tile of a curve. Click the same track again to change the direction.
+3. Zoom in on tile `(26, 27)`. Both tracks have a path signal on this tile. Press **R** and click one track to remove its signal. The other signal stays in place. Press **R** again to return to construction.
+
+| Train waiting at the red signal | Two path signals on one tile |
+|---|---|
+| [![Train stopped at the last signal before Oak Hill North](docs/openttd-plus/curves/signal-stop.png)](docs/openttd-plus/curves/signal-stop.png) | [![Separate signals on the two parallel S-curves](docs/openttd-plus/curves/signal-pair.png)](docs/openttd-plus/curves/signal-pair.png) |
+
 ### Build monorail and maglev curves
 
 Hold the railway construction button on the main toolbar. Select **Monorail Construction** or **Maglev Construction**. Click the arch to see all five shapes for that rail type. The preview highlights the monorail beam or the edges of the maglev guideway.
@@ -135,6 +151,8 @@ Use the [build instructions](COMPILING.md) to compile the game. Select **New Gam
 With OpenGFX installed, run the tests from the project directory. The ramp tests include a return trip on each rail type, a train on the lower track and a save and reload during the climb. They check wagon and camera positions at each tick and compare the ramp pixels for both directions of travel and both drawing orders.
 
 The curve tests select each picture and check the shape of the track built on the map. They check the selection after a change of rail type and the removal of the guides when you cancel a drag. They also check construction, conversion, demolition and train movements. Pixel tests compare the ends of 90° turns and the exits of 45° turns with straight track sprites at normal, 2× and 4× zoom.
+
+The signal tests stop one train between two signals on a curve and save the game while a second train waits. After reload, they check that the second train waits for the last wagon to clear the section. The tests run with block signals and path signals. They also check signal conversion and removal on shared tiles for all five curve shapes.
 
 ```sh
 cmake -S . -B build -DOPTION_RAIL_CURVE_TEST=ON

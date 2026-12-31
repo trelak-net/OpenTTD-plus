@@ -237,24 +237,28 @@ static void PlaceRail_Station(TileIndex tile)
 	}
 }
 
-/**
- * Build a new signal or edit/remove a present signal, use CmdBuildSingleSignal() or CmdRemoveSingleSignal() in rail_cmd.cpp
- *
- * @param tile The tile where the signal will build or edit
- */
-static void GenericPlaceSignals(TileIndex tile)
+/** Pick the visible curve first. Its centre line can cross the usual split
+ * between the two native half tracks on a tile. */
+static Track PickSignalTrack(TileIndex tile)
 {
-	TrackBits trackbits = TrackdirBitsToTrackBits(GetTileTrackStatus(tile, TransportType::Rail, RoadTramType::Invalid).trackdirs);
+	const Track curve = PickRailCurveTrack(tile, _tile_fract_coords);
+	if (curve != Track::Invalid) return curve;
 
+	const TrackBits trackbits = TrackdirBitsToTrackBits(GetTileTrackStatus(tile, TransportType::Rail, RoadTramType::Invalid).trackdirs);
 	if (trackbits.Any(TRACK_BIT_VERT)) { // N-S direction
-		trackbits = (_tile_fract_coords.x <= _tile_fract_coords.y) ? Track::Right : Track::Left;
+		return (_tile_fract_coords.x <= _tile_fract_coords.y) ? Track::Right : Track::Left;
 	}
 
 	if (trackbits.Any(TRACK_BIT_HORZ)) { // E-W direction
-		trackbits = (_tile_fract_coords.x + _tile_fract_coords.y <= 15) ? Track::Upper : Track::Lower;
+		return (_tile_fract_coords.x + _tile_fract_coords.y <= 15) ? Track::Upper : Track::Lower;
 	}
+	return FindFirstTrack(trackbits);
+}
 
-	Track track = FindFirstTrack(trackbits);
+/** Build, edit or remove a signal on the track under the pointer. */
+static void GenericPlaceSignals(TileIndex tile)
+{
+	const Track track = PickSignalTrack(tile);
 
 	if (_remove_button_clicked) {
 		Command<Commands::RemoveSignal>::Post(STR_ERROR_CAN_T_REMOVE_SIGNALS_FROM, CcPlaySound_CONSTRUCTION_RAIL, tile, track);

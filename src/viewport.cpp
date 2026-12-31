@@ -2233,10 +2233,13 @@ void ConstrainAllViewportsZoom()
 void MarkTileDirtyByTile(TileIndex tile, int bridge_level_offset, int tile_height_override)
 {
 	Point pt = RemapCoords(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE, tile_height_override * TILE_HEIGHT);
+	/* A signal next to the smooth centre line can extend into the next
+	 * column. Repaint both sides when it changes direction or disappears. */
+	const int margin = !_rail_curves.empty() && GetRailCurve(tile) ? ZOOM_BASE * TILE_PIXELS : 0;
 	MarkAllViewportsDirty(
-			pt.x - MAX_TILE_EXTENT_LEFT,
+			pt.x - MAX_TILE_EXTENT_LEFT - margin,
 			pt.y - MAX_TILE_EXTENT_TOP - ZOOM_BASE * TILE_HEIGHT * bridge_level_offset,
-			pt.x + MAX_TILE_EXTENT_RIGHT,
+			pt.x + MAX_TILE_EXTENT_RIGHT + margin,
 			pt.y + MAX_TILE_EXTENT_BOTTOM);
 }
 
