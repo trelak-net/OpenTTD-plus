@@ -14,8 +14,25 @@
 #include "tile_map.h"
 #include "rail_type.h"
 #include "zoom_type.h"
+#include <optional>
 
 struct Viewport;
+
+/** One track under the signal cursor. Heights at the two tile edges are in viewport units. */
+struct RailSignalTarget {
+	static constexpr int HALF_WIDTH = 5; ///< Lateral distance from the track centre to the outline.
+
+	TileIndex tile;
+	Axis axis;
+	int start_z, end_z;
+	bool elevated;
+
+	bool operator==(const RailSignalTarget &) const = default;
+	void Draw(ZoomLevel zoom, bool remove) const;
+	void MarkDirty() const;
+};
+
+std::optional<RailSignalTarget> PickRailSignalTarget(Point ground);
 
 /** The incline runs from the outer edge of one head to the other.
  * Keep heights as ratios until the last step. Rounding a height up before

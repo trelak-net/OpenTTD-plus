@@ -4,6 +4,19 @@
 
 OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD). It uses the original isometric map and tile-based construction tools.
 
+## Try the signal level picker
+
+Load the [two crossings](docs/openttd-plus/ramps/signal-levels.sav). Press **A** to open **Railroad Construction**, then **S** to select the signal tool.
+
+Move the pointer along the ramp on the left. The yellow outline follows the upper track. At the crossing, move the pointer slightly down towards the lower rails. The outline turns white and follows the lower track. Try the same movement at the wooden bridge on the right.
+
+| Upper track | Lower track |
+|---|---|
+| [![Yellow outline on the ramp](docs/openttd-plus/ramps/signal-ramp.png)](docs/openttd-plus/ramps/signal-ramp.png) | [![White outline on the track under the ramp](docs/openttd-plus/ramps/signal-under-ramp.png)](docs/openttd-plus/ramps/signal-under-ramp.png) |
+| [![Yellow outline on the wooden bridge](docs/openttd-plus/ramps/signal-bridge.png)](docs/openttd-plus/ramps/signal-bridge.png) | [![White outline on the track under the bridge](docs/openttd-plus/ramps/signal-under-bridge.png)](docs/openttd-plus/ramps/signal-under-bridge.png) |
+
+This prototype previews the upper track. A click on the deck leaves the lower track unchanged. On the lower track, click to place a signal or press **R** and click to remove it. In removal mode, the outline turns red and still follows the selected track.
+
 ## Build a straight rail ramp
 
 1. Load the [valley before construction](docs/openttd-plus/ramps/valley.sav). Open **Railroad Construction** and select the sloping track just to the right of the arch.

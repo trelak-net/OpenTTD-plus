@@ -846,6 +846,38 @@ static void CheckRampFoundations()
 	}
 }
 
+/** The two centre lines project onto different points of the same ground tile. */
+static void CheckSignalLevels(TileIndex tile, Axis axis, int height)
+{
+	const int x = TileX(tile) * TILE_SIZE + TILE_SIZE / 2;
+	const int y = TileY(tile) * TILE_SIZE + TILE_SIZE / 2;
+	const auto upper_point = RemapCoords(x, y, height);
+	const auto lower_point = RemapCoords2(x, y);
+	const auto upper = InverseRemapCoords2(upper_point.x, upper_point.y);
+	const auto lower = InverseRemapCoords2(lower_point.x, lower_point.y);
+	Require(TileVirtXY(upper.x, upper.y) == tile && TileVirtXY(lower.x, lower.y) == tile, "Expected one ground tile");
+	const auto deck = PickRailSignalTarget(upper);
+	const auto ground = PickRailSignalTarget(lower);
+	Require(deck && deck->elevated && deck->tile == tile && deck->axis == axis, "Missed upper track");
+	Require(ground && !ground->elevated && ground->tile == tile && ground->axis == OtherAxis(axis), "Missed lower track");
+	Require((deck->start_z != deck->end_z) == (GetRailRampHead(tile) != INVALID_TILE), "Wrong signal preview grade");
+	{
+		AutoRestoreBackup transparent(_transparency_opt, TransparencyOptions{TransparencyOption::Bridges});
+		AutoRestoreBackup invisible(_invisibility_opt, TransparencyOptions{TransparencyOption::Bridges});
+		Require(PickRailSignalTarget(upper) == ground, "Selected a hidden deck");
+	}
+
+	/* Clicking a deck in preview mode must not start a drag on the lower track. */
+	auto *toolbar = ShowBuildRailToolbar(RAILTYPE_RAIL);
+	toolbar->OnClick({}, WID_RAT_BUILD_SIGNALS, 1);
+	toolbar->OnPlaceObject(upper, tile);
+	Require((_thd.place_mode & HT_DRAG_MASK) == HT_RECT && !HasSignals(tile), "Deck click reached the lower track");
+	toolbar->OnPlaceObject(lower, tile);
+	Require((_thd.place_mode & HT_DRAG_MASK) == HT_SPECIAL && _thd.select_proc == DDSP_BUILD_SIGNALS, "Lower track lost signal dragging");
+	ResetObjectToPlace();
+	toolbar->Close();
+}
+
 static void CheckRampConstruction()
 {
 	for (bool along_y : {false, true}) {
@@ -867,7 +899,10 @@ static void CheckRampConstruction()
 			/* The original bridge stays level. Its middle does not select a ramp. */
 			Require(Command<Commands::BuildBridge>::Post(at(21), a, TransportType::Rail, 0, RAILTYPE_RAIL, INVALID_ROADTYPE), "Build normal bridge");
 			Require(GetRailRampHead(at(23)) == INVALID_TILE && GetBridgeHeightAbove(at(23)) == 2, "Changed normal bridge");
+			Require(rail(at(23)), "Build under a bridge");
+			CheckSignalLevels(at(23), GetBridgeAxis(at(23)), 2 * TILE_HEIGHT);
 			Require(clear(a), "Remove normal bridge");
+			Require(!PickRailSignalTarget({int(TileX(at(23)) * TILE_SIZE + 8), int(TileY(at(23)) * TILE_SIZE + 8)}) && clear(at(23)), "Stale bridge selection");
 			Require(!build(a, a) && !build(a, span) && !build(at(31), b), "Invalid ramp geometry");
 			Require(build(at(26), at(35)) && clear(at(35)), "Flat upper approach");
 			Require(build(at(29), b) && clear(b), "Steepest allowed grade");
@@ -894,6 +929,7 @@ static void CheckRampConstruction()
 			Require(!Command<Commands::TerraformLand>::Post(fill, SLOPE_N, true), "Raised land inside ramp");
 			Require(!rail(fill) && !road(fill) && !canal(fill), "Built inside embankment");
 			Require(rail(span) && road(at(31)) && canal(at(32)), "Build below deck");
+			CheckSignalLevels(span, GetBridgeAxis(span), RailRamp(a, b).VehicleZ(TileX(span) * TILE_SIZE + 8, TileY(span) * TILE_SIZE + 8));
 			Require(clear(span) && IsPlainRailTile(span) && IsNormalRoadTile(at(31)) && IsCanal(at(32)), "Demolition damaged lower route");
 			Require(!IsBridgeAbove(fill) && !IsBridgeTile(b) && !IsBridgeTile(a), "Incomplete removal");
 			const auto original = Company::Get(_current_company)->infrastructure.rail;
@@ -957,6 +993,13 @@ static void CheckRampLengths()
 				for (int length = 2 * levels; length <= 8; ++length) {
 					const RailRamp ramp(at(33 - length), at(34));
 					Require(Command<Commands::BuildRailRamp>::Post(ramp.south, ramp.north, type), "Valid incline length");
+					for (int i = 33 - length; i <= 34; ++i) {
+						const auto tile = at(i);
+						const int x = TileX(tile) * TILE_SIZE + 8, y = TileY(tile) * TILE_SIZE + 8;
+						const auto p = RemapCoords(x, y, ramp.VehicleZ(x, y));
+						const auto target = PickRailSignalTarget(InverseRemapCoords2(p.x, p.y));
+						Require(target && target->elevated && target->tile == tile, "Signal cursor missed ramp centre");
+					}
 					for (auto zoom : {ZoomLevel::Normal, ZoomLevel::In2x, ZoomLevel::In4x}) CheckRampRails(ramp, type, zoom);
 					Require(Command<Commands::ClearArea>::Post(ramp.north, ramp.north, false), "Clear test ramp");
 				}

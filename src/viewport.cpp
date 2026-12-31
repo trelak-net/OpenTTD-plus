@@ -244,6 +244,7 @@ void AddRailRampTile(const RailRamp &ramp, TileIndex tile, RailType type, bool p
 }
 
 TileHighlightData _thd;
+static std::optional<RailSignalTarget> _signal_target;
 static TileInfo _cur_ti;
 bool _draw_bounding_boxes = false;
 bool _draw_dirty_blocks = false;
@@ -1220,7 +1221,7 @@ static void DrawTileSelection(const TileInfo *ti, bool rail_drag)
 			IsInsideBS(ti->y, _thd.pos.y, _thd.size.y)) {
 draw_inner:
 		if (_thd.drawstyle & HT_RECT) {
-			if (!is_redsq) DrawTileSelectionRect(ti, _thd.make_square_red ? PALETTE_SEL_TILE_RED : PAL_NONE);
+			if (!is_redsq && !_signal_target) DrawTileSelectionRect(ti, _thd.make_square_red ? PALETTE_SEL_TILE_RED : PAL_NONE);
 		} else if (_thd.drawstyle & HT_POINT) {
 			/* Figure out the Z coordinate for the single dot. */
 			int z = 0;
@@ -1956,6 +1957,12 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 	dp.height = UnScaleByZoom(dp.height, zoom);
 	AutoRestoreBackup cur_dpi(_cur_dpi, &dp);
 
+	if (_signal_target) {
+		dp.left = UnScaleByZoom(_vd.dpi.left, zoom);
+		dp.top = UnScaleByZoom(_vd.dpi.top, zoom);
+		_signal_target->Draw(zoom, _thd.make_square_red);
+	}
+
 	if (vp.overlay != nullptr && vp.overlay->GetCargoMask().Any() && vp.overlay->GetCompanyMask().Any()) {
 		/* translate to window coordinates */
 		dp.left = x;
@@ -2364,6 +2371,7 @@ static void SetSelectionTilesDirty()
 void SetSelectionRed(bool b)
 {
 	_thd.make_square_red = b;
+	if (_signal_target) _signal_target->MarkDirty();
 	SetSelectionTilesDirty();
 }
 
@@ -2756,6 +2764,7 @@ static HighLightStyle GetAutorailHT(int x, int y)
  */
 void TileHighlightData::Reset()
 {
+	_signal_target.reset();
 	this->pos.x = 0;
 	this->pos.y = 0;
 	this->new_pos.x = 0;
@@ -2798,6 +2807,7 @@ void UpdateTileSelection()
 
 	HighLightStyle new_drawstyle = HT_NONE;
 	bool new_diagonal = false;
+	std::optional<RailSignalTarget> signal_target;
 
 	if ((_thd.place_mode & HT_DRAG_MASK) == HT_SPECIAL) {
 		x1 = _thd.selend.x;
@@ -2836,6 +2846,7 @@ void UpdateTileSelection()
 			switch (_thd.place_mode & HT_DRAG_MASK) {
 				case HT_RECT:
 					new_drawstyle = HT_RECT;
+					if (_thd.place_mode & HT_SIGNAL) signal_target = PickRailSignalTarget(pt);
 					break;
 				case HT_POINT:
 					new_drawstyle = HT_POINT;
@@ -2874,13 +2885,21 @@ void UpdateTileSelection()
 		}
 	}
 
+	/* The cursor can switch levels without leaving the ground tile. */
+	const bool signal_changed = signal_target != _signal_target;
+	if (signal_changed) {
+		if (_signal_target) _signal_target->MarkDirty();
+		_signal_target = signal_target;
+		if (_signal_target) _signal_target->MarkDirty();
+	}
+
 	/* redraw selection */
-	if (_thd.drawstyle != new_drawstyle ||
+	if (signal_changed || _thd.drawstyle != new_drawstyle ||
 			_thd.pos.x != _thd.new_pos.x || _thd.pos.y != _thd.new_pos.y ||
 			_thd.size.x != _thd.new_size.x || _thd.size.y != _thd.new_size.y ||
 			_thd.outersize.x != _thd.new_outersize.x ||
 			_thd.outersize.y != _thd.new_outersize.y ||
-			_thd.diagonal    != new_diagonal) {
+			_thd.diagonal != new_diagonal) {
 		/* Clear the old tile selection? */
 		if ((_thd.drawstyle & HT_DRAG_MASK) != HT_NONE) SetSelectionTilesDirty();
 
