@@ -749,6 +749,9 @@ enum class WindowClass : uint16_t {
 	 */
 	Help,
 
+	/** Rail curve shape picker for #TransportType::Rail. */
+	BuildRailCurve,
+
 	Invalid = 0xFFFF, ///< Invalid window.
 };
 

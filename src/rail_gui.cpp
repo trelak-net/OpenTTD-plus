@@ -8,6 +8,7 @@
 /** @file rail_gui.cpp %File for dealing with rail construction user interface. */
 
 #include "stdafx.h"
+#include <numbers>
 #include "rail_curve.h"
 #include "rail_ramp.h"
 #include "landscape_cmd.h"
@@ -82,6 +83,7 @@ static StationPickerSelection _station_gui; ///< Settings of the station picker.
 
 static void HandleStationPlacement(TileIndex start, TileIndex end);
 static void ShowBuildTrainDepotPicker(Window *parent);
+static void ShowRailCurvePicker(Window *parent, RailCurveShape &shape);
 static void ShowBuildWaypointPicker(Window *parent);
 static Window *ShowStationBuilder(Window *parent);
 static void ShowSignalBuilder(Window *parent);
@@ -447,7 +449,6 @@ static void HandleAutoSignalPlacement()
 
 /** Rail toolbar management class. */
 struct BuildRailToolbarWindow : Window {
-	static constexpr std::array curve_labels{"90°", "45°", "135°", "180°", "S"};
 	RailCurveShape shape = RailCurveShape::Arc90;
 	RailType railtype = INVALID_RAILTYPE; ///< Rail type to build.
 	WidgetID last_user_action = INVALID_WIDGET; ///< Last started user action.
@@ -489,7 +490,7 @@ struct BuildRailToolbarWindow : Window {
 
 			/* Update cursor and all sub windows. */
 			if (_thd.GetCallbackWnd() == this) SetCursor(this->GetCursorForWidget(this->last_user_action), PAL_NONE);
-			for (WindowClass cls : {WindowClass::BuildStation, WindowClass::BuildSignal, WindowClass::BuildWaypoint, WindowClass::BuildDepot}) {
+			for (WindowClass cls : {WindowClass::BuildStation, WindowClass::BuildSignal, WindowClass::BuildWaypoint, WindowClass::BuildDepot, WindowClass::BuildRailCurve}) {
 				SetWindowDirty(cls, TransportType::Rail);
 			}
 		}
@@ -505,7 +506,7 @@ struct BuildRailToolbarWindow : Window {
 		const bool disable_special_tracks = !can_build || !SupportsRailCurves(this->railtype);
 		this->SetWidgetDisabledState(WID_RAT_CURVE, disable_special_tracks);
 		this->SetWidgetDisabledState(WID_RAT_RAMP, disable_special_tracks);
-		this->SetWidgetDisabledState(WID_RAT_CURVE_SHAPE, disable_special_tracks);
+		if (disable_special_tracks) CloseWindowById(WindowClass::BuildRailCurve, TransportType::Rail);
 		if (!can_build) {
 			CloseWindowById(WindowClass::BuildSignal, TransportType::Rail);
 			CloseWindowById(WindowClass::BuildStation, TransportType::Rail);
@@ -582,30 +583,8 @@ struct BuildRailToolbarWindow : Window {
 		}
 	}
 
-	void UpdateWidgetSize(WidgetID widget, Dimension &size, const Dimension &padding, Dimension &, Dimension &) override
-	{
-		if (widget != WID_RAT_CURVE_SHAPE) return;
-		size = {};
-		for (const auto *label : curve_labels) size = maxdim(size, GetStringBoundingBox(label));
-		size.width += padding.width;
-		size.height += padding.height;
-	}
-
-	void OnDropdownSelect(WidgetID widget, int index, int) override
-	{
-		if (widget != WID_RAT_CURVE_SHAPE) return;
-		this->shape = static_cast<RailCurveShape>(index);
-		this->SetWidgetDirty(widget);
-		if (!this->IsWidgetLowered(WID_RAT_CURVE)) {
-			this->OnClick({}, WID_RAT_CURVE, 1);
-		} else if (_remove_button_clicked) {
-			ToggleRailButton_Remove(this);
-		}
-	}
-
 	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
 	{
-		if (widget == WID_RAT_CURVE_SHAPE) return curve_labels[to_underlying(this->shape)];
 		if (widget == WID_RAT_CAPTION) {
 			const RailTypeInfo *rti = GetRailTypeInfo(this->railtype);
 			if (rti->max_speed > 0) {
@@ -768,14 +747,6 @@ struct BuildRailToolbarWindow : Window {
 	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
 	{
 		if (widget < WID_RAT_BUILD_NS) return;
-		if (widget == WID_RAT_CURVE_SHAPE) {
-			DropDownList list;
-			for (auto item : {RailCurveShape::Arc45, RailCurveShape::Arc90, RailCurveShape::Arc135, RailCurveShape::Arc180, RailCurveShape::S}) {
-				list.push_back(MakeDropDownListStringItem(std::string(curve_labels[to_underlying(item)]), item));
-			}
-			ShowDropDownList(this, std::move(list), to_underlying(this->shape), widget);
-			return;
-		}
 
 		_remove_button_clicked = false;
 
@@ -789,6 +760,10 @@ struct BuildRailToolbarWindow : Window {
 		bool started = HandlePlacePushButton(this, widget, this->GetCursorForWidget(widget), this->GetHighLightStyleForWidget(widget));
 
 		switch (widget) {
+			case WID_RAT_CURVE:
+				if (started) ShowRailCurvePicker(this, this->shape);
+				break;
+
 			case WID_RAT_BUILD_DEPOT:
 				if (started) {
 					ShowBuildTrainDepotPicker(this);
@@ -1038,6 +1013,7 @@ struct BuildRailToolbarWindow : Window {
 		this->DisableWidget(WID_RAT_REMOVE);
 		this->SetWidgetDirty(WID_RAT_REMOVE);
 
+		CloseWindowById(WindowClass::BuildRailCurve, TransportType::Rail);
 		CloseWindowById(WindowClass::BuildSignal, TransportType::Rail);
 		CloseWindowById(WindowClass::BuildStation, TransportType::Rail);
 		CloseWindowById(WindowClass::BuildDepot, TransportType::Rail);
@@ -1078,14 +1054,7 @@ struct BuildRailToolbarWindow : Window {
 		}
 
 		_last_built_railtype = _cur_railtype = _sorted_railtypes[index];
-		this->ModifyRailType(_last_built_railtype);
-
-		/* Update cursor and all sub windows. */
-		if (_thd.GetCallbackWnd() == this) SetCursor(this->GetCursorForWidget(this->last_user_action), PAL_NONE);
-		for (WindowClass cls : {WindowClass::BuildStation, WindowClass::BuildSignal, WindowClass::BuildWaypoint, WindowClass::BuildDepot}) {
-			SetWindowDirty(cls, TransportType::Rail);
-		}
-
+		this->OnInvalidateData();
 		return EventState::Handled;
 	}
 
@@ -1142,8 +1111,6 @@ static constexpr std::initializer_list<NWidgetPart> _nested_build_rail_widgets =
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_IMG_RAIL_NW, STR_RAIL_TOOLBAR_TOOLTIP_BUILD_RAILROAD_TRACK),
 		NWidget(WWT_PANEL, Colours::DarkGreen, WID_RAT_CURVE),
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetToolTip(STR_RAIL_TOOLBAR_TOOLTIP_CURVE), EndContainer(),
-		NWidget(WWT_DROPDOWN, Colours::DarkGreen, WID_RAT_CURVE_SHAPE),
-						SetFill(0, 1), SetToolTip(STR_RAIL_TOOLBAR_TOOLTIP_CURVE),
 		NWidget(WWT_PANEL, Colours::DarkGreen, WID_RAT_RAMP),
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetToolTip(STR_RAIL_TOOLBAR_TOOLTIP_RAMP), EndContainer(),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_AUTORAIL),
@@ -1991,6 +1958,153 @@ static WindowDesc _signal_builder_desc(
 static void ShowSignalBuilder(Window *parent)
 {
 	new BuildSignalWindow(_signal_builder_desc, parent);
+}
+
+/** Top views keep the angle visible independently of the direction of the drag. */
+struct RailCurveIcon {
+	static constexpr int WIDTH = 64;
+	static constexpr int HEIGHT = 40;
+
+	RailCurveShape shape;
+	std::string_view label;
+	double radius;
+	double degrees;
+
+	/** Use the distance across the track for the rails and the distance along it for sleepers and joints. */
+	static PixelColour TrackColour(RailType type, double across, double along)
+	{
+		const double d = std::abs(across);
+		if (type == RAILTYPE_MONO) {
+			if (d > 4) return PC_BLACK;
+			if (d > 3) return GREY_SCALE(5);
+			if (along < 0.6) return GREY_SCALE(7);
+			return d < 1 ? GREY_SCALE(8) : GREY_SCALE(13);
+		}
+		if (type == RAILTYPE_MAGLEV) {
+			if (d > 5) return PC_BLACK;
+			if (d > 3.5) return GREY_SCALE(12);
+			return d > 2.5 || along < 0.6 ? GREY_SCALE(3) : GREY_SCALE(6);
+		}
+		const double rail = std::abs(d - 3);
+		if (rail < 0.75) return GREY_SCALE(12);
+		if (rail < 1.65) return PC_BLACK;
+		if (along < 1.1) return PixelColour{0x48};
+		if (along < 1.7) return PC_VERY_DARK_BROWN;
+		return {};
+	}
+
+	void Draw(const Rect &r, RailType type) const
+	{
+		/* The 45° arc starts horizontally. Rotate a copy through 180° for the second half of the S. */
+		const bool is_s = this->shape == RailCurveShape::S;
+		const bool horizontal = is_s || this->shape == RailCurveShape::Arc45;
+		const double angle = this->degrees * std::numbers::pi / 180;
+		const double end = horizontal ? angle : angle / 2;
+		const double cx = horizontal ? this->radius * std::sin(end) / (is_s ? 1 : 2) : 0;
+		const double cy = this->radius * (is_s ? std::cos(end) : (1 + std::cos(end)) / 2);
+		const double scale = static_cast<double>(r.Width()) / WIDTH;
+		/* Fit a whole number of sleepers, about five pixels apart. */
+		const double pitch = angle * this->radius / std::round(angle * this->radius / 5);
+		for (int y = 0; y < r.Height(); ++y) {
+			for (int x = 0; x < r.Width(); ++x) {
+				/* Split the S across the normal at the common tangent. */
+				const double u = (x + 0.5 - r.Width() / 2.0) / scale;
+				const double v = (y + 0.5 - r.Height() / 2.0) / scale;
+				const double sign = is_s && u > v ? -1 : 1;
+				const double dx = cx + sign * u;
+				const double dy = cy + (horizontal ? sign : -1) * v;
+				const double across = std::sqrt(dx * dx + dy * dy) - this->radius;
+				if (std::abs(across) > 6) continue;
+				const double theta = std::atan2(dx, dy);
+				if (theta < end - angle || (!is_s && theta > end)) continue;
+				const double along = std::abs(std::remainder((end - theta) * this->radius + pitch / 2, pitch));
+				const auto colour = TrackColour(type, across, along);
+				if (colour.p != 0) GfxFillRect(r.left + x, r.top + y, r.left + x, r.top + y, colour);
+			}
+		}
+	}
+};
+
+struct BuildRailCurveWindow : public PickerWindowBase {
+	static constexpr RailCurveIcon icons[] = {
+		{RailCurveShape::Arc45, "45°", 73, 45},
+		{RailCurveShape::Arc90, "90°", 36, 90},
+		{RailCurveShape::Arc135, "135°", 26, 135},
+		{RailCurveShape::Arc180, "180°", 23, 180},
+		{RailCurveShape::S, "S", 38, 45},
+	};
+	static_assert(std::size(icons) == WID_BRC_S + 1);
+	RailCurveShape &shape; ///< Selection belongs to the toolbar and survives closing this picker.
+
+	BuildRailCurveWindow(WindowDesc &desc, Window *parent, RailCurveShape &shape) : PickerWindowBase(desc, parent), shape(shape)
+	{
+		this->InitNested(TransportType::Rail);
+		this->UpdateSelection();
+	}
+
+	void UpdateSelection()
+	{
+		for (WidgetID id = WID_BRC_45; id <= WID_BRC_S; ++id) {
+			this->SetWidgetLoweredState(id, icons[id].shape == this->shape);
+		}
+	}
+
+	void UpdateWidgetSize(WidgetID widget, Dimension &size, const Dimension &, Dimension &, Dimension &) override
+	{
+		if (!IsInsideMM(widget, WID_BRC_45, WID_BRC_S + 1)) return;
+		size.width = ScaleGUITrad(RailCurveIcon::WIDTH + 4) + WidgetDimensions::scaled.fullbevel.Horizontal();
+		size.height = ScaleGUITrad(RailCurveIcon::HEIGHT + 4) + GetCharacterHeight(FontSize::Normal) + WidgetDimensions::scaled.fullbevel.Vertical();
+	}
+
+	void DrawWidget(const Rect &r, WidgetID widget) const override
+	{
+		if (!IsInsideMM(widget, WID_BRC_45, WID_BRC_S + 1)) return;
+		const bool selected = this->IsWidgetLowered(widget);
+		const int offset = selected ? ScaleGUITrad(1) : 0;
+		const Rect inner = r.Shrink(WidgetDimensions::scaled.fullbevel).Translate(offset, offset);
+		const Rect icon = inner.CentreToWidth(ScaleGUITrad(RailCurveIcon::WIDTH)).WithHeight(ScaleGUITrad(RailCurveIcon::HEIGHT));
+		icons[widget].Draw(icon, _cur_railtype);
+		DrawString(inner.left, inner.right, icon.bottom + ScaleGUITrad(2), icons[widget].label, selected ? TextColour::Yellow : TextColour::Black, AlignmentH::Centre);
+	}
+
+	void OnClick(Point, WidgetID widget, int) override
+	{
+		if (!IsInsideMM(widget, WID_BRC_45, WID_BRC_S + 1)) return;
+		this->shape = icons[widget].shape;
+		if (_remove_button_clicked) ToggleRailButton_Remove(this->parent);
+		this->UpdateSelection();
+		SndClickBeep();
+		this->SetDirty();
+	}
+};
+
+// clang-format off
+static constexpr std::initializer_list<NWidgetPart> _nested_rail_curve_widgets = {
+	NWidget(NWID_HORIZONTAL),
+		NWidget(WWT_CLOSEBOX, Colours::DarkGreen),
+		NWidget(WWT_CAPTION, Colours::DarkGreen), SetStringTip(STR_BUILD_RAIL_CURVE_CAPTION, STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS),
+	EndContainer(),
+	NWidget(WWT_PANEL, Colours::DarkGreen),
+		NWidget(NWID_HORIZONTAL_LTR), SetPIP(0, WidgetDimensions::unscaled.hsep_normal, 0), SetPIPRatio(1, 0, 1), SetPadding(WidgetDimensions::unscaled.picker),
+			NWidget(WWT_TEXTBTN, Colours::Grey, WID_BRC_45), SetToolTip(STR_BUILD_RAIL_CURVE_TOOLTIP),
+			NWidget(WWT_TEXTBTN, Colours::Grey, WID_BRC_90), SetToolTip(STR_BUILD_RAIL_CURVE_TOOLTIP),
+			NWidget(WWT_TEXTBTN, Colours::Grey, WID_BRC_135), SetToolTip(STR_BUILD_RAIL_CURVE_TOOLTIP),
+			NWidget(WWT_TEXTBTN, Colours::Grey, WID_BRC_180), SetToolTip(STR_BUILD_RAIL_CURVE_TOOLTIP),
+			NWidget(WWT_TEXTBTN, Colours::Grey, WID_BRC_S), SetToolTip(STR_BUILD_RAIL_CURVE_TOOLTIP),
+		EndContainer(),
+	EndContainer(),
+};
+// clang-format on
+
+static WindowDesc _rail_curve_desc(
+		WindowPosition::Automatic, {}, 0, 0,
+		WindowClass::BuildRailCurve, WindowClass::BuildToolbar,
+		WindowDefaultFlag::Construction,
+		_nested_rail_curve_widgets);
+
+static void ShowRailCurvePicker(Window *parent, RailCurveShape &shape)
+{
+	new BuildRailCurveWindow(_rail_curve_desc, parent, shape);
 }
 
 struct BuildRailDepotWindow : public PickerWindowBase {

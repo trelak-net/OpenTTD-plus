@@ -6,7 +6,7 @@ OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD
 
 ## Build a straight rail ramp
 
-1. Load the [valley before construction](docs/openttd-plus/ramps/valley.sav). Open **Railroad Construction** and select the sloping track just to the right of the curve list.
+1. Load the [valley before construction](docs/openttd-plus/ramps/valley.sav). Open **Railroad Construction** and select the sloping track just to the right of the arch.
 2. Hold the left mouse button on tile `(25, 22)` and drag along the same map axis to `(34, 22)`. Blue outlines show the available end tiles. The yellow edges show the proposed ramp.
 3. Check the grade and the two levels beside the pointer. Release to build or press **Esc** to cancel. You can also [drag downhill](docs/openttd-plus/ramps/downhill.png).
 
@@ -38,18 +38,23 @@ Enable **Show path reservations for tracks** in **Settings**. The entire ramp tu
 
 ## Build a level curve
 
-1. Open **Railroad Construction**. Select the arch for a **90°** curve or choose **45°**, **90°**, **135°**, **180°** or **S** from the list next to it. The list also activates the tool.
-2. Hold the left mouse button on flat ground. The white outline marks the start. Blue outlines show which tiles the selected shape can reach.
-3. Drag to a blue tile. Yellow rails show a clear route. Move across the tile to try the other bend if the rails turn red. For an S-curve, select the tile on the side you want to reach.
-4. Release to build or press **Esc** to cancel. Continue the track on the next free tile. You can use conventional rail, electric rail, monorail or maglev.
+1. Open **Railroad Construction** and click the arch to open **Rail Curve Shape**.
+2. Click the picture for **45°**, **90°**, **135°**, **180°** or **S**. The yellow label shows the selected shape. The first selection is **90°**.
+3. Hold the left mouse button on flat ground. The white outline marks the start. Blue outlines show which tiles the selected shape can reach.
+4. Drag to a blue tile. Yellow rails show a clear route. Move across the tile to try the other bend if the rails turn red. For an S-curve, select the tile on the side you want to reach.
+5. Release to build. Select another picture to change the shape for the next drag. Press **Esc** or close the shape window to cancel the tool.
+
+[![Rail Curve Shape with five track diagrams and the 90° turn selected](docs/openttd-plus/curves/picker.png)](docs/openttd-plus/curves/picker.png)
+
+The toolbar remembers the last shape until you close it. Selecting a picture also switches from removal to construction.
 
 Load the [four-route sample game](docs/openttd-plus/curves/bends.sav). Follow the **45°** turn at the top, **135°** on the right, **180°** on the left and the **S** at the bottom.
 
-[![Curve selector and four working rail routes](docs/openttd-plus/curves/shapes.png)](docs/openttd-plus/curves/shapes.png)
+[![Four working rail routes with different curve shapes](docs/openttd-plus/curves/shapes.png)](docs/openttd-plus/curves/shapes.png)
 
 ### Build monorail and maglev curves
 
-Hold the railway construction button on the main toolbar. Select **Monorail Construction** or **Maglev Construction**. Use the same arch and shape list for all five curves. The preview highlights the monorail beam or the edges of the maglev guideway.
+Hold the railway construction button on the main toolbar. Select **Monorail Construction** or **Maglev Construction**. Click the arch to see all five shapes for that rail type. The preview highlights the monorail beam or the edges of the maglev guideway.
 
 | Monorail | Maglev |
 |---|---|
@@ -117,7 +122,7 @@ Use the [build instructions](COMPILING.md) to compile the game. Select **New Gam
 
 With OpenGFX installed, run the tests from the project directory. The ramp tests include a return trip on each rail type, a train on the lower track and a save and reload during the climb. They check wagon and camera positions at each tick and compare the ramp pixels for both directions of travel and both drawing orders.
 
-The curve tests check the preview, construction, conversion, demolition and train movements. They also compare pixels at the ends of 90° turns and the exits of 45° turns with straight track sprites at normal, 2× and 4× zoom.
+The curve tests select each picture and check the shape of the track built on the map. They check the selection after a change of rail type and the removal of the guides when you cancel a drag. They also check construction, conversion, demolition and train movements. Pixel tests compare the ends of 90° turns and the exits of 45° turns with straight track sprites at normal, 2× and 4× zoom.
 
 ```sh
 cmake -S . -B build -DOPTION_RAIL_CURVE_TEST=ON

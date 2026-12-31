@@ -30,7 +30,15 @@ enum RailToolbarWidgets : WidgetID {
 	WID_RAT_REMOVE,         ///< Bulldozer to remove rail.
 	WID_RAT_CONVERT_RAIL,   ///< Convert other rail to this type.
 	WID_RAT_RAMP,           ///< Build a straight railway ramp.
-	WID_RAT_CURVE_SHAPE,    ///< Select the curve for the next drag.
+};
+
+/** Shape buttons in the #BuildRailCurveWindow. */
+enum BuildRailCurveWidgets : WidgetID {
+	WID_BRC_45,
+	WID_BRC_90,
+	WID_BRC_135,
+	WID_BRC_180,
+	WID_BRC_S,
 };
 
 /** Widgets of the #BuildRailStationWindow class. */

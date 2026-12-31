@@ -24,7 +24,10 @@
 #include "terraform_cmd.h"
 #include "water_cmd.h"
 #include "rail_curve_gui.h"
+#include "rail_gui.h"
 #include "rail_map.h"
+#include "tilehighlight_func.h"
+#include "widgets/rail_widget.h"
 #include "window_gui.h"
 #include "engine_func.h"
 #include "timer/timer_game_economy.h"
@@ -80,6 +83,59 @@ static void FlatWorld(int year = 1985)
 	TimerGameCalendar::SetDate(day, 0);
 	TimerGameEconomy::SetDate(TimerGameEconomy::Date{day.base()}, 0);
 	StartupEngines();
+}
+
+/** Drive the toolbar and the picker through the same callbacks as a mouse drag. */
+static void CheckCurvePicker()
+{
+	FlatWorld(2024);
+	auto *toolbar = ShowBuildRailToolbar(RAILTYPE_RAIL);
+	Require(toolbar != nullptr, "Open rail toolbar");
+	auto picker = []() { return FindWindowById(WindowClass::BuildRailCurve, TransportType::Rail); };
+	toolbar->OnClick({}, WID_RAT_CURVE, 1);
+	Require(picker() != nullptr && picker()->IsWidgetLowered(WID_BRC_90), "Default curve selection");
+	UpdateTileSelection();
+
+	const auto start = TileXY(30, 30);
+	constexpr std::pair<WidgetID, RailCurveShape> shapes[] = {
+		{WID_BRC_45, RailCurveShape::Arc45},
+		{WID_BRC_90, RailCurveShape::Arc90},
+		{WID_BRC_135, RailCurveShape::Arc135},
+		{WID_BRC_180, RailCurveShape::Arc180},
+		{WID_BRC_S, RailCurveShape::S},
+	};
+	for (const auto &[id, shape] : shapes) {
+		toolbar->OnClick({}, WID_RAT_REMOVE, 1);
+		picker()->OnClick({}, id, 1);
+		Require(!toolbar->IsWidgetLowered(WID_RAT_REMOVE) && toolbar->IsWidgetLowered(WID_RAT_CURVE), "Curve picker left removal active");
+		for (const auto &button : shapes) Require(picker()->IsWidgetLowered(button.first) == (button.first == id), "Wrong curve button selected");
+		const auto end = TileXY(37, 30 + RailCurveOffset(shape, 7));
+		const Point pt{static_cast<int>(TileX(end) * TILE_SIZE) + 4, static_cast<int>(TileY(end) * TILE_SIZE) + 8};
+		toolbar->OnPlaceObject({}, start);
+		toolbar->OnPlaceDrag(VPM_X_AND_Y, DDSP_BUILD_RAIL_CURVE, pt);
+		toolbar->OnPlaceMouseUp(VPM_X_AND_Y, DDSP_BUILD_RAIL_CURVE, pt, start, end);
+		const auto *curve = GetRailCurve(start);
+		Require(curve != nullptr && curve->shape == shape && picker() != nullptr, "Build selected curve");
+		Require(Command<Commands::ClearArea>::Post(start, start, false), "Clear selected curve");
+	}
+
+	picker()->Close();
+	Require(!toolbar->IsWidgetLowered(WID_RAT_CURVE) && picker() == nullptr, "Closing picker left tool active");
+	toolbar->OnClick({}, WID_RAT_CURVE, 1);
+	Require(picker() != nullptr && picker()->IsWidgetLowered(WID_BRC_S), "Forgot curve shape");
+	for (auto type : {RAILTYPE_ELECTRIC, RAILTYPE_MONO, RAILTYPE_MAGLEV}) {
+		Require(ShowBuildRailToolbar(type) == toolbar && picker() != nullptr && picker()->IsWidgetLowered(WID_BRC_S), "Changing rail type lost the selection");
+	}
+	toolbar->OnPlaceObject({}, start);
+	Require(IsRailCurveHighlighted(start), "Missing start tile");
+	ResetObjectToPlace();
+	Require(picker() == nullptr && !IsRailCurveHighlighted(start), "Cancelling a drag left the picker or guides active");
+	toolbar->OnClick({}, WID_RAT_CURVE, 1);
+	toolbar->OnClick({}, WID_RAT_BUILD_DEPOT, 1);
+	Require(picker() == nullptr && toolbar->IsWidgetLowered(WID_RAT_BUILD_DEPOT), "Depot tool left curve picker open");
+	toolbar->OnClick({}, WID_RAT_CURVE, 1);
+	toolbar->Close();
+	Require(picker() == nullptr, "Closing toolbar left curve picker open");
 }
 
 static void CheckCurveGuides()
@@ -927,6 +983,7 @@ struct CurveDriver : VideoDriver_Null {
 	{
 		::GameLoop();
 		try {
+			CheckCurvePicker();
 			CheckRampConstruction();
 			CheckRampPixels();
 			CheckRampTrips(path + ".ramps.sav");
