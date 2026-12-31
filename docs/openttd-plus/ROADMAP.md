@@ -30,6 +30,8 @@ Use the [valley map](ramps/valley.sav) and the [construction instructions](../..
 
 The two end tiles carry level track. Allow at least two incline tiles per level of height change. The game limits new inclines to eight tiles or the bridge length limit, whichever is lower. Trains can still use longer ramps in older saved games.
 
+Both ends use the same slope and foundation rules as rail bridges. On the [bridge approach](../../README.md#connect-a-ramp-to-a-bridge), one raised corner supports the joint. The regression test checks both corners of the shared edge in all four directions. It also checks the construction cost and the track height on each side of the joint.
+
 | Height change in levels | Incline length in tiles | Total length in tiles |
 |---|---|---|
 | 1 | 2–8 | 4–10 |

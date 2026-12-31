@@ -17,6 +17,7 @@
 #include "transparency.h"
 #include "rail_curve.h"
 #include "rail_ramp.h"
+#include "landscape.h"
 #include "pbs.h"
 #include "road_cmd.h"
 #include "tunnelbridge_map.h"
@@ -734,6 +735,46 @@ static void RampTerrain(bool along_y, bool reverse, int levels = 2)
 	}
 }
 
+/** A ramp and a bridge can share an edge with just one raised corner. */
+static void CheckRampFoundations()
+{
+	for (auto dir : {DiagDirection::NE, DiagDirection::SE, DiagDirection::SW, DiagDirection::NW}) {
+		const auto step = TileOffsByDiagDir(dir);
+		const auto across = TileOffsByAxis(OtherAxis(DiagDirToAxis(dir)));
+		const auto high = TileXY(30, 30), low = high - 3 * step;
+		const auto bridge = high + step, far = bridge + 3 * step;
+		const auto edge = std::max(high, bridge);
+		for (auto corner : {edge, edge + across}) {
+			FlatWorld(2024);
+			SetTileHeight(edge, 2);
+			SetTileHeight(edge + across, 2);
+			const auto full = Command<Commands::BuildRailRamp>::Do(DoCommandFlag::Auto, high, low, RAILTYPE_RAIL);
+			SetTileHeight(corner, 1);
+			const auto partial = Command<Commands::BuildRailRamp>::Do(DoCommandFlag::Auto, high, low, RAILTYPE_RAIL);
+			Require(full.Succeeded() && partial.Succeeded() && full.GetCost() == partial.GetCost(), "Ramp foundation cost");
+			const auto slope = GetTileSlope(high);
+			Require(!Command<Commands::BuildRailRamp>::Post(high, high + 3 * step, RAILTYPE_RAIL), "Ramp faces the wrong side of a slope");
+			Require(Command<Commands::BuildBridge>::Post(bridge, far, TransportType::Rail, 0, RAILTYPE_RAIL, INVALID_ROADTYPE), "Bridge on one raised corner");
+			{
+				AutoRestoreBackup disable(_settings_game.construction.build_on_slopes, false);
+				Require(!SetRailRampPreview(low, high, RAILTYPE_RAIL), "Ramp foundation with slope construction disabled");
+			}
+			for (auto start : {low, high}) {
+				const auto end = start == low ? high : low;
+				UpdateRailRampTargets(start, RAILTYPE_RAIL);
+				Require(IsRailRampHighlighted(end) && SetRailRampPreview(start, end, RAILTYPE_RAIL), "Missing ramp preview at bridge");
+				ClearRailRampPreview();
+				Require(Command<Commands::BuildRailRamp>::Post(end, start, RAILTYPE_RAIL), "Build ramp next to bridge");
+				for (auto tile : {high, bridge}) {
+					Require(GetSlopePixelZ(TileX(tile) * TILE_SIZE + 8, TileY(tile) * TILE_SIZE + 8, true) == 2 * TILE_HEIGHT, "Height mismatch at bridge");
+				}
+				Require(Command<Commands::ClearArea>::Post(high, high, false), "Clear ramp next to bridge");
+				Require(GetTileSlope(high) == slope && IsBridgeTile(bridge) && GetOtherBridgeEnd(bridge) == far, "Ramp removal changed terrain or bridge");
+			}
+		}
+	}
+}
+
 static void CheckRampConstruction()
 {
 	for (bool along_y : {false, true}) {
@@ -984,6 +1025,7 @@ struct CurveDriver : VideoDriver_Null {
 		::GameLoop();
 		try {
 			CheckCurvePicker();
+			CheckRampFoundations();
 			CheckRampConstruction();
 			CheckRampPixels();
 			CheckRampTrips(path + ".ramps.sav");

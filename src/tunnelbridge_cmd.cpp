@@ -323,20 +323,23 @@ CommandCost CmdBuildRailRamp(DoCommandFlags flags, TileIndex end, TileIndex star
 		if (!IsValidTile(tile)) return CommandCost(STR_ERROR_BRIDGE_THROUGH_MAP_BORDER);
 		if (IsBridgeAbove(tile) || IsBridgeTile(tile)) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
 		const bool head = tile == ramp.north || tile == ramp.south;
-		const auto [slope, z] = GetTilePixelSlope(tile);
-		const auto edge = [&](DiagDirection side) {
-			auto [a, b] = GetSlopePixelZOnEdge(slope, side, z);
-			return std::max(a, b) / static_cast<int>(TILE_HEIGHT);
-		};
+		auto [slope, z] = GetTileSlopeZ(tile);
+		const bool needs_foundation = !head || slope != SLOPE_FLAT;
 		bool fill = head;
 		if (head) {
-			const auto outside = tile == ramp.north ? ReverseDiagDir(dir) : dir;
-			if (slope != SLOPE_FLAT && slope != InclinedSlope(outside)) return CommandCost(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
+			/* The ramp fill already pays for the foundation on a sloping head. */
+			const auto piece = tile == ramp.north ? BRIDGE_PIECE_NORTH : BRIDGE_PIECE_SOUTH;
+			const auto foundation = CheckBridgeSlope(piece, ramp.axis, slope, z);
+			if (foundation.Failed() || (foundation.GetCost() != 0 && !_settings_game.construction.build_on_slopes)) return CommandCost(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
 		} else {
+			const auto edge = [&](DiagDirection side) {
+				auto [a, b] = GetSlopePixelZOnEdge(slope, side, z * TILE_HEIGHT);
+				return std::max(a, b) / static_cast<int>(TILE_HEIGHT);
+			};
 			const int i = ramp.Offset(tile);
 			if (ramp.EdgeLevel(i) < edge(ReverseDiagDir(dir)) || ramp.EdgeLevel(i + 1) < edge(dir)) return CommandCost(STR_ERROR_RAIL_RAMP_GROUND);
 			const int height = ramp.ClearanceLevel(tile);
-			if (height >= GetTileZ(tile) + _settings_game.construction.max_bridge_height) return CommandCost(STR_ERROR_BRIDGE_TOO_HIGH_FOR_TERRAIN);
+			if (height >= z + _settings_game.construction.max_bridge_height) return CommandCost(STR_ERROR_BRIDGE_TOO_HIGH_FOR_TERRAIN);
 			fill = height <= GetTileMaxZ(tile);
 			if (!fill) {
 				if (IsTileType(tile, TileType::TunnelBridge)) return CommandCost(STR_ERROR_MUST_DEMOLISH_TUNNEL_FIRST);
@@ -352,7 +355,7 @@ CommandCost CmdBuildRailRamp(DoCommandFlags flags, TileIndex end, TileIndex star
 			auto ret = Command<Commands::LandscapeClear>::Do(flags, tile);
 			if (ret.Failed()) return ret;
 			cost.AddCost(std::move(ret));
-			if (!head || slope != SLOPE_FLAT) cost.AddCost(_price[Price::BuildFoundation]);
+			if (needs_foundation) cost.AddCost(_price[Price::BuildFoundation]);
 		}
 		if (tile == ramp.south) break;
 	}

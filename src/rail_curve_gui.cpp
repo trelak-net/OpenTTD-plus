@@ -724,7 +724,8 @@ void DrawRailRampTile(const RailRamp &ramp, TileIndex tile, RailType type, bool 
 	const bool head = tile == ramp.north || tile == ramp.south;
 	const bool deck = !head && ramp.ClearanceLevel(tile) > GetTileMaxZ(tile);
 	const bool transparent = !preview && !head && IsTransparencySet(TransparencyOption::Bridges);
-	const auto [slope, ground] = GetTilePixelSlope(tile);
+	/* A built head already has its bridge foundation below the retaining wall. */
+	const auto [slope, ground] = head && !preview ? GetFoundationPixelSlope(tile) : GetTilePixelSlope(tile);
 	const double dz = head ? 0 : grade;
 	const Point normal = sign < 0 ? Point{0, UNIT} : Point{-UNIT, 0};
 	const Surface surface(type, {}, normal, normal);

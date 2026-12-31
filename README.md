@@ -12,7 +12,7 @@ OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD
 
 [![Preview of an 8-tile incline from level 1 to level 3](docs/openttd-plus/images/straight-gradients.png)](docs/openttd-plus/images/straight-gradients.png)
 
-The incline takes **2 to 8 tiles**. Add one level tile at each end for a total of 4 to 10 tiles. Allow at least two incline tiles per level of height change. In this example the track rises two levels in eight tiles, which gives a grade of **1:4**.
+The incline takes **2 to 8 tiles**. The two end tiles carry level track, which gives a total length of 4 to 10 tiles. Allow at least two incline tiles per level of height change. In this example the track rises two levels in eight tiles, which gives a grade of **1:4**.
 
 | [Four directions](docs/openttd-plus/ramps/directions.sav) | [All seven lengths](docs/openttd-plus/ramps/lengths.sav) |
 |---|---|
@@ -25,6 +25,16 @@ The embankment becomes a viaduct where the entire tile has at least one level of
 | [Two trains at the crossing](docs/openttd-plus/ramps/crossing.sav) | [All four rail types](docs/openttd-plus/ramps/rail-types.sav) |
 |---|---|
 | [![Electric train above the road and a second train on the lower track](docs/openttd-plus/ramps/crossing.png)](docs/openttd-plus/ramps/crossing.png) | [![Rail, electric rail, monorail and maglev on parallel ramps](docs/openttd-plus/ramps/rail-types.png)](docs/openttd-plus/ramps/rail-types.png) |
+
+### Connect a ramp to a bridge
+
+Load the [bridge approach](docs/openttd-plus/ramps/bridge-approach.sav). Drag from the first empty tile after the lower track at `(34, 22)` to the tile just before the bridge at `(31, 22)`. You can also drag in the opposite direction.
+
+Only one corner of the upper tile is raised. It lies on the edge next to the bridge. The game adds a foundation and keeps the track at level 2 across the joint. You can remove the ramp and keep the bridge.
+
+| [Build the approach](docs/openttd-plus/ramps/bridge-approach.sav) | [Follow the train](docs/openttd-plus/ramps/bridge-service.sav) |
+|---|---|
+| [![Preview of a two-tile incline up to the wooden bridge](docs/openttd-plus/ramps/bridge-approach.png)](docs/openttd-plus/ramps/bridge-approach.png) | [![Train entering the bridge with both coaches on the ramp](docs/openttd-plus/ramps/bridge-service.png)](docs/openttd-plus/ramps/bridge-service.png) |
 
 ### Follow a train downhill
 
