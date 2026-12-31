@@ -1618,7 +1618,7 @@ void Train::UpdateDeltaXY()
  * reverse on a ramp, so derive the sign from its direction of travel. */
 int64_t Train::GetRampResistance() const
 {
-	if (this->track != Track::Wormhole || !IsRailRampHead(this->tile)) return 0;
+	if (!IsRailRampHead(this->tile)) return 0;
 	const RailRamp ramp(this->tile, GetOtherBridgeEnd(this->tile));
 	const int sign = DirToDiagDir(this->GetMovingDirection()) == AxisToDiagDir(ramp.axis) ? 1 : -1;
 	return static_cast<int64_t>(this->gcache.cached_slope_resistance) * ramp.rise * sign / ramp.length;

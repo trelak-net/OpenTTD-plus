@@ -312,12 +312,12 @@ CommandCost CmdBuildRailRamp(DoCommandFlags flags, TileIndex end, TileIndex star
 	if (GetTunnelBridgeLength(start, end) == 0) return CommandCost(STR_ERROR_RAIL_RAMP_STEEP);
 
 	const RailRamp ramp(start, end);
-	if (ramp.length > RailRamp::MAX_LENGTH) return CommandCost(STR_ERROR_RAIL_RAMP_TOO_LONG);
-	if (ramp.length < 2 * std::abs(ramp.rise)) return CommandCost(STR_ERROR_RAIL_RAMP_STEEP);
-	if (ramp.length > _settings_game.construction.max_bridge_length) return CommandCost(STR_ERROR_BRIDGE_TOO_LONG);
+	if (ramp.Span() > RailRamp::MAX_SPAN) return CommandCost(STR_ERROR_RAIL_RAMP_TOO_LONG);
+	if (ramp.Span() < 2 * std::abs(ramp.rise)) return CommandCost(STR_ERROR_RAIL_RAMP_STEEP);
+	if (ramp.Span() > _settings_game.construction.max_bridge_length) return CommandCost(STR_ERROR_BRIDGE_TOO_LONG);
 	const auto dir = AxisToDiagDir(ramp.axis);
 	const auto delta = TileOffsByDiagDir(dir);
-	CommandCost cost(ExpensesType::Construction, (ramp.length + 2) * RailBuildCost(type));
+	CommandCost cost(ExpensesType::Construction, ramp.length * RailBuildCost(type));
 
 	for (auto tile = ramp.north;; tile += delta) {
 		if (!IsValidTile(tile)) return CommandCost(STR_ERROR_BRIDGE_THROUGH_MAP_BORDER);
@@ -332,12 +332,13 @@ CommandCost CmdBuildRailRamp(DoCommandFlags flags, TileIndex end, TileIndex star
 			const auto foundation = CheckBridgeSlope(piece, ramp.axis, slope, z);
 			if (foundation.Failed() || (foundation.GetCost() != 0 && !_settings_game.construction.build_on_slopes)) return CommandCost(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
 		} else {
-			const auto edge = [&](DiagDirection side) {
-				auto [a, b] = GetSlopePixelZOnEdge(slope, side, z * TILE_HEIGHT);
-				return std::max(a, b) / static_cast<int>(TILE_HEIGHT);
-			};
+			/* The heads support the two end joints. Check each shared
+			 * edge inside the span once, against the full incline. */
 			const int i = ramp.Offset(tile);
-			if (ramp.EdgeLevel(i) < edge(ReverseDiagDir(dir)) || ramp.EdgeLevel(i + 1) < edge(dir)) return CommandCost(STR_ERROR_RAIL_RAMP_GROUND);
+			if (i < ramp.Span()) {
+				const auto [a, b] = GetSlopePixelZOnEdge(slope, dir, z * TILE_HEIGHT);
+				if (ramp.EdgeLevel(i + 1) < std::max(a, b) / static_cast<int>(TILE_HEIGHT)) return CommandCost(STR_ERROR_RAIL_RAMP_GROUND);
+			}
 			const int height = ramp.ClearanceLevel(tile);
 			if (height >= z + _settings_game.construction.max_bridge_height) return CommandCost(STR_ERROR_BRIDGE_TOO_HIGH_FOR_TERRAIN);
 			fill = height <= GetTileMaxZ(tile);
@@ -365,7 +366,7 @@ CommandCost CmdBuildRailRamp(DoCommandFlags flags, TileIndex end, TileIndex star
 		MakeRailBridgeRamp(ramp.north, owner, 0, dir, type, true);
 		MakeRailBridgeRamp(ramp.south, owner, 0, ReverseDiagDir(dir), type, true);
 		for (auto tile = ramp.north + delta; tile != ramp.south; tile += delta) SetBridgeMiddle(tile, ramp.axis);
-		if (auto *c = Company::GetIfValid(owner)) c->infrastructure.rail[type] += (ramp.length + 2) * TUNNELBRIDGE_TRACKBIT_FACTOR;
+		if (auto *c = Company::GetIfValid(owner)) c->infrastructure.rail[type] += ramp.length * TUNNELBRIDGE_TRACKBIT_FACTOR;
 		DirtyCompanyInfrastructureWindows(owner);
 		MarkBridgeDirty(ramp.north);
 		AddSideToSignalBuffer(ramp.north, DiagDirection::Invalid, owner);
@@ -1806,7 +1807,7 @@ void DrawBridgeMiddle(const TileInfo *ti, BridgePillarFlags blocked_pillars)
 /** @copydoc GetSlopePixelZProc */
 static int GetSlopePixelZ_TunnelBridge(TileIndex tile, uint x, uint y, bool ground_vehicle)
 {
-	if (ground_vehicle && IsRailRampHead(tile)) return GetTileMaxZ(tile) * TILE_HEIGHT;
+	if (ground_vehicle && IsRailRampHead(tile)) return RailRamp(tile, GetOtherBridgeEnd(tile)).VehicleZ(x, y);
 	auto [tileh, z] = GetTilePixelSlope(tile);
 
 	x &= 0xF;

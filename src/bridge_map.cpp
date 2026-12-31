@@ -103,15 +103,15 @@ int GetBridgeHeightAbove(TileIndex tile)
 }
 
 RailRamp::RailRamp(TileIndex a, TileIndex b) : north(std::min(a, b)), south(std::max(a, b)), axis(TileY(a) == TileY(b) ? Axis::X : Axis::Y),
-											   length(GetTunnelBridgeLength(this->north, this->south)), start(GetTileMaxZ(this->north)), rise(GetTileMaxZ(this->south) - this->start)
+											   length(GetTunnelBridgeLength(this->north, this->south) + 2), start(GetTileMaxZ(this->north)), rise(GetTileMaxZ(this->south) - this->start)
 {
-	assert(this->length > 0 && (TileX(a) == TileX(b) || TileY(a) == TileY(b)));
+	assert(this->Span() > 0 && (TileX(a) == TileX(b) || TileY(a) == TileY(b)));
 }
 
-/** First middle tile is zero. Head offsets are -1 and length. */
+/** The north head starts at zero. */
 int RailRamp::Offset(TileIndex tile) const
 {
-	return static_cast<int>(TileX(tile) + TileY(tile)) - static_cast<int>(TileX(this->north) + TileY(this->north)) - 1;
+	return static_cast<int>(TileX(tile) + TileY(tile)) - static_cast<int>(TileX(this->north) + TileY(this->north));
 }
 
 int RailRamp::EdgeLevel(int offset) const
@@ -124,7 +124,7 @@ int RailRamp::ClearanceLevel(TileIndex tile) const
 	return this->EdgeLevel(this->Offset(tile) + (this->rise < 0));
 }
 
-/** Clamp the level approaches and round once, in world or viewport units. */
+/** Round the full incline once, in world or viewport units. */
 int RailRamp::PixelZ(int distance, int scale) const
 {
 	const int run = this->length * TILE_SIZE;
@@ -136,5 +136,5 @@ int RailRamp::VehicleZ(int x, int y, int scale) const
 {
 	const int coordinate = this->axis == Axis::X ? x : y;
 	const int origin = this->axis == Axis::X ? TileX(this->north) : TileY(this->north);
-	return this->PixelZ(coordinate - (origin + 1) * TILE_SIZE, scale);
+	return this->PixelZ(coordinate - origin * static_cast<int>(TILE_SIZE), scale);
 }

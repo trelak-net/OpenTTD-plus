@@ -658,8 +658,7 @@ Point RailVehicleOffset(const Vehicle &vehicle, bool align_sprite)
 {
 	if (vehicle.type != VehicleType::Train) return {};
 	const auto &train = *Train::From(&vehicle);
-	if (train.track == Track::Wormhole) {
-		if (!IsRailRampHead(train.tile)) return {};
+	if (IsRailRampHead(train.tile)) {
 		/* Physics uses whole pixels. Project the grade before rounding so
 		 * the camera and every wagon follow the same line at maximum zoom. */
 		const RailRamp ramp(train.tile, GetOtherBridgeEnd(train.tile));

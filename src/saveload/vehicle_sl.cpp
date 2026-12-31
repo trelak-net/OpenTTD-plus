@@ -17,6 +17,7 @@
 #include "../debug.h"
 #include "../vehicle_func.h"
 #include "../train.h"
+#include "../rail_ramp.h"
 #include "../roadveh.h"
 #include "../ship.h"
 #include "../aircraft.h"
@@ -439,6 +440,12 @@ void AfterLoadVehiclesPhase2(bool part_of_load)
 		switch (v->type) {
 			case VehicleType::Train: {
 				Train *t = Train::From(v);
+				/* Older saves used level ends and a steeper span. Place every
+				 * vehicle on the current profile before rebuilding its bounds. */
+				if (part_of_load && IsRailRampHead(t->tile)) {
+					const RailRamp ramp(t->tile, GetOtherBridgeEnd(t->tile));
+					t->z_pos = ramp.VehicleZ(t->x_pos, t->y_pos);
+				}
 				if (t->IsFrontEngine() || t->IsFreeWagon()) {
 					t->gcache.last_speed = t->cur_speed; // update displayed train speed
 					t->ConsistChanged(CCF_SAVELOAD);

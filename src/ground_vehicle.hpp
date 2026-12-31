@@ -11,6 +11,7 @@
 #define GROUND_VEHICLE_HPP
 
 #include "vehicle_base.h"
+#include "bridge_map.h"
 #include "landscape.h"
 #include "window_func.h"
 
@@ -227,7 +228,12 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	{
 		int old_z = this->z_pos;
 
-		if (new_tile) {
+		if (Type == VehicleType::Train && IsRailRampHead(this->tile)) {
+			/* The end tiles have the same fractional grade as the span.
+			 * The standard slope flags would add a full level of resistance. */
+			this->gv_flags.Reset({GroundVehicleFlag::GoingUp, GroundVehicleFlag::GoingDown});
+			this->z_pos = GetSlopePixelZ(this->x_pos, this->y_pos, true);
+		} else if (new_tile) {
 			this->UpdateZPositionAndInclination();
 		} else {
 			this->UpdateZPosition();

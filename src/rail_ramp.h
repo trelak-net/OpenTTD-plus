@@ -17,18 +17,19 @@
 
 struct Viewport;
 
-/** Both heads are level. The incline runs between their inner edges.
+/** The incline runs from the outer edge of one head to the other.
  * Keep heights as ratios until the last step. Rounding a height up before
  * the clearance check can expose a tile inside the embankment. */
 struct RailRamp {
-	static constexpr int MAX_LENGTH = 8; ///< Incline tiles between the two level ends.
+	static constexpr int MAX_SPAN = 8; ///< Construction limit between the two heads.
 
 	TileIndex north, south;
 	Axis axis;
-	int length; ///< Number of tiles between the two heads.
+	int length; ///< Total run in tiles, including both heads.
 	int start, rise; ///< Height at the north head and signed rise, in levels.
 
 	RailRamp(TileIndex a, TileIndex b);
+	int Span() const { return this->length - 2; }
 	int Offset(TileIndex tile) const;
 	int EdgeLevel(int offset) const;
 	int ClearanceLevel(TileIndex tile) const;

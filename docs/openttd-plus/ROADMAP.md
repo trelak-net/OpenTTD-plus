@@ -24,15 +24,17 @@ Build each route with the tools on the railway toolbar. Check the preview on the
 
 ## Stage 5.1 · Straight rail ramps
 
-[![Downhill preview of an eight-tile incline above a road, a railway and a canal](ramps/downhill.png)](ramps/downhill.png)
+[![Downhill preview of an ten-tile incline above a road, a railway and a canal](ramps/downhill.png)](ramps/downhill.png)
 
-Use the [valley map](ramps/valley.sav) and the [construction instructions](../../README.md#build-a-straight-rail-ramp). Reverse the drag to see the downhill preview shown above. The ramp follows one map axis. The ground must stay at or below the track.
+Use the [valley map](ramps/valley.sav) and the [construction instructions](../../README.md#build-a-straight-rail-ramp). Reverse the drag to see the downhill preview shown above. The ramp follows one map axis. The game checks the terrain along the span.
 
-The two end tiles carry level track. Allow at least two incline tiles per level of height change. The game limits new inclines to eight tiles or the bridge length limit, whichever is lower. Trains can still use longer ramps in older saved games.
+The incline starts at the outer edge of the first tile and ends at the outer edge of the last tile. The preview uses this full length to calculate the grade. A rise of two levels over ten tiles gives a grade of **1:5**.
+
+Leave at least two tiles between the ends for each level of height change. The limit between the ends is eight tiles or the bridge length limit, whichever is lower.
 
 Both ends use the same slope and foundation rules as rail bridges. On the [bridge approach](../../README.md#connect-a-ramp-to-a-bridge), one raised corner supports the joint. The regression test checks both corners of the shared edge in all four directions. It also checks the construction cost and the track height on each side of the joint.
 
-| Height change in levels | Incline length in tiles | Total length in tiles |
+| Height change in levels | Tiles between the ends | Incline length in tiles |
 |---|---|---|
 | 1 | 2–8 | 4–10 |
 | 2 | 4–8 | 6–10 |
@@ -45,7 +47,7 @@ Check the clearance from the lower edge of the deck to the highest corner of eac
 
 The [crossing](ramps/crossing.sav) has two train services. Follow the electric train over the road, track and canal. The other train stays at ground level. The [four-track map](ramps/rail-types.sav) shows the same grade on the other map axis.
 
-The game stores the ramp marker on both bridge heads. It calculates the grade from their heights and the distance between them. The regression test saves with a train on the incline, reloads the game and checks the return trip on all four rail types. The earlier [curve sample](curves/bends.sav) also loads in this build.
+The game stores the ramp marker on both bridge heads. When you load a saved game, the game calculates the height of each locomotive and wagon on the ramp. This also applies to older ramps with a longer span. The regression test saves with a train on the incline, reloads the game and checks the return trip on all four rail types. The earlier [curve sample](curves/bends.sav) also loads in this build.
 
 ## Verification
 

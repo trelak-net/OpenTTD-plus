@@ -10,13 +10,15 @@ OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD
 2. Hold the left mouse button on tile `(25, 22)` and drag along the same map axis to `(34, 22)`. Blue outlines show the available end tiles. The yellow edges show the proposed ramp.
 3. Check the grade and the two levels beside the pointer. Release to build or press **Esc** to cancel. You can also [drag downhill](docs/openttd-plus/ramps/downhill.png).
 
-[![Preview of an 8-tile incline from level 1 to level 3](docs/openttd-plus/images/straight-gradients.png)](docs/openttd-plus/images/straight-gradients.png)
+[![Preview of a 10-tile incline from level 1 to level 3](docs/openttd-plus/images/straight-gradients.png)](docs/openttd-plus/images/straight-gradients.png)
 
-The incline takes **2 to 8 tiles**. The two end tiles carry level track, which gives a total length of 4 to 10 tiles. Allow at least two incline tiles per level of height change. In this example the track rises two levels in eight tiles, which gives a grade of **1:4**.
+The track has one constant grade from the first tile to the last. Leave **2 to 8 tiles between the ends**. Allow at least two of these tiles per level of height change.
+
+The preview includes both ends in the length. In this example, the track rises two levels over ten tiles. The grade is **1:5**.
 
 | [Four directions](docs/openttd-plus/ramps/directions.sav) | [All seven lengths](docs/openttd-plus/ramps/lengths.sav) |
 |---|---|
-| [![Two trains climb to separate curves on the plateau and descend on the other side](docs/openttd-plus/ramps/directions.png)](docs/openttd-plus/ramps/directions.png) | [![Seven parallel ramps rise one level at grades from 1:2 to 1:8](docs/openttd-plus/ramps/lengths.png)](docs/openttd-plus/ramps/lengths.png) |
+| [![Two trains climb to separate curves on the plateau and descend on the other side](docs/openttd-plus/ramps/directions.png)](docs/openttd-plus/ramps/directions.png) | [![Seven parallel ramps rise one level at grades from 1:4 to 1:10](docs/openttd-plus/ramps/lengths.png)](docs/openttd-plus/ramps/lengths.png) |
 
 Load **Four directions** to follow the trains up and down both map axes. In **All seven lengths**, each ramp rises one level. [Zoom in to 4×](docs/openttd-plus/ramps/detail.png) to see where the rails meet the level track.
 
@@ -30,15 +32,15 @@ The embankment becomes a viaduct where the entire tile has at least one level of
 
 Load the [bridge approach](docs/openttd-plus/ramps/bridge-approach.sav). Drag from the first empty tile after the lower track at `(34, 22)` to the tile just before the bridge at `(31, 22)`. You can also drag in the opposite direction.
 
-Only one corner of the upper tile is raised. It lies on the edge next to the bridge. The game adds a foundation and keeps the track at level 2 across the joint. You can remove the ramp and keep the bridge.
+Only one corner of the upper tile is raised. It lies on the edge next to the bridge. The game adds a foundation. The ramp rises at **1:4** and reaches level 2 at the edge of the bridge. You can remove the ramp and keep the bridge.
 
 | [Build the approach](docs/openttd-plus/ramps/bridge-approach.sav) | [Follow the train](docs/openttd-plus/ramps/bridge-service.sav) |
 |---|---|
-| [![Preview of a two-tile incline up to the wooden bridge](docs/openttd-plus/ramps/bridge-approach.png)](docs/openttd-plus/ramps/bridge-approach.png) | [![Train entering the bridge with both coaches on the ramp](docs/openttd-plus/ramps/bridge-service.png)](docs/openttd-plus/ramps/bridge-service.png) |
+| [![Preview of a four-tile incline up to the wooden bridge](docs/openttd-plus/ramps/bridge-approach.png)](docs/openttd-plus/ramps/bridge-approach.png) | [![Train passing from the inclined track onto the bridge](docs/openttd-plus/ramps/bridge-service.png)](docs/openttd-plus/ramps/bridge-service.png) |
 
 ### Follow a train downhill
 
-Load the [downhill sample](docs/openttd-plus/ramps/descent.sav). Zoom in to 4× and follow the electric train from the canal towards the road. The camera and each wagon follow the grade between the two level ends.
+Load the [downhill sample](docs/openttd-plus/ramps/descent.sav). Zoom in to 4× and follow the electric train from the canal towards the road. The camera and each wagon follow the grade across all ten tiles.
 
 Enable **Show path reservations for tracks** in **Settings**. The entire ramp turns dark when a train reserves it from either end. The track returns to its usual colour when the train releases the reservation.
 

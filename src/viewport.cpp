@@ -3488,7 +3488,7 @@ calc_heightdiff_single_direction:;
 				if (distance == 1) {
 					HideMeasurementTooltips();
 				} else if (_thd.select_proc == DDSP_BUILD_RAIL_RAMP && distance > 2 && IsValidTile(t0) && IsValidTile(t1) && GetTileMaxZ(t0) != GetTileMaxZ(t1)) {
-					const int length = distance - 2;
+					const int length = distance;
 					const int rise = std::abs(GetTileMaxZ(t0) - GetTileMaxZ(t1));
 					const int divisor = std::gcd(length, rise);
 					ShowMeasurementTooltips(GetEncodedString(STR_MEASURE_RAIL_RAMP, length, rise / divisor, length / divisor, GetTileMaxZ(t0), GetTileMaxZ(t1)));

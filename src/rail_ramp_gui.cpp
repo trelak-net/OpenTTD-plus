@@ -60,8 +60,8 @@ void UpdateRailRampTargets(TileIndex start, RailType type)
 	MarkTileDirtyByTile(start);
 	for (auto dir : {DiagDirection::NE, DiagDirection::SE, DiagDirection::SW, DiagDirection::NW}) {
 		const auto delta = TileIndexDiffCByDiagDir(dir);
-		for (int length = 2; length <= RailRamp::MAX_LENGTH; ++length) {
-			const auto end = TileAddWrap(start, delta.x * (length + 1), delta.y * (length + 1));
+		for (int span = 2; span <= RailRamp::MAX_SPAN; ++span) {
+			const auto end = TileAddWrap(start, delta.x * (span + 1), delta.y * (span + 1));
 			if (end == INVALID_TILE || !IsValidTile(end)) break;
 			if (Command<Commands::BuildRailRamp>::Do(DoCommandFlag::Auto, end, start, type).Succeeded()) {
 				_ramp_targets.insert(end);
