@@ -63,6 +63,8 @@
 #include "stdafx.h"
 #include <numeric>
 #include "rail_curve.h"
+#include "rail_cmd.h"
+#include "toolbar_gui.h"
 #include "rail_ramp.h"
 #include "rail_curve_gui.h"
 #include "core/backup_type.hpp"
@@ -1159,7 +1161,15 @@ static void DrawAutorailSelection(const TileInfo *ti, HighLightStyle highlight_s
 	const bool placing_rail = (_thd.place_mode & (HT_RAIL | HT_LINE)) || _thd.select_proc == DDSP_PLACE_RAIL;
 	if (placing_rail && !_rail_curves.empty()) {
 		const auto track = static_cast<Track>(highlight_style & HT_DIR_MASK);
-		if (GetRailCurve(ti->tile) || !HasRailCurveClearance(ti->tile, track)) pal = PALETTE_SEL_TILE_RED;
+		const bool dragging = (_thd.place_mode & HT_DRAG_MASK) == HT_SPECIAL;
+		const auto start = dragging ? TileVirtXY(_thd.selstart.x, _thd.selstart.y) : ti->tile;
+		const auto end = dragging ? TileVirtXY(_thd.selend.x, _thd.selend.y) : ti->tile;
+		if (!HasRailCurveClearance(ti->tile, track, start, end)) pal = PALETTE_SEL_TILE_RED;
+		if (const auto *curve = GetRailCurve(ti->tile)) {
+			const auto turnout = curve->TurnoutAt(ti->tile, track);
+			if (turnout && !turnout->HasStraight() && TileArea(start, end).Contains(turnout->fork) &&
+					CheckRailTurnout(*turnout, _last_built_railtype, true).Failed()) pal = PALETTE_SEL_TILE_RED;
+		}
 	}
 
 	DrawSelectionSprite(image, _thd.make_square_red ? PALETTE_SEL_TILE_RED : pal, ti, 7, foundation_part);

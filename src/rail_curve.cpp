@@ -24,7 +24,7 @@
 std::map<TileIndex, RailCurve> _rail_curves;
 
 namespace {
-/** The two native parallel tracks are the only legal way to share a tile. */
+/** A turnout has one curve. Two curves can occupy opposite half tracks. */
 std::unordered_map<TileIndex, std::array<CurveLocation, 2>> locations;
 
 constexpr int UNIT = CurvePoint::UNIT;
@@ -483,8 +483,58 @@ bool RailCurvesOverlap(const RailCurve &a, const RailCurve &b)
 }
 } // namespace
 
-/** Apply the same clearance when the player adds a straight track last. */
-bool HasRailCurveClearance(TileIndex tile, Track track)
+bool RailTurnout::OnAxis(TileIndex tile) const
+{
+	return tile == this->approach || DiagdirBetweenTiles(this->approach, tile) == this->direction;
+}
+
+bool RailTurnout::Contains(TileIndex tile) const
+{
+	return this->OnAxis(tile) && (tile == this->fork || DiagdirBetweenTiles(tile, this->fork) == this->direction);
+}
+
+bool RailTurnout::HasStraight() const
+{
+	return IsPlainRailTile(this->fork) && GetTrackBits(this->fork).Test(this->straight);
+}
+
+/** Search from either end. A specified straight can extend past the fork.
+ * The diagonal ends of 45 and 135 degree bends use half tracks. */
+std::optional<RailTurnout> RailCurve::TurnoutAt(TileIndex tile, Track straight) const
+{
+	std::optional<RailTurnout> candidate;
+	for (bool reverse : {false, true}) {
+		const auto &end = reverse ? this->steps.back() : this->steps.front();
+		if (!IsDiagonalTrack(end.track) || (straight != Track::Invalid && straight != end.track)) continue;
+		for (size_t i = 1; i < this->steps.size(); ++i) {
+			const auto &step = this->steps[reverse ? this->steps.size() - 1 - i : i];
+			if (step.track == end.track) continue;
+			const RailTurnout turnout{end.tile, step.tile, end.track, step.track, DiagdirBetweenTiles(end.tile, step.tile)};
+			if (straight != Track::Invalid) {
+				if (turnout.OnAxis(tile)) return turnout;
+			} else if (turnout.Contains(tile)) {
+				/* On the smallest quarter turn both ends have the same fork. */
+				if (tile != turnout.fork || turnout.HasStraight()) return turnout;
+				candidate = turnout;
+			}
+			break;
+		}
+	}
+	return candidate;
+}
+
+/** The native straight continues through the shared approach and the points. */
+Track GetStraightOnCurve(TileIndex tile)
+{
+	const auto *curve = GetRailCurve(tile);
+	if (!curve) return Track::Invalid;
+	const auto turnout = curve->TurnoutAt(tile);
+	return turnout && turnout->HasStraight() ? turnout->straight : Track::Invalid;
+}
+
+/** Apply the same clearance when the player adds a straight track last.
+ * A drag towards the points tests the adjacent tile before the fork. */
+bool HasRailCurveClearance(TileIndex tile, Track track, TileIndex drag_start, TileIndex drag_end)
 {
 	if (locations.empty()) return true;
 	const TrackSegment segment(tile, track);
@@ -492,7 +542,12 @@ bool HasRailCurveClearance(TileIndex tile, Track track)
 	for (TileArea neighbours(tile, 1, 1); const auto other : neighbours.Expand(1)) {
 		for (const auto &location : GetRailCurveLocations(other)) {
 			const auto &curve = *location.curve;
-			if (GetTileZ(tile) == GetTileZ(other) && checked.insert(curve.start).second && segment.Overlaps(curve, curve.path)) return false;
+			if (GetTileZ(tile) != GetTileZ(other) || !checked.insert(curve.start).second) continue;
+			if (const auto turnout = curve.TurnoutAt(tile, track)) {
+				if (turnout->Contains(tile) || turnout->HasStraight()) continue;
+				if (drag_start != INVALID_TILE && TileArea(drag_start, drag_end).Contains(turnout->fork)) continue;
+			}
+			if (GetRailCurve(tile) == &curve || segment.Overlaps(curve, curve.path)) return false;
 		}
 	}
 	return true;
@@ -548,11 +603,12 @@ bool FitRailCurveTracks(RailCurve &curve)
 			if (!IsPlainRailTile(other) && !IsLevelCrossingTile(other)) continue;
 			if (GetTileZ(other) != GetTileZ(curve.start)) continue;
 			const auto routes = GetRailCurveLocations(other);
-			if (routes.empty()) {
-				const TrackBits tracks = IsPlainRailTile(other) ? GetTrackBits(other) : TrackBits{GetCrossingRailTrack(other)};
-				for (Track track : tracks) {
-					if (TrackSegment(other, track).Overlaps(curve, samples.first(count))) return false;
-				}
+			const TrackBits tracks = IsPlainRailTile(other) ? GetTrackBits(other) : TrackBits{GetCrossingRailTrack(other)};
+			for (Track track : tracks) {
+				if (!routes.empty() && track != GetStraightOnCurve(other)) continue;
+				if (!TrackSegment(other, track).Overlaps(curve, samples.first(count))) continue;
+				const auto turnout = curve.TurnoutAt(other, track);
+				if (!routes.empty() || !turnout || !turnout->HasStraight()) return false;
 			}
 			for (const auto &location : routes) {
 				const auto &line = *location.curve;
@@ -604,7 +660,14 @@ bool RestoreRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape 
 	for (const auto &step : curve->steps) {
 		const auto t = step.tile;
 		if (GetRailCurve(t, step.track) || !IsPlainRailTile(t) || GetTileOwner(t) != GetTileOwner(start)) return false;
-		if (!GetTrackBits(t).Test(step.track) || TracksOverlap(GetTrackBits(t)) || GetTileSlope(t) != SLOPE_FLAT || GetTileZ(t) != GetTileZ(start)) return false;
+		const auto bits = GetTrackBits(t);
+		if (!bits.Test(step.track) || GetTileSlope(t) != SLOPE_FLAT || GetTileZ(t) != GetTileZ(start)) return false;
+		const auto turnout = curve->TurnoutAt(t);
+		if (turnout && turnout->HasStraight()) {
+			if (HasSignals(t) || bits != (TrackBits{step.track} | turnout->straight)) return false;
+		} else if (TracksOverlap(bits)) {
+			return false;
+		}
 	}
 	InstallRailCurve(std::move(*curve));
 	return true;
@@ -614,7 +677,11 @@ bool RestoreRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape 
 bool ValidateRailCurveTracks()
 {
 	for (const auto &[tile, pair] : locations) {
-		if (GetTrackBits(tile).Count() != (pair[1].curve == nullptr ? 1U : 2U)) return false;
+		TrackBits expected = pair[0].step->track;
+		if (pair[1].curve != nullptr) expected.Set(pair[1].step->track);
+		const auto straight = GetStraightOnCurve(tile);
+		if (straight != Track::Invalid) expected.Set(straight);
+		if (GetTrackBits(tile) != expected) return false;
 	}
 	return true;
 }
@@ -641,6 +708,7 @@ void ClearRailCurves()
 /** Use the absolute sub-tile position so a reversal or reload gives the same point. */
 const CurvePoint *CurveTrainPoint(const Train &train)
 {
+	if (train.flags.Test(VehicleRailFlag::StraightAtTurnout)) return nullptr;
 	for (const auto &location : GetRailCurveLocations(train.tile)) {
 		const auto &step = *location.step;
 		if (!train.track.Test(step.track)) continue;

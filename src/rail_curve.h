@@ -54,6 +54,18 @@ enum class RailCurveShape : uint8_t {
 	S
 };
 
+/** A straight approach ends at the first native half track. The straight
+ * bit on that tile distinguishes a turnout from an ordinary curve. */
+struct RailTurnout {
+	TileIndex approach, fork;
+	Track straight, bend;
+	DiagDirection direction;
+
+	bool OnAxis(TileIndex tile) const;
+	bool Contains(TileIndex tile) const;
+	bool HasStraight() const;
+};
+
 /** A route in canonical order, independent of the drag direction. */
 struct RailCurve {
 	TileIndex start = INVALID_TILE;
@@ -64,6 +76,8 @@ struct RailCurve {
 	CurvePath path{};
 	CurvePath movement{}; ///< One point per native vehicle step.
 	std::vector<size_t> supports{}; ///< Contact points on the path, including both ends.
+
+	std::optional<RailTurnout> TurnoutAt(TileIndex tile, Track straight = Track::Invalid) const;
 };
 
 /** Each half track on a parallel tile has its own route and movement samples. */
@@ -85,7 +99,8 @@ int RailCurveOffset(RailCurveShape shape, int run);
 bool RailCurveSide(TileIndex start, TileIndex end, Point cursor);
 std::optional<RailCurve> MakeRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape shape);
 bool FitRailCurveTracks(RailCurve &curve);
-bool HasRailCurveClearance(TileIndex tile, Track track);
+bool HasRailCurveClearance(TileIndex tile, Track track, TileIndex drag_start = INVALID_TILE, TileIndex drag_end = INVALID_TILE);
+Track GetStraightOnCurve(TileIndex tile);
 const RailCurve *GetRailCurve(TileIndex tile, Track track = Track::Invalid);
 void InstallRailCurve(RailCurve curve);
 bool RestoreRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape shape);

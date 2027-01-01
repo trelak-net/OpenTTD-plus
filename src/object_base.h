@@ -84,6 +84,7 @@ protected:
 struct ClearedObjectArea {
 	TileIndex first_tile;  ///< The first tile being cleared, which then causes the whole object to be cleared.
 	TileArea area;         ///< The area of the object.
+	TileIndex rail_curve = INVALID_TILE; ///< A curve can leave a straight on the same tile.
 };
 
 ClearedObjectArea *FindClearedObject(TileIndex tile);

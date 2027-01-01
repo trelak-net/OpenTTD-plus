@@ -558,6 +558,83 @@ static void CheckClearance()
 	Require(_rail_curves.empty() && Company::Get(_current_company)->infrastructure.rail == original, "Clearance accounting");
 }
 
+/** Build from either end. The common approach is charged once and is
+ * retained by the curve tool. Demolition also clears the selected tile. */
+static void CheckTurnoutConstruction()
+{
+	FlatWorld(2024);
+	const auto original = Company::Get(_current_company)->infrastructure.rail;
+	const auto a = TileXY(24, 24);
+	using Shape = RailCurveShape;
+	for (auto type : {RAILTYPE_RAIL, RAILTYPE_ELECTRIC, RAILTYPE_MONO, RAILTYPE_MAGLEV}) {
+		for (auto shape : {Shape::Arc45, Shape::Arc90, Shape::Arc135, Shape::Arc180, Shape::S}) {
+			const auto b = TileAddWrap(a, 7, RailCurveOffset(shape, 7));
+			const auto curve = MakeRailCurve(a, b, true, shape);
+			Require(curve.has_value(), "Turnout geometry");
+			for (const auto end : {curve->start, curve->end}) {
+				const auto branch = curve->TurnoutAt(end);
+				if (!branch) {
+					Require(end == curve->end && (shape == Shape::Arc45 || shape == Shape::Arc135), "Missing turnout tangent");
+					continue;
+				}
+				const auto [first, fork, track, bend, dir] = *branch;
+				const auto last = TileAddByDiagDir(TileAddByDiagDir(fork, dir), dir);
+				auto straight = [&](bool reverse) {
+					return Command<Commands::BuildRailLong>::Post(reverse ? first : last, reverse ? last : first, type, track, false, true);
+				};
+				auto build = [&] { return Command<Commands::BuildRailCurve>::Post(a, b, type, true, shape); };
+				Require(straight(false), "Build straight for turnout");
+				Require(BuildSignal(first, track, SignalType::Block, SignalVariant::Electric), "Signal on existing straight");
+				Require(!build() && HasSignalOnTrack(first, track), "Turnout replaced a signal");
+				Require(Command<Commands::RemoveSignal>::Post(first, track), "Clear signal before turnout");
+				Require(TryReserveTrack(first, track) && !build(), "Turnout on reserved straight");
+				UnreserveTrack(first, track);
+				Require(build(), "Add curve to straight");
+				Require(GetTrackBits(fork) == (TrackBits{track} | bend), "Missing native switch");
+				for (auto t : TileArea(first, fork)) {
+					Require(GetStraightOnCurve(t) == track && !BuildSignal(t, track, SignalType::Path, SignalVariant::Electric), "Signal on shared approach");
+				}
+				Require(!BuildSignal(fork, bend, SignalType::Block, SignalVariant::Semaphore), "Signal on diverging track");
+				Require(Command<Commands::BuildSignalLong>::Post(first, last, track, SignalType::Block, SignalVariant::Electric, false, false, false, 1), "Drag signals across turnout");
+				for (auto t : TileArea(first, fork)) Require(!HasSignals(t), "Drag placed a signal on a shared tile");
+				Require(TryReserveTrack(fork, track) && !TryReserveTrack(fork, bend), "Conflicting turnout reservations");
+				Require(!Command<Commands::RemoveRail>::Post(first, track), "Remove a reserved turnout");
+				UnreserveTrack(fork, track);
+				Require(Command<Commands::RemoveRail>::Post(first, track) && _rail_curves.empty(), "Selective removal from stem");
+				for (auto t : TileArea(first, last)) Require(IsPlainRailTile(t) && GetTrackBits(t) == track, "Lost straight track");
+				Require(HasSignalOnTrack(last, track), "Lost independent signal");
+				Require(Command<Commands::ClearArea>::Post(first, last, false), "Clear through line");
+				Require(build(), "Build curve before turnout");
+				Require(BuildSignal(first, track, SignalType::Block, SignalVariant::Electric), "Signal on existing curve");
+				Require(!Command<Commands::BuildRail>::Post(fork, type, track, true), "Auto-removal bypassed turnout protection");
+				Require(!Command<Commands::BuildRailLong>::Post(first, last, type, track, true, false) && IsTileType(last, TileType::Clear), "Partial drag towards blocked turnout");
+				Require(Command<Commands::RemoveSignal>::Post(first, track), "Clear curve signal");
+				Require(!Command<Commands::BuildRail>::Post(fork, type == RAILTYPE_RAIL ? RAILTYPE_ELECTRIC : RAILTYPE_RAIL, track, false), "Incompatible turnout type");
+				Require(straight(true) && GetStraightOnCurve(first) == track, "Add straight to curve");
+				Require(Command<Commands::RemoveRailLong>::Post(first, last, track), "Remove straight towards curve");
+				Require(GetRailCurve(first) && GetStraightOnCurve(first) == Track::Invalid && IsTileType(last, TileType::Clear), "Removing straight damaged curve");
+				Require(straight(false), "Rebuild straight from curve");
+				const auto [quote, extra] = Command<Commands::ClearArea>::Do({}, first, fork, false);
+				const auto money = Company::Get(_current_company)->money;
+				Require(quote.Succeeded() && extra == 0 && Command<Commands::ClearArea>::Post(first, fork, false), "Demolish shared area");
+				Require(Company::Get(_current_company)->money == money - quote.GetCost(), "Turnout demolition cost");
+				for (auto t : TileArea(first, fork)) Require(IsTileType(t, TileType::Clear), "Shared track survived demolition");
+				Require(_rail_curves.empty() && IsPlainRailTile(last), "Demolition affected the wrong route");
+				Require(Command<Commands::ClearArea>::Post(TileAddByDiagDir(fork, dir), last, false), "Clear remaining approach");
+				Require(Company::Get(_current_company)->infrastructure.rail == original, "Turnout accounting");
+			}
+		}
+	}
+
+	/* Both ends of the shortest quarter turn use the same half track. */
+	const auto b = TileXY(25, 25), fork = TileXY(25, 24);
+	Require(Command<Commands::BuildRailCurve>::Post(b, a, RAILTYPE_RAIL, true, Shape::Arc90), "Tight quarter turn");
+	Require(Command<Commands::BuildRailLong>::Post(TileXY(25, 20), b, RAILTYPE_RAIL, Track::Y, false, false), "Short turnout from other end");
+	Require(GetStraightOnCurve(fork) == Track::Y && ValidateRailCurveTracks(), "Wrong short turnout axis");
+	Require(Command<Commands::ClearArea>::Post(fork, fork, false), "Demolish switch tile");
+	Require(IsTileType(fork, TileType::Clear) && IsPlainRailTile(b) && !GetRailCurve(b), "Demolition cleared neighbouring straight");
+}
+
 static VehicleID BuyTrain(TileIndex depot, TileIndex a, TileIndex b, RailType type)
 {
 	/* Engine and passenger carriage IDs in the original vehicle set. */
@@ -595,6 +672,92 @@ static VehicleID BuildService(uint radius, RailType type = RAILTYPE_ELECTRIC)
 		if (x < 9 || x > 12) Require(Command<Commands::BuildRail>::Post(TileXY(x, d), type, Track::X, false), "Approach X");
 	}
 	return BuyTrain(depot, a, b, type);
+}
+
+/** Run one train to both destinations, then send another one to the
+ * straight platform while the first train occupies the turnout. */
+static VehicleID BuildTurnoutService()
+{
+	const auto id = BuildService(9, RAILTYPE_RAIL);
+	const auto a = TileXY(9, 27), c = TileXY(34, 27);
+	Require(Command<Commands::BuildRailLong>::Post(TileXY(33, 27), TileXY(18, 27), RAILTYPE_RAIL, Track::X, false, true), "Through track");
+	Require(Command<Commands::BuildRailStation>::Post(c, RAILTYPE_RAIL, Axis::X, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Straight platform");
+	for (const auto station : {a, c}) {
+		Order order;
+		order.MakeGoToStation(GetStationIndex(station));
+		Require(Command<Commands::InsertOrder>::Post(TileXY(5, 27), id, Train::Get(id)->GetNumOrders(), order), "Turnout orders");
+	}
+	return id;
+}
+
+static void CheckTurnoutTrips(const std::string &filename, SignalType type)
+{
+	FlatWorld();
+	const auto id = BuildTurnoutService();
+	const auto start = TileXY(18, 27);
+	const auto turnout = *GetRailCurve(start)->TurnoutAt(start);
+	const auto approach = TileXY(16, 27), entry = TileXY(17, 27);
+	auto signal = [type](TileIndex tile, Track track, DiagDirection dir) {
+		Require(BuildSignal(tile, track, type, SignalVariant::Electric), "Turnout signal");
+		if (!HasSignalOnTrackdir(tile, TrackEnterdirToTrackdir(track, dir))) {
+			Require(BuildSignal(tile, track, type, SignalVariant::Electric), "Reverse turnout signal");
+		}
+	};
+	const auto exit = GetRailCurve(start)->steps.at(8);
+	signal(entry, Track::X, DiagDirection::SW);
+	signal(exit.tile, exit.track, exit.entry);
+	signal(TileXY(26, 27), Track::X, DiagDirection::SW);
+	auto toggle = [](VehicleID train) { Require(Command<Commands::StartStopVehicle>::Post(Train::Get(train)->tile, train, true), "Start or stop turnout train"); };
+	auto run = [](auto condition) {
+		for (int tick = 0; tick < 2000; ++tick) {
+			StateGameLoop();
+			if (condition()) return true;
+		}
+		return false;
+	};
+	toggle(id);
+	bool saved = false;
+	uint stops = 0;
+	StationID previous = StationID::Invalid();
+	const TileIndex stations[] = {TileXY(9, 27), TileXY(27, 9), TileXY(9, 27), TileXY(34, 27), TileXY(9, 27)};
+	for (int tick = 0; tick < 6000 && stops < std::size(stations); ++tick) {
+		StateGameLoop();
+		const auto *train = Train::Get(id);
+		if (train->current_order.IsType(OT_LOADING) && previous != train->last_station_visited) {
+			previous = train->last_station_visited;
+			Require(previous == GetStationIndex(stations[stops]), "Train reached the wrong platform");
+			++stops;
+		}
+		const bool straight = stops >= 3;
+		for (const Train *unit = train; unit != nullptr; unit = unit->Next()) {
+			if (!turnout.Contains(unit->tile)) continue;
+			Require((CurveTrainPoint(*unit) == nullptr) == straight, "Wagon switched route on shared tiles");
+			if (unit->tile == turnout.fork) Require(unit->track.Test(straight ? turnout.straight : turnout.bend), "Wrong points setting");
+		}
+		if (saved || !straight || train->tile != start) continue;
+		Require(SaveOrLoad(filename, SaveLoadOperation::Save, DetailedFileType::GameFile, Subdirectory::None, false) == SaveLoadResult::Ok, "Save occupied turnout");
+		_file_to_saveload.SetMode(FIOS_TYPE_FILE);
+		_file_to_saveload.name = filename;
+		SwitchToMode(SwitchMode::LoadGame);
+		Require(GetStraightOnCurve(start) == Track::X && !CurveTrainPoint(*Train::Get(id)), "Lost turnout route on reload");
+		saved = true;
+	}
+	Require(saved && stops == std::size(stations), "Turnout return trips");
+
+	Require(run([&] { return Train::Get(id)->tile == turnout.fork; }), "Leader missed turnout");
+	toggle(id);
+	const auto follower = BuyTrain(TileXY(5, 27), TileXY(9, 27), TileXY(34, 27), RAILTYPE_RAIL);
+	toggle(follower);
+	Require(run([&] { return Train::Get(follower)->tile == approach && Train::Get(follower)->cur_speed == 0; }), "Follower failed to wait");
+	Require(GetRailReservationTrackBits(turnout.fork).Test(turnout.bend), "Leader released points too soon");
+	toggle(id);
+	Require(run([&] {
+		if (!GetRailReservationTrackBits(turnout.fork).Test(turnout.bend)) return true;
+		Require(Train::Get(follower)->tile == approach, "Follower entered occupied points");
+		return false;
+	}),
+			"Points remained locked");
+	Require(run([&] { return Train::Get(follower)->tile == turnout.fork; }) && Train::Get(follower)->track == Track::X, "Follower missed straight route");
 }
 
 /** Keep the first train in the middle block of a turn. Save while the
@@ -1395,6 +1558,9 @@ struct CurveDriver : VideoDriver_Null {
 		try {
 			CheckCurvePicker();
 			CheckCurveRemoval();
+			CheckTurnoutConstruction();
+			CheckTurnoutTrips(path + ".turnout.sav", SignalType::Block);
+			CheckTurnoutTrips(path + ".turnout-path.sav", SignalType::Path);
 			CheckRampFoundations();
 			CheckRampConstruction();
 			CheckRampPixels();

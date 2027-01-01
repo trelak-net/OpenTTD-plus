@@ -4,7 +4,31 @@
 
 OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD). It uses the original isometric map and tile-based construction tools.
 
-Try the [curve removal preview](#remove-a-curve) on the [shared tile map](docs/openttd-plus/curves/removal.sav). Use **Ctrl** with the curve tool to remove one track or **Demolition** to clear both.
+Load the [turnout sample game](docs/openttd-plus/curves/turnouts.sav). Follow Train 1 through the lower turnout. It takes the curve on one trip and the straight on the next. The electric S-curve at the top is free for construction tests.
+
+## Build a turnout on a straight track
+
+[![Train 1 takes the curved branch below an electric S-curve turnout](docs/openttd-plus/curves/turnouts.png)](docs/openttd-plus/curves/turnouts.png)
+
+1. On level ground, build a straight track from `(10, 10)` to `(22, 10)`.
+2. Select the arch on the railway toolbar and choose **90°**. Start on the straight at `(12, 10)`. Drag to `(19, 17)`.
+3. Move the pointer to the left half of the last tile. The yellow rails follow the straight before they turn away. Release to build the turnout.
+
+You can also build the curve first. Drag the straight along the approach and past the point where the curve turns away. Use the same company and rail type for both tracks. On a **45°** or **135°** curve, use the end that runs along a map axis.
+
+Place signals before the shared approach or on the separate branches. A signal drag skips the shared tiles. To change the turnout, remove any signals from the proposed common section and wait until trains and reservations clear it.
+
+### Remove and rebuild the branch
+
+Load the [practice map](docs/openttd-plus/curves/turnout-practice.sav). Train 1 is stopped in the depot.
+
+1. Select the curve tool. Hold **Ctrl** over the lower turnout. Click to remove the red curve. The yellow part of the straight stays in place.
+2. Release **Ctrl**. Select **90°** and drag from `(18, 27)` on the right to `(27, 18)` on the left. Move to the lower half of the last tile and release. Replace the signal on the curve.
+3. To keep the curve instead, use the straight track tool in removal mode and drag along the straight through the turnout. **Demolition** removes the whole curve and the straight track on each selected shared tile.
+
+| Remove the branch | Rebuild the branch |
+|---|---|
+| [![Red curve with the retained straight in yellow](docs/openttd-plus/curves/turnout-remove.png)](docs/openttd-plus/curves/turnout-remove.png) | [![Yellow 90 degree branch preview on an existing straight](docs/openttd-plus/curves/turnout-preview.png)](docs/openttd-plus/curves/turnout-preview.png) |
 
 ## Place signals on bridges and ramps
 
@@ -205,7 +229,7 @@ ctest --test-dir build -R '^rail_curves$' --output-on-failure
 
 ### Check track clearance
 
-A curve needs **10 map units (⅝ of a tile)** between its centre line and a separate track at the same level. The rule applies to all four rail types. Join tracks at their ends. When you [drag a straight towards a curve](docs/openttd-plus/curves/clearance/straight-preview.png), the tool marks the blocked piece in red.
+A curve needs **10 map units (⅝ of a tile)** between its centre line and a separate track at the same level. The rule applies to all four rail types. Tracks can meet at their ends or [share a turnout](#build-a-turnout-on-a-straight-track). When you [drag a straight towards a curve](docs/openttd-plus/curves/clearance/straight-preview.png), the tool marks the blocked piece in red.
 
 Load the [single turn](docs/openttd-plus/curves/clearance/first.sav) and select **180°**. Try the two drags below. Bend the second turn towards the first one.
 

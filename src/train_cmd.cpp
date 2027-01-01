@@ -1726,6 +1726,9 @@ static void ReverseTrainSwapVeh(Train *v, int l, int r)
 		}
 
 		std::swap(a->track, b->track);
+		const bool straight = a->flags.Test(VehicleRailFlag::StraightAtTurnout);
+		a->flags.Set(VehicleRailFlag::StraightAtTurnout, b->flags.Test(VehicleRailFlag::StraightAtTurnout));
+		b->flags.Set(VehicleRailFlag::StraightAtTurnout, straight);
 		std::swap(a->direction, b->direction);
 		std::swap(a->x_pos, b->x_pos);
 		std::swap(a->y_pos, b->y_pos);
@@ -2575,23 +2578,27 @@ void FreeTrainTrackReservation(const Train *consist)
 	UpdateSignalsInBuffer();
 }
 
-/**
- * Perform pathfinding for a train.
- *
- * @param v The train
- * @param tile The tile the train is about to enter
- * @param enterdir Diagonal direction the train is coming from
- * @param tracks Usable tracks on the new tile
- * @param[out] path_found Whether a path has been found or not.
- * @param do_track_reservation Path reservation is requested
- * @param[out] dest State and destination of the requested path
- * @param[out] final_dest Final tile of the best path found
- * @return The best track the train should follow
- */
-static Track DoTrainPathfind(const Train *v, TileIndex tile, DiagDirection enterdir, TrackBits tracks, bool &path_found, bool do_track_reservation, PBSTileInfo *dest, TileIndex *final_dest)
+/** Native track bits separate at the points, but the rails diverge earlier.
+ * Carry the route with each vehicle over the common tiles, including after
+ * the last wagon has released the points on the return trip. */
+static bool StraightAtTurnout(const Train &vehicle, TileIndex next, const Train *previous)
 {
-	if (final_dest != nullptr) *final_dest = INVALID_TILE;
-	return YapfTrainChooseTrack(v, tile, enterdir, tracks, path_found, do_track_reservation, dest, final_dest);
+	const auto *curve = GetRailCurve(next);
+	if (!curve) return false;
+	const auto turnout = curve->TurnoutAt(next);
+	if (!turnout || next == turnout->fork || !turnout->HasStraight()) return false;
+	if (vehicle.tile == turnout->fork) return vehicle.track.Test(turnout->straight);
+	if (turnout->Contains(vehicle.tile)) return vehicle.flags.Test(VehicleRailFlag::StraightAtTurnout);
+
+	const auto reserved = GetRailReservationTrackBits(turnout->fork);
+	if (reserved.Any()) return reserved.Test(turnout->straight);
+	if (previous != nullptr) return previous->flags.Test(VehicleRailFlag::StraightAtTurnout);
+
+	/* In a block without a path reservation, look ahead once for the sprite.
+	 * The regular train controller still chooses the track at the fork. */
+	bool found = false;
+	const PBSTileInfo origin{TileAddByDiagDir(turnout->fork, ReverseDiagDir(turnout->direction)), TrackEnterdirToTrackdir(turnout->straight, turnout->direction), false};
+	return YapfTrainChooseTrack(vehicle.First(), origin, GetTrackBits(turnout->fork), found, false, nullptr, nullptr) == turnout->straight;
 }
 
 /**
@@ -2599,10 +2606,9 @@ static Track DoTrainPathfind(const Train *v, TileIndex tile, DiagDirection enter
  * another reservation or a track choice.
  * @param v The train to extend the reservation for.
  * @param new_tracks Optional pointer to the track bits at the end of the reservation.
- * @param enterdir Optional pointer to the enter dir at the end of the reservation.
  * @return Information about the reservation, empty if no path could be found.
  */
-static PBSTileInfo ExtendTrainReservation(const Train *v, TrackBits *new_tracks, DiagDirection *enterdir)
+static PBSTileInfo ExtendTrainReservation(const Train *v, TrackBits *new_tracks)
 {
 	PBSTileInfo origin = FollowTrainReservation(v);
 
@@ -2640,7 +2646,6 @@ static PBSTileInfo ExtendTrainReservation(const Train *v, TrackBits *new_tracks,
 
 			/* Choice found, path valid but not okay. Save info about the choice tile as well. */
 			if (new_tracks != nullptr) *new_tracks = TrackdirBitsToTrackBits(ft.new_td_bits);
-			if (enterdir != nullptr) *enterdir = ft.exitdir;
 			return PBSTileInfo(ft.new_tile, ft.old_td, false);
 		}
 
@@ -2849,9 +2854,8 @@ static Track ChooseTrainTrack(Train *consist, TileIndex tile, DiagDirection ente
 	const Train *moving_front = consist->GetMovingFront();
 
 	PBSTileInfo   res_dest(tile, Trackdir::Invalid, false);
-	DiagDirection dest_enterdir = enterdir;
 	if (do_track_reservation) {
-		res_dest = ExtendTrainReservation(consist, &tracks, &dest_enterdir);
+		res_dest = ExtendTrainReservation(consist, &tracks);
 		if (res_dest.tile == INVALID_TILE) {
 			/* Reservation failed? */
 			if (mark_stuck) MarkTrainAsStuck(consist);
@@ -2896,7 +2900,7 @@ static Track ChooseTrainTrack(Train *consist, TileIndex tile, DiagDirection ente
 		bool      path_found = true;
 		TileIndex new_tile = res_dest.tile;
 
-		Track next_track = DoTrainPathfind(consist, new_tile, dest_enterdir, tracks, path_found, do_track_reservation, &res_dest, &final_dest);
+		Track next_track = YapfTrainChooseTrack(consist, FollowTrainReservation(consist), tracks, path_found, do_track_reservation, &res_dest, &final_dest);
 		if (new_tile == tile) best_track = next_track;
 		consist->HandlePathfindingResult(path_found);
 	}
@@ -2944,7 +2948,7 @@ static Track ChooseTrainTrack(Train *consist, TileIndex tile, DiagDirection ente
 		if (orders.SwitchToNextOrder(true)) {
 			PBSTileInfo cur_dest;
 			bool path_found;
-			DoTrainPathfind(consist, next_tile, exitdir, reachable, path_found, true, &cur_dest, nullptr);
+			YapfTrainChooseTrack(consist, FollowTrainReservation(consist), reachable, path_found, true, &cur_dest, nullptr);
 			if (cur_dest.tile != INVALID_TILE) {
 				res_dest = cur_dest;
 				if (res_dest.okay) continue;
@@ -3653,6 +3657,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 					/* Clear any track reservation when the last vehicle leaves the tile */
 					if (v->GetMovingNext() == nullptr) ClearPathReservation(v, v->tile, v->GetVehicleTrackdir());
 
+					v->flags.Set(VehicleRailFlag::StraightAtTurnout, StraightAtTurnout(*v, gp.new_tile, prev));
 					v->tile = gp.new_tile;
 
 					if (GetTileRailType(gp.new_tile) != GetTileRailType(gp.old_tile)) {

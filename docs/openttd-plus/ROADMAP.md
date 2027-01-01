@@ -12,16 +12,24 @@ Build each route with the tools on the railway toolbar. Check the preview on the
 | 4 | Track clearance | The preview and construction command check the gap to nearby tracks. All four rail types use the same minimum distance. [Examples and test maps](curves/clearance/README.md) |
 | 4.1 | Curve removal preview | Red rails show each selected curve from end to end. [Use Ctrl with the curve tool](../../README.md#remove-a-curve) to remove one curve. Demolition selects all curves on the marked tiles. [Shared tile map](curves/removal.sav) |
 | 5.1 | Straight rail ramps | Drag between whole levels. The game calculates the grade and leaves space for a route below the deck. [Place signals](../../README.md#place-signals-on-bridges-and-ramps) on either level. [Two trains on one ramp](ramps/signal-blocks.sav) |
+| 6.1 | Straight and curved branches | [Build a turnout](../../README.md#build-a-turnout-on-a-straight-track) with either track first. Follow [one train to both destinations](curves/turnouts.sav) or [remove one branch](curves/turnout-practice.sav). |
 
 ## Next steps
 
 | Stage | Feature | First playable check |
 |---|---|---|
+| 6.2 | Two curved branches | Start both curves on the same tile in the same direction. Remove one branch and run a train on the other. |
+| 6.3 | Multiple branches | Route trains to three destinations. Check reservations and signal placement on each shared section. |
 | 5.2 | Curves on slopes | Build a 90° turn with a height change of one level. Run a train in both directions. Save and reload with part of the train on the slope. |
-| 6 | Curved turnouts | Connect a branch to a curve. Send a train along each route and check conflicting reservations. |
 | 7 | Railway tunnels | Follow a train between two portals under a street. Save and reload with part of the train in a portal. |
 | 8 | Underground stations | Add a turnout and a level platform under the town. Check platform access and the return trip with two trains. |
 | 9 | Bridges and viaducts | Build an elevated route over an existing line. Check both train movements and the transitions at each end. |
+
+## Stage 6.1 · Straight and curved branches
+
+The turnout uses the existing track bits and reservations. The game identifies the common approach from the first half track with a through route. On load, it restores the curve from its endpoints and reads the through route from the map. A vehicle flag keeps each wagon on the correct track while both routes share the same tiles.
+
+The regression test builds all five shapes on all four rail types in both construction orders. It checks signal placement, track removal and demolition costs. A train visits both branches and returns to the common station. The test saves and reloads on the shared approach. With both block and path signals, a second train waits for the first train to clear the points.
 
 ## Stage 5.1 · Straight rail ramps
 

@@ -17,6 +17,9 @@
 #include "signal_type.h"
 
 enum class RailCurveShape : uint8_t;
+struct RailTurnout;
+
+CommandCost CheckRailTurnout(const RailTurnout &turnout, RailType type, bool adding_straight);
 
 CommandCost DragBridgeSignals(DoCommandFlags flags, TileIndex start, TileIndex end, TileIndex head, SignalType type, SignalVariant variant, uint8_t spacing, bool remove, uint8_t directions);
 CommandCost CmdBridgeSignals(DoCommandFlags flags, TileIndex start, TileIndex end, TileIndex head, SignalType type, SignalVariant variant, uint8_t spacing, bool remove, bool convert, bool ctrl, SignalType cycle_start, SignalType cycle_stop);

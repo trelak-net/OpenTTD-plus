@@ -611,12 +611,46 @@ static CommandCost BuildTrackPiece(DoCommandFlags flags, TileIndex tile, RailTyp
 	return cost;
 }
 
-CommandCost CmdBuildSingleRail(DoCommandFlags flags, TileIndex tile, RailType railtype, Track track, bool auto_remove_signals)
+/** Both tools must find the same uninterrupted, unoccupied approach. */
+CommandCost CheckRailTurnout(const RailTurnout &turnout, RailType type, bool adding_straight)
+{
+	for (const auto tile : TileArea(turnout.approach, turnout.fork)) {
+		const auto track = adding_straight && tile == turnout.fork ? turnout.bend : turnout.straight;
+		if (!IsPlainRailTile(tile) || GetTrackBits(tile) != track || (GetRailCurve(tile) != nullptr) != adding_straight) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+		auto result = CheckTileOwnership(tile);
+		if (result.Failed()) return result;
+		if (GetRailType(tile) != type) return CommandCost(STR_ERROR_INCOMPATIBLE_RAIL_TYPES);
+		if (HasSignals(tile)) return CommandCost(STR_ERROR_MUST_REMOVE_SIGNALS_FIRST);
+		if (GetRailReservationTrackBits(tile).Any()) return CommandCost(STR_ERROR_TRAIN_IN_THE_WAY);
+		result = EnsureNoTrainOnTrack(tile, track);
+		if (result.Failed()) return result;
+	}
+	return CommandCost();
+}
+
+static void DirtyTurnout(const RailTurnout &turnout)
+{
+	for (const auto tile : TileArea(turnout.approach, turnout.fork)) MarkTileDirtyByTile(tile);
+}
+
+static CommandCost BuildRailPiece(DoCommandFlags flags, TileIndex tile, RailType railtype, Track track, bool auto_remove_signals, TileIndex start, TileIndex end)
 {
 	if (!ValParamTrackOrientation(track)) return CMD_ERROR;
-	if (GetRailCurve(tile)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
-	if (!HasRailCurveClearance(tile, track)) return CommandCost(STR_ERROR_RAIL_CURVE_CLEARANCE);
+	if (!HasRailCurveClearance(tile, track, start, end)) return CommandCost(STR_ERROR_RAIL_CURVE_CLEARANCE);
+	if (const auto *curve = GetRailCurve(tile)) {
+		const auto turnout = curve->TurnoutAt(tile, track);
+		if (!turnout || !turnout->Contains(tile)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+		if (GetTrackBits(tile).Test(track)) return CommandCost(STR_ERROR_ALREADY_BUILT);
+		auto result = CheckRailTurnout(*turnout, railtype, true);
+		if (result.Failed()) return result;
+		if (flags.Test(DoCommandFlag::Execute)) DirtyTurnout(*turnout);
+	}
 	return BuildTrackPiece(flags, tile, railtype, track, auto_remove_signals);
+}
+
+CommandCost CmdBuildSingleRail(DoCommandFlags flags, TileIndex tile, RailType railtype, Track track, bool auto_remove_signals)
+{
+	return BuildRailPiece(flags, tile, railtype, track, auto_remove_signals, tile, tile);
 }
 
 /** Build every tile with the normal rail command. The quote checks the
@@ -628,15 +662,26 @@ CommandCost CmdBuildRailCurve(DoCommandFlags flags, TileIndex end, TileIndex sta
 	if (!curve) return CommandCost(STR_ERROR_RAIL_CURVE_END);
 	if (!FitRailCurveTracks(*curve)) return CommandCost(STR_ERROR_RAIL_CURVE_CLEARANCE);
 
+	for (const auto end_tile : {curve->start, curve->end}) {
+		const auto turnout = curve->TurnoutAt(end_tile);
+		if (!turnout || !turnout->HasStraight()) continue;
+		auto result = CheckRailTurnout(*turnout, type, false);
+		if (result.Failed()) return result;
+		if (flags.Test(DoCommandFlag::Execute)) DirtyTurnout(*turnout);
+	}
+
 	CommandCost cost(ExpensesType::Construction);
 	for (const auto &step : curve->steps) {
 		const auto t = step.tile;
 		if (GetTileZ(t) != GetTileZ(start) || GetTileSlope(t) != SLOPE_FLAT) return CommandCost(STR_ERROR_FLAT_LAND_REQUIRED);
 		if (IsTileType(t, TileType::Railway)) {
-			/* Only opposite half tracks have independent exits and reservations.
-			 * The owner and rail type belong to the whole tile. */
-			const auto *other = GetRailCurve(t);
-			if (!other || TrackOverlapsTracks(GetTrackBits(t), step.track)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+			/* Reuse the approach. Add only the diverging bit at the fork. */
+			const auto turnout = curve->TurnoutAt(t);
+			if (turnout && turnout->HasStraight()) {
+				if (t != turnout->fork) continue;
+			} else if (!GetRailCurve(t) || TrackOverlapsTracks(GetTrackBits(t), step.track)) {
+				return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+			}
 			if (GetRailType(t) != type) return CommandCost(STR_ERROR_INCOMPATIBLE_RAIL_TYPES);
 		} else if (!IsTileType(t, TileType::Clear) && !IsTileType(t, TileType::Trees)) {
 			return CommandCost(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED);
@@ -655,10 +700,18 @@ static CommandCost RemoveTrackPiece(DoCommandFlags flags, TileIndex tile, Track 
  * Its first tile always carries a full track and identifies just this curve. */
 static CommandCost RemoveRailCurve(DoCommandFlags flags, TileIndex tile, const RailCurve &curve)
 {
-	if (const auto *area = FindClearedObject(curve.start); area != nullptr && area->first_tile != tile) return CommandCost();
+	for (const auto &area : _cleared_object_areas) {
+		if (area.rail_curve == curve.start && area.first_tile != tile) return CommandCost();
+	}
 	CommandCost cost(ExpensesType::Construction);
 	for (const auto &step : curve.steps) {
 		if (GetRailReservationTrackBits(step.tile).Test(step.track)) return CommandCost(STR_ERROR_TRAIN_IN_THE_WAY);
+		const Track straight = GetStraightOnCurve(step.tile);
+		if (straight != Track::Invalid) {
+			if (GetRailReservationTrackBits(step.tile).Any()) return CommandCost(STR_ERROR_TRAIN_IN_THE_WAY);
+			if (flags.Test(DoCommandFlag::Execute)) MarkTileDirtyByTile(step.tile);
+			if (step.track == straight) continue;
+		}
 		auto result = RemoveTrackPiece(flags, step.tile, step.track);
 		if (result.Failed()) return result;
 		cost.AddCost(std::move(result));
@@ -666,8 +719,11 @@ static CommandCost RemoveRailCurve(DoCommandFlags flags, TileIndex tile, const R
 	if (flags.Test(DoCommandFlag::Execute)) {
 		ForgetRailCurve(curve);
 	} else {
+		/* Keep the route marker separate from the tiles that become empty.
+		 * Demolition may still need to clear the straight on those tiles. */
+		_cleared_object_areas.emplace_back(tile, TileArea{}, curve.start);
 		for (const auto &step : curve.steps) {
-			if (GetRailCurveLocations(step.tile).size() == 1) _cleared_object_areas.emplace_back(tile, TileArea(step.tile, 1, 1));
+			if (GetTrackBits(step.tile) == step.track && GetStraightOnCurve(step.tile) == Track::Invalid) _cleared_object_areas.emplace_back(tile, TileArea(step.tile, 1, 1));
 		}
 	}
 	return cost;
@@ -689,6 +745,14 @@ CommandCost CmdRemoveSingleRail(DoCommandFlags flags, TileIndex tile, Track trac
 		} else {
 			return RemoveRailCurve(flags, tile, *curve);
 		}
+	} else if (const auto *line = GetRailCurve(tile); line && GetStraightOnCurve(tile) == track) {
+		const auto turnout = line->TurnoutAt(tile);
+		if (!flags.Test(DoCommandFlag::Bankrupt)) {
+			for (const auto t : TileArea(turnout->approach, turnout->fork)) {
+				if (GetRailReservationTrackBits(t).Any()) return CommandCost(STR_ERROR_TRAIN_IN_THE_WAY);
+			}
+		}
+		if (flags.Test(DoCommandFlag::Execute)) DirtyTurnout(*turnout);
 	}
 	return RemoveTrackPiece(flags, tile, track);
 }
@@ -976,10 +1040,33 @@ static CommandCost CmdRailTrackHelper(DoCommandFlags flags, TileIndex tile, Tile
 	CommandCost ret = ValidateAutoDrag(&trackdir, tile, end_tile);
 	if (ret.Failed()) return ret;
 
+	/* Check the points before either drag direction can build a disconnected
+	 * piece next to the curve. Remember the common rails before a reverse
+	 * removal drag removes the straight bit that identifies the turnout. */
+	std::set<TileIndex> retained;
+	if (!_rail_curves.empty() && IsDiagonalTrack(track)) {
+		for (const auto t : TileArea(tile, end_tile)) {
+			const auto *curve = GetRailCurve(t);
+			if (!curve) continue;
+			const auto turnout = curve->TurnoutAt(t, track);
+			if (!turnout || !turnout->Contains(t)) continue;
+			if (remove && turnout->HasStraight() && t != turnout->fork) retained.insert(t);
+			if (!remove && t == turnout->fork && !turnout->HasStraight()) {
+				ret = CheckRailTurnout(*turnout, railtype, true);
+				if (ret.Failed()) return ret;
+			}
+		}
+	}
+
 	bool had_success = false;
 	CommandCost last_error = CMD_ERROR;
+	const auto start_tile = tile;
 	for (;;) {
-		ret = remove ? Command<Commands::RemoveRail>::Do(flags, tile, TrackdirToTrack(trackdir)) : Command<Commands::BuildRail>::Do(flags, tile, railtype, TrackdirToTrack(trackdir), auto_remove_signals);
+		if (remove) {
+			ret = retained.contains(tile) ? CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK) : Command<Commands::RemoveRail>::Do(flags, tile, TrackdirToTrack(trackdir));
+		} else {
+			ret = BuildRailPiece(flags, tile, railtype, TrackdirToTrack(trackdir), auto_remove_signals, start_tile, end_tile);
+		}
 		if (!remove && !fail_on_obstacle && last_error.GetErrorMessage() == STR_ERROR_ALREADY_BUILT) had_success = true;
 
 		if (ret.Failed()) {
@@ -1168,7 +1255,7 @@ CommandCost CmdBuildSingleSignal(DoCommandFlags flags, TileIndex tile, Track tra
 	if (ret.Failed()) return ret;
 
 	/* See if this is a valid track combination for signals (no overlap) */
-	if (TracksOverlap(GetTrackBits(tile))) return CommandCost(STR_ERROR_NO_SUITABLE_RAILROAD_TRACK);
+	if (TracksOverlap(GetTrackBits(tile)) || GetStraightOnCurve(tile) != Track::Invalid) return CommandCost(STR_ERROR_NO_SUITABLE_RAILROAD_TRACK);
 
 	/* In case we don't want to change an existing signal, return without error. */
 	if (skip_existing_signals && HasSignalOnTrack(tile, track)) return CommandCost();
@@ -1951,6 +2038,13 @@ static CommandCost ClearTile_Rail(TileIndex tile, DoCommandFlags flags)
 			bool water_ground = (GetRailGroundType(tile) == RailGroundType::HalfTileWater && IsSlopeWithOneCornerRaised(tileh));
 
 			const size_t previous = _cleared_object_areas.size();
+			if (const auto straight = GetStraightOnCurve(tile); straight != Track::Invalid && !flags.Test(DoCommandFlag::Bankrupt)) {
+				/* Remove the curve first while the fork still identifies the stem. */
+				auto result = RemoveRailCurve(flags, tile, *GetRailCurve(tile));
+				if (result.Succeeded()) result.AddCost(RemoveTrackPiece(flags, tile, straight));
+				if (result.Failed()) _cleared_object_areas.resize(previous);
+				return result;
+			}
 			for (Track track : GetTrackBits(tile)) {
 				CommandCost ret = Command<Commands::RemoveRail>::Do(flags, tile, track);
 				if (ret.Failed()) {
@@ -2668,13 +2762,15 @@ static void DrawTile_Rail(TileInfo *ti)
 	if (IsPlainRail(ti->tile)) {
 		TrackBits rails = GetTrackBits(ti->tile);
 
-		if (const auto curves = GetRailCurveLocations(ti->tile); !curves.empty()) {
+		const auto curves = GetRailCurveLocations(ti->tile);
+		const auto straight = GetStraightOnCurve(ti->tile);
+		if (!curves.empty() && straight == Track::Invalid) {
 			DrawClearLandTile(ti, 3);
 			if (HasSignals(ti->tile)) {
 				for (const auto &location : curves) DrawCurveSignals(ti->tile, rti, location);
 			}
 		} else {
-			DrawTrackBits(ti, rails);
+			DrawTrackBits(ti, straight == Track::Invalid ? rails : TrackBits{straight});
 			if (_display_opt.Test(DisplayOption::FullDetail)) DrawTrackDetails(ti, rti, pal);
 			if (HasRailCatenaryDrawn(GetRailType(ti->tile))) DrawRailCatenary(ti);
 			if (HasSignals(ti->tile)) DrawSignals(ti->tile, rails, rti);

@@ -156,6 +156,15 @@ bool NearTrack(TrackBits bits, int dx, int dy, int radius)
 	return bits.Test(Track::Lower) && near(v, u - TILE / 2);
 }
 
+/** Only the straight part of a turnout has a conventional sprite. */
+TrackBits ConventionalTracks(TileIndex tile)
+{
+	if (!IsPlainRailTile(tile)) return {};
+	if (!GetRailCurve(tile)) return GetTrackBits(tile);
+	const auto track = GetStraightOnCurve(tile);
+	return track == Track::Invalid ? TrackBits{} : TrackBits{track};
+}
+
 /** Keep the existing sleepers and running rails visible under a diverging curve. */
 bool OnConventionalTrack(int sx, int sy, int z)
 {
@@ -163,8 +172,8 @@ bool OnConventionalTrack(int sx, int sy, int z)
 	const int y = (2 * (sy + z) + sx) / (4 * UNIT);
 	if (x < 0 || y < 0 || x >= static_cast<int>(Map::SizeX() * TILE_SIZE) || y >= static_cast<int>(Map::SizeY() * TILE_SIZE)) return false;
 	const auto tile = TileVirtXY(x, y);
-	if (GetRailCurve(tile) || !IsPlainRailTile(tile) || GetTilePixelZ(tile) * UNIT != z) return false;
-	return NearTrack(GetTrackBits(tile), x % TILE - TILE / 2, y % TILE - TILE / 2, 3);
+	if (GetTilePixelZ(tile) * UNIT != z) return false;
+	return NearTrack(ConventionalTracks(tile), x % TILE - TILE / 2, y % TILE - TILE / 2, 3);
 }
 
 /** On a half track the tile edge is diagonal to the running surface.
@@ -222,7 +231,7 @@ struct FenceClearance {
 				const auto tile = TileXY(tx, ty);
 				if (GetTilePixelZ(tile) != p.z) continue;
 				const int dx = x - (tx * TILE + TILE / 2), dy = y - (ty * TILE + TILE / 2);
-				if (IsPlainRailTile(tile) && !GetRailCurve(tile) && NearTrack(GetTrackBits(tile), dx, dy, radius)) return false;
+				if (NearTrack(ConventionalTracks(tile), dx, dy, radius)) return false;
 				if (auto it = this->tracks.find(tile); it != this->tracks.end()) {
 					for (const Point &q : it->second) {
 						if ((x - q.x) * (x - q.x) + (y - q.y) * (y - q.y) <= radius * radius) return false;
@@ -422,11 +431,11 @@ struct CurvePainter {
 
 	/** Sample across the bed between the two perpendiculars at the ends of the chord.
 	 * Inverse isometric projection gives the along-track and lateral distances in world units. */
-	void Track(const Section &a, const Section &b, RailType type, const CurveBounds &bounds, size_t sample, std::vector<RailPixel> &rails, const uint8_t *remap) const
+	void Track(const Section &a, const Section &b, RailType type, const CurveBounds &bounds, size_t sample, std::vector<RailPixel> &rails, const uint8_t *remap, bool retained = false) const
 	{
 		const Surface surface{type, bounds.origin, a.normal, b.normal};
 		const size_t remaining = bounds.length - sample;
-		const bool high_entry = sample == 0 && bounds.high_entry;
+		const bool high_entry = !retained && sample == 0 && bounds.high_entry;
 		const Point p = a.Pixel(), q = b.Pixel();
 		const int left = std::min(p.x, q.x) - 11, top = std::min(p.y, q.y) - 6;
 		for (int y = top - (top & (this->step - 1)); y <= std::max(p.y, q.y) + 6; y += this->step) {
@@ -440,7 +449,7 @@ struct CurvePainter {
 				const int u = ax * a.normal.y - ay * a.normal.x;
 				const int v = by * b.normal.x - bx * b.normal.y;
 				if (u < 0 || (high_entry && u == 0) || (v <= 0 && remaining > 2)) continue;
-				if (remaining <= TILE / 2 && !bounds.Contains(sx, sy + a.z)) continue;
+				if (!retained && remaining <= TILE / 2 && !bounds.Contains(sx, sy + a.z)) continue;
 				const int da = ax * a.normal.x + ay * a.normal.y;
 				const int db = bx * b.normal.x + by * b.normal.y;
 				const int along = std::max(u, 0);
@@ -448,6 +457,10 @@ struct CurvePainter {
 				const double d = (da + t * (db - da)) / (4 * UNIT * UNIT);
 				if (std::abs(d) > 3.65) continue;
 				const bool highlight = surface.Highlight(d);
+				if (retained) {
+					if (highlight) rails.push_back({{x, y}, PC_LIGHT_YELLOW});
+					continue;
+				}
 				if (!highlight && OnConventionalTrack(sx, sy, a.z)) continue;
 				const auto shade = surface.Sample(x, y + a.z / UNIT, d);
 				if (shade == 0) continue;
@@ -684,6 +697,22 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 		/* Tint only the running surfaces of this route, even on a shared tile. */
 		if (remove) {
 			for (size_t i = first_rail; i < rails.size(); ++i) rails[i].colour = PC_RED;
+			/* Ctrl removes only the branch. Draw the retained running surfaces
+			 * last so coincident pixels on the approach stay yellow. */
+			if (_thd.place_mode & HT_CURVE) {
+				for (const auto &part : line.steps) {
+					const auto track = GetStraightOnCurve(part.tile);
+					if (track == Track::Invalid) continue;
+					const int x = TileX(part.tile) * TILE, y = TileY(part.tile) * TILE;
+					const int dx = track == Track::X ? TILE / 2 : 0, dy = TILE / 2 - dx;
+					auto edge = [&](int sign) {
+						return Section(CurvePoint{(x + TILE / 2 + sign * dx) * UNIT, (y + TILE / 2 + sign * dy) * UNIT,
+							GetTilePixelZ(part.tile), track == Track::X ? 0 : 256});
+					};
+					const auto a = edge(-1), b = edge(1);
+					if (painter.clip.Contains(a.Pixel())) painter.Track(a, b, GetRailType(part.tile), bounds, 0, rails, nullptr, true);
+				}
+			}
 		}
 	}
 	for (const auto &[p, q, owner, post, last] : fences) {
