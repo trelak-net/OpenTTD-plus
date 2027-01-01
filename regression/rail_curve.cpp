@@ -300,6 +300,9 @@ static void CheckCurveRemoval()
 	Require(shared != steps.end(), "Missing shared S-curve tile");
 	const auto tile = shared->tile;
 	const std::set<TileIndex> both{a, b};
+	for (const auto &route : GetRailCurveLocations(tile)) {
+		Require(GetRailDragCurves(tile, tile, route.step->track) == std::set{route.curve->start}, "Rail tool selected both parallel curves");
+	}
 	auto *toolbar = ShowBuildRailToolbar(RAILTYPE_RAIL);
 	toolbar->OnClick({}, WID_RAT_CURVE, 1);
 	auto *picker = FindWindowById(WindowClass::BuildRailCurve, TransportType::Rail);
@@ -558,6 +561,49 @@ static void CheckClearance()
 	Require(_rail_curves.empty() && Company::Get(_current_company)->infrastructure.rail == original, "Clearance accounting");
 }
 
+/** Switch rail tools without moving the pointer off the shared approach. */
+static void CheckTurnoutRemovalPreview()
+{
+	FlatWorld(2024);
+	const auto first = TileXY(24, 24), last = TileXY(33, 24);
+	Require(Command<Commands::BuildRailLong>::Post(last, first, RAILTYPE_RAIL, Track::X, false, true), "Turnout preview straight");
+	Require(Command<Commands::BuildRailCurve>::Post(TileXY(30, 30), first, RAILTYPE_RAIL, true, RailCurveShape::Arc90), "Turnout preview curve");
+	auto *toolbar = ShowBuildRailToolbar(RAILTYPE_RAIL);
+	auto &vp = *GetMainWindow()->viewport;
+	AutoRestoreBackup left(vp.virtual_left);
+	AutoRestoreBackup top(vp.virtual_top);
+	AutoRestoreBackup cursor(_cursor.pos, Point{320, 400});
+	AutoRestoreBackup input(_input_pressed, ControlInputs{});
+	auto hover = [&](TileIndex tile) {
+		const auto pos = RemapCoords(TileX(tile) * TILE_SIZE + 4, TileY(tile) * TILE_SIZE + 8, GetTilePixelZ(tile));
+		vp.virtual_left = pos.x - ScaleByZoom(_cursor.pos.x - vp.left, vp.zoom);
+		vp.virtual_top = pos.y - ScaleByZoom(_cursor.pos.y - vp.top, vp.zoom);
+		UpdateTileSelection();
+	};
+	toolbar->OnClick({}, WID_RAT_AUTORAIL, 1);
+	hover(first);
+	Require(_thd.removal_curves.empty(), "Autorail selected a curve in construction mode");
+	_input_pressed.Set(ControlInput::Ctrl);
+	HandleCtrlChanged();
+	UpdateTileSelection();
+	Require(_thd.removal_curves == std::set{first}, "Ctrl missed the turnout under Autorail");
+	hover(last);
+	Require(_thd.removal_curves.empty(), "Preview followed the straight past the turnout");
+	toolbar->OnClick({}, WID_RAT_BUILD_X, 1);
+	hover(first);
+	Require(_thd.removal_curves == std::set{first}, "Straight tool missed the shared approach");
+	toolbar->OnPlaceObject({}, last);
+	toolbar->OnPlaceDrag(VPM_FIX_Y | VPM_RAILDIRS, DDSP_PLACE_RAIL, {24 * TILE_SIZE, 24 * TILE_SIZE});
+	UpdateTileSelection();
+	Require(_thd.removal_curves == std::set{first}, "Reverse drag lost the curve");
+	_input_pressed.Reset(ControlInput::Ctrl);
+	HandleCtrlChanged();
+	UpdateTileSelection();
+	Require(_thd.removal_curves.empty(), "Ctrl release left a red curve");
+	ResetObjectToPlace();
+	toolbar->Close();
+}
+
 /** Build from either end. The common approach is charged once and is
  * retained by the curve tool. Demolition also clears the selected tile. */
 static void CheckTurnoutConstruction()
@@ -591,6 +637,10 @@ static void CheckTurnoutConstruction()
 				UnreserveTrack(first, track);
 				Require(build(), "Add curve to straight");
 				Require(GetTrackBits(fork) == (TrackBits{track} | bend), "Missing native switch");
+				Require(GetRailDragCurves(first, last, track) == std::set{curve->start}, "Forward turnout preview");
+				Require(GetRailDragCurves(last, first, track) == std::set{curve->start}, "Reverse turnout preview");
+				Require(GetRailDragCurves(fork, fork, track) == std::set{curve->start}, "Straight over the points");
+				Require(GetRailDragCurves(last, last, track).empty(), "Unrelated straight selected curve");
 				for (auto t : TileArea(first, fork)) {
 					Require(GetStraightOnCurve(t) == track && !BuildSignal(t, track, SignalType::Path, SignalVariant::Electric), "Signal on shared approach");
 				}
@@ -944,6 +994,33 @@ static void CheckTrackPixels(TileIndex start, TileIndex tile, RailType type)
 	}
 }
 
+/** The retained straight must never cover a red running surface. */
+static void CheckTurnoutPixels(TileIndex start)
+{
+	const auto origin = RemapCoords(TileX(start) * TILE_SIZE, TileY(start) * TILE_SIZE, GetTilePixelZ(start));
+	Viewport vp{};
+	AutoRestoreBackup wires(_settings_game.vehicle.disable_elrails, true);
+	AutoRestoreBackup removal(_thd.removal_curves, std::set{start});
+	AutoRestoreBackup mode(_thd.place_mode);
+	for (auto zoom : {ZoomLevel::Normal, ZoomLevel::In2x, ZoomLevel::In4x}) {
+		constexpr int width = 288, height = 272, base = ZOOM_BASE;
+		const int scale = UnScaleByZoom(ZOOM_BASE, zoom);
+		const int stride = width * scale;
+		std::vector<uint8_t> rails(static_cast<size_t>(stride) * height * scale), curve(rails.size());
+		AutoRestoreBackup pitch(_screen.pitch, stride);
+		DrawPixelInfo dpi{rails.data(), origin.x - 144 * base, origin.y - 16 * base, width * base, height * base, stride, zoom};
+		AutoRestoreBackup current(_cur_dpi, &dpi);
+		_thd.place_mode = HT_RAIL;
+		DrawRailCurves({start}, vp);
+		_thd.place_mode = HT_RECT | HT_CURVE;
+		dpi.dst_ptr = curve.data();
+		DrawRailCurves({start}, vp);
+		Require(std::ranges::count(rails, PC_RED.p) > 100L * scale * scale, "Missing red turnout preview");
+		Require(std::ranges::count(curve, PC_LIGHT_YELLOW.p) > 0, "Missing retained straight");
+		Require(std::ranges::equal(rails, curve, [](uint8_t a, uint8_t b) { return a != PC_RED.p || b == PC_RED.p; }), "Straight obscured the red curve");
+	}
+}
+
 static void CheckTangentPixels()
 {
 	GfxClearSpriteCache();
@@ -955,7 +1032,10 @@ static void CheckTangentPixels()
 			Require(Command<Commands::BuildRailCurve>::Post(end, start, type, side, RailCurveShape::Arc90), "Tangent curve");
 			CheckTrackPixels(start, start, type);
 			CheckTrackPixels(start, end, type);
-			Require(Command<Commands::ClearArea>::Post(start, start, false), "Clear tangent curve");
+			const auto last = side ? TileXY(30, 24) : TileXY(24, 30);
+			Require(Command<Commands::BuildRailLong>::Post(last, start, type, side ? Track::X : Track::Y, false, true), "Build turnout for pixel comparison");
+			CheckTurnoutPixels(start);
+			Require(Command<Commands::ClearArea>::Post(start, last, false), "Clear tangent curve and straight");
 		}
 		for (auto exit : {TileXY(31, 27), TileXY(31, 21)}) {
 			Require(Command<Commands::BuildRailCurve>::Post(exit, start, type, true, RailCurveShape::Arc45), "Half track tangent");
@@ -1558,6 +1638,7 @@ struct CurveDriver : VideoDriver_Null {
 		try {
 			CheckCurvePicker();
 			CheckCurveRemoval();
+			CheckTurnoutRemovalPreview();
 			CheckTurnoutConstruction();
 			CheckTurnoutTrips(path + ".turnout.sav", SignalType::Block);
 			CheckTurnoutTrips(path + ".turnout-path.sav", SignalType::Path);

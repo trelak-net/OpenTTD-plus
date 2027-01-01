@@ -22,13 +22,22 @@ Place signals before the shared approach or on the separate branches. A signal d
 
 Load the [practice map](docs/openttd-plus/curves/turnout-practice.sav). Train 1 is stopped in the depot.
 
-1. Select the curve tool. Hold **Ctrl** over the lower turnout. Click to remove the red curve. The yellow part of the straight stays in place.
+1. Select the curve tool. Hold **Ctrl** over the lower turnout. Red rails show the full curve, including the shared approach. Yellow rails show where the straight separates from the curve. Click to remove the curve and keep the straight.
 2. Release **Ctrl**. Select **90°** and drag from `(18, 27)` on the right to `(27, 18)` on the left. Move to the lower half of the last tile and release. Replace the signal on the curve.
 3. To keep the curve instead, use the straight track tool in removal mode and drag along the straight through the turnout. **Demolition** removes the whole curve and the straight track on each selected shared tile.
 
 | Remove the branch | Rebuild the branch |
 |---|---|
 | [![Red curve with the retained straight in yellow](docs/openttd-plus/curves/turnout-remove.png)](docs/openttd-plus/curves/turnout-remove.png) | [![Yellow 90 degree branch preview on an existing straight](docs/openttd-plus/curves/turnout-preview.png)](docs/openttd-plus/curves/turnout-preview.png) |
+
+### Preview a turnout with Ctrl
+
+On the [practice map](docs/openttd-plus/curves/turnout-practice.sav), hold **Ctrl** and point at the shared approach. The red highlight follows the entire curve. Move along the straight past the points to clear the curve highlight.
+
+| Autorail | Straight track tool |
+|---|---|
+| [![Ctrl over the shared approach highlights the entire curve](docs/openttd-plus/curves/turnout-autorail.png)](docs/openttd-plus/curves/turnout-autorail.png) | [![A drag along the straight highlights the selected track and the connected curve](docs/openttd-plus/curves/turnout-drag.png)](docs/openttd-plus/curves/turnout-drag.png) |
+| Click the shared approach to remove the curve. The straight stays in place. | Drag along the straight through the points. The preview also shows the connected curve. The curve stays in place. |
 
 ## Place signals on bridges and ramps
 

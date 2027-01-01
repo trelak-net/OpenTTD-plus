@@ -663,10 +663,26 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 	for (auto id : ids) {
 		const auto &line = _rail_curves.at(id);
 		const bool remove = _thd.removal_curves.contains(id);
-		const size_t first_rail = rails.size();
 		const auto &path = line.path;
 		QueueCatenary(line, painter.clip);
 		const CurveBounds bounds(line);
+		/* Mark the retained straight first. The curve has priority on every
+		 * shared pixel, including the tangent at the end of the approach. */
+		if (remove && (_thd.place_mode & HT_CURVE) && zoom <= ZoomLevel::Detail) {
+			for (const auto &part : line.steps) {
+				const auto track = GetStraightOnCurve(part.tile);
+				if (track == Track::Invalid) continue;
+				const int x = TileX(part.tile) * TILE, y = TileY(part.tile) * TILE;
+				const int dx = track == Track::X ? TILE / 2 : 0, dy = TILE / 2 - dx;
+				auto edge = [&](int sign) {
+					return Section(CurvePoint{(x + TILE / 2 + sign * dx) * UNIT, (y + TILE / 2 + sign * dy) * UNIT,
+						GetTilePixelZ(part.tile), track == Track::X ? 0 : 256});
+				};
+				const auto a = edge(-1), b = edge(1);
+				if (painter.clip.Contains(a.Pixel())) painter.Track(a, b, GetRailType(part.tile), bounds, 0, rails, nullptr, true);
+			}
+		}
+		const size_t first_rail = rails.size();
 		size_t step = 0;
 		for (size_t i = 0; i + 1 < path.size(); i += 2) {
 			const auto &p = path[i];
@@ -697,22 +713,6 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 		/* Tint only the running surfaces of this route, even on a shared tile. */
 		if (remove) {
 			for (size_t i = first_rail; i < rails.size(); ++i) rails[i].colour = PC_RED;
-			/* Ctrl removes only the branch. Draw the retained running surfaces
-			 * last so coincident pixels on the approach stay yellow. */
-			if (_thd.place_mode & HT_CURVE) {
-				for (const auto &part : line.steps) {
-					const auto track = GetStraightOnCurve(part.tile);
-					if (track == Track::Invalid) continue;
-					const int x = TileX(part.tile) * TILE, y = TileY(part.tile) * TILE;
-					const int dx = track == Track::X ? TILE / 2 : 0, dy = TILE / 2 - dx;
-					auto edge = [&](int sign) {
-						return Section(CurvePoint{(x + TILE / 2 + sign * dx) * UNIT, (y + TILE / 2 + sign * dy) * UNIT,
-							GetTilePixelZ(part.tile), track == Track::X ? 0 : 256});
-					};
-					const auto a = edge(-1), b = edge(1);
-					if (painter.clip.Contains(a.Pixel())) painter.Track(a, b, GetRailType(part.tile), bounds, 0, rails, nullptr, true);
-				}
-			}
 		}
 	}
 	for (const auto &[p, q, owner, post, last] : fences) {

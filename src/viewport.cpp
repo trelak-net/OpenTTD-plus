@@ -2906,12 +2906,17 @@ void TileHighlightData::SetRemovalCurves(std::set<TileIndex> curves)
 	this->removal_curves = std::move(curves);
 }
 
-/** Match the curve picker for rail removal and the full footprint for demolition. */
-static std::set<TileIndex> GetRemovalCurves(Point pt, bool diagonal)
+/** Select curves by track for rail tools and by footprint for demolition. */
+static std::set<TileIndex> GetRemovalCurves(Point pt, HighLightStyle style, bool diagonal)
 {
-	if (pt.x == -1 || !(_thd.place_mode & (HT_CURVE | HT_DEMOLISH)) || _rail_curves.empty()) return {};
+	if (pt.x == -1 || _rail_curves.empty()) return {};
 	const bool dragging = (_thd.place_mode & HT_DRAG_MASK) == HT_SPECIAL;
 	const auto end = TileVirtXY(pt.x, pt.y);
+	const auto start = dragging ? TileVirtXY(_thd.selstart.x, _thd.selstart.y) : end;
+	if (_thd.make_square_red && (style & (HT_LINE | HT_RAIL)) && (!dragging || _thd.select_proc == DDSP_PLACE_RAIL)) {
+		return GetRailDragCurves(start, end, static_cast<Track>(style & HT_DIR_MASK));
+	}
+	if (!(_thd.place_mode & (HT_CURVE | HT_DEMOLISH))) return {};
 	const Point fraction{pt.x & static_cast<int>(TILE_UNIT_MASK), pt.y & static_cast<int>(TILE_UNIT_MASK)};
 	if (_thd.place_mode & HT_CURVE) {
 		if (dragging || !_thd.make_square_red) return {};
@@ -2924,7 +2929,6 @@ static std::set<TileIndex> GetRemovalCurves(Point pt, bool diagonal)
 	 * over the ground beneath it. Never follow a curve to another tile
 	 * to collect more routes outside the selection. */
 	std::set<TileIndex> curves;
-	const auto start = dragging ? TileVirtXY(_thd.selstart.x, _thd.selstart.y) : end;
 	for (const auto tile : CreateOrthoDiagonalArea(end, start, diagonal)) {
 		const auto routes = GetRailCurveLocations(tile);
 		if (routes.empty() || GetRailRampHead(tile) != INVALID_TILE) continue;
@@ -3030,7 +3034,7 @@ void UpdateTileSelection()
 		}
 	}
 
-	_thd.SetRemovalCurves(GetRemovalCurves(pt, new_diagonal));
+	_thd.SetRemovalCurves(GetRemovalCurves(pt, new_drawstyle, new_diagonal));
 
 	/* The cursor can switch levels without leaving the ground tile. */
 	const bool signal_changed = signal_target != _signal_target;

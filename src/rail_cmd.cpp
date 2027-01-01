@@ -1016,6 +1016,30 @@ static CommandCost ValidateAutoDrag(Trackdir *trackdir, TileIndex start, TileInd
 	return CommandCost();
 }
 
+/** The command and its preview must alternate the same half tracks. */
+static void AdvanceRailDrag(TileIndex &tile, Trackdir &trackdir)
+{
+	tile += ToTileIndexDiff(_trackdelta[trackdir]);
+	if (!IsDiagonalTrackdir(trackdir)) trackdir = GetOtherTrackdir(trackdir);
+}
+
+/** Follow the selected track through a turnout. Ignore other tracks on
+ * parallel tiles and tiles inside the bounding box but outside the drag. */
+std::set<TileIndex> GetRailDragCurves(TileIndex start, TileIndex end, Track track)
+{
+	if (!IsValidTrack(track) || start >= Map::Size() || end >= Map::Size()) return {};
+	auto trackdir = TrackToTrackdir(track);
+	if (ValidateAutoDrag(&trackdir, start, end).Failed()) return {};
+	std::set<TileIndex> curves;
+	for (auto tile = start;; AdvanceRailDrag(tile, trackdir)) {
+		const auto piece = TrackdirToTrack(trackdir);
+		for (const auto &location : GetRailCurveLocations(tile)) {
+			if (location.step->track == piece || GetStraightOnCurve(tile) == piece) curves.insert(location.curve->start);
+		}
+		if (tile == end) return curves;
+	}
+}
+
 /**
  * Build or remove a stretch of railroad tracks.
  * @param flags operation to perform
@@ -1085,10 +1109,7 @@ static CommandCost CmdRailTrackHelper(DoCommandFlags flags, TileIndex tile, Tile
 
 		if (tile == end_tile) break;
 
-		tile += ToTileIndexDiff(_trackdelta[trackdir]);
-
-		/* toggle railbit for the non-diagonal tracks */
-		if (!IsDiagonalTrackdir(trackdir)) trackdir = GetOtherTrackdir(trackdir);
+		AdvanceRailDrag(tile, trackdir);
 	}
 
 	if (had_success) return total_cost;
