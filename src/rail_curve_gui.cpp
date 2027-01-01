@@ -487,6 +487,23 @@ struct CurvePainter {
 		for (int j = 0; j < 6; ++j) this->Pixel(foot.x, foot.y - 5 + j, GetColourGradient(colour, static_cast<Shade>(j + 1)));
 	}
 
+	/** Continue a visible panel back to the common post at the original spacing. */
+	void ExtendFence(const RailCurve &curve, int side, int i, int step, int distance, Point join) const
+	{
+		const auto &path = curve.path;
+		auto end = Section(step < 0 ? path[std::min<size_t>(i + 2, path.size() - 1)] : path[i]).Fence(side);
+		for (; distance > 2; distance -= 2) {
+			i -= step;
+			const auto *post = FencePost(path, i);
+			if (!post) continue;
+			const auto foot = Section(*post).Fence(side);
+			this->Fence(end, foot);
+			this->Post(foot, GetTileOwner(curve.start));
+			end = foot;
+		}
+		this->Fence(end, join);
+	}
+
 	/** Sample across the bed between the two perpendiculars at the ends of the chord.
 	 * Inverse isometric projection gives the along-track and lateral distances in world units. */
 	void Track(const Section &a, const Section &b, RailType type, const CurveBounds &bounds, size_t sample, std::vector<RailPixel> &rails, const uint8_t *remap, RailHighlight mode = {}) const
@@ -545,6 +562,33 @@ struct CurvePainter {
 	}
 };
 
+/** Follow the inner fence of a bend that starts immediately past the points.
+ * Find the first visible panel in the same two-sample steps as the painter. */
+bool DrawExitFence(const RailTurnout &turnout, const FenceClearance &clearance, const CurvePainter &painter, Point join, int distance)
+{
+	const auto tile = AddTileIndexDiffCWrap(turnout.fork, TileIndexDiffCByDiagDir(turnout.direction));
+	const auto *curve = GetRailCurve(tile, turnout.straight);
+	if (!curve) return false;
+	const auto turn = curve->TurnoutAt(tile);
+	if (!turn || turn->approach != tile || turn->direction != turnout.direction || turn->bend == turnout.bend || turn->HasStraight()) return false;
+
+	const auto &path = curve->path;
+	const bool reverse = tile == curve->end;
+	const auto across = TileIndexDiffCByDiagDir(TurnoutExit(turnout));
+	const auto normal = (reverse ? path.back() : path.front()).Normal();
+	const int side = normal.x * across.x + normal.y * across.y > 0 ? 1 : -1;
+	const int last = (static_cast<int>(path.size()) - 2) & ~1;
+	const int step = reverse ? -2 : 2;
+	for (int i = reverse ? last : 0; i >= 0 && i <= last; i += step) {
+		const int along = reverse ? last - i : i;
+		if (along > distance + TILE) break;
+		if (!clearance.Clear(path[i], side)) continue;
+		painter.ExtendFence(*curve, side, i, step, along - distance, join);
+		return true;
+	}
+	return false;
+}
+
 /** Join the two inner fences at the first point where both fit between the tracks. */
 void DrawTurnoutFence(const RailCurve &line, bool reverse, const FenceClearance &clearance, const CurvePainter &painter)
 {
@@ -587,7 +631,6 @@ void DrawTurnoutFence(const RailCurve &line, bool reverse, const FenceClearance 
 		if (offset > (TILE + FENCE_OFFSET) * UNIT) return; // A different track blocks the neighbouring row.
 		if (corner < 0) {
 			corner = RoundDivSU(dx * forward.x + dy * forward.y, UNIT);
-			if (corner > stop) return;
 			first = i;
 		}
 		if (!clearance.Clear(p, side)) continue;
@@ -599,18 +642,9 @@ void DrawTurnoutFence(const RailCurve &line, bool reverse, const FenceClearance 
 			return Section(point).Fence(-side);
 		};
 		const auto join = straight(corner);
-		auto end = Section(reverse ? path[std::min<size_t>(i + 2, path.size() - 1)] : p).Fence(side);
-		/* Continue the existing panel spacing on both sides of the common post. */
-		for (int j = i; std::abs(j - first) > 2; j -= step) {
-			const auto *post = FencePost(path, j - step);
-			if (post == nullptr) continue;
-			const auto foot = Section(*post).Fence(side);
-			painter.Fence(end, foot);
-			painter.Post(foot, owner);
-			end = foot;
-		}
-		painter.Fence(end, join);
-		painter.Fence(straight(stop), join);
+		if (corner > stop && !DrawExitFence(*turnout, clearance, painter, join, corner - stop)) return;
+		painter.ExtendFence(line, side, i, step, std::abs(i - first), join);
+		if (corner <= stop) painter.Fence(straight(stop), join);
 		painter.Post(join, owner);
 		for (int d = stop; d > corner + 2; d -= 4) painter.Post(straight(d), owner);
 		return;

@@ -36,6 +36,12 @@ The straight branch can turn away from the curve on the first tile past the poin
 |---|---|
 | [![White rails at the end of the straight branch](docs/openttd-plus/curves/turnout-exit-preview.png)](docs/openttd-plus/curves/turnout-exit-preview.png) | [![The straight branch turns left on the screen as the curve bends down](docs/openttd-plus/curves/turnout-exit.png)](docs/openttd-plus/curves/turnout-exit.png) |
 
+To build a smooth turn, reload the [short turnout](docs/openttd-plus/curves/turnout-exit.sav). Select **90°** and drag from `(26, 27)` to `(27, 26)`. Move the pointer to the lower half of the last tile. Release when the yellow rails connect to the turnout and bend away from the other branch. You can remove either curve separately with **Ctrl**.
+
+| Curve preview | Both branches after construction |
+|---|---|
+| [![Yellow rails on the first tile past the points](docs/openttd-plus/curves/turnout-curve-preview.png)](docs/openttd-plus/curves/turnout-curve-preview.png) | [![Two curves face opposite directions and their inner fences meet](docs/openttd-plus/curves/turnout-curve-exit.png)](docs/openttd-plus/curves/turnout-curve-exit.png) |
+
 ### Remove and rebuild the branch
 
 Load the [practice map](docs/openttd-plus/curves/turnout-practice.sav). Train 1 is stopped in the depot.

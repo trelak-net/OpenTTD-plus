@@ -683,7 +683,18 @@ static void CheckTurnoutExit()
 			Require(GetTrackBits(next) == away && GetTrackBits(fork) == Track::X, "Lost the exit track");
 			Require(bend() && ValidateRailCurveTracks(), "Build the same turnout with the curve last");
 			Require(Command<Commands::RemoveRail>::Post(next, away), "Remove the exit");
+
+			/* Start a second quarter turn on the same exit as the half track. */
+			auto turn = [&](int offset) {
+				return Command<Commands::BuildRailCurve>::Post(TileXY(27, 27 + offset), next, type, true, RailCurveShape::Arc90);
+			};
+			Require(!turn(side), "Curve turned back into the other branch");
+			Require(turn(-side) && ValidateRailCurveTracks(), "Curve away immediately past the points");
+			Require(Command<Commands::RemoveRail>::Post(fork, inward) && GetRailCurve(next), "Lost the second curve");
+			Require(bend() && ValidateRailCurveTracks(), "Add the turnout before an existing curve");
+			Require(Command<Commands::ClearArea>::Post(next, next, false) && GetRailCurve(a), "Cleared both branches");
 			Require(Command<Commands::RemoveRail>::Post(fork, Track::X) && !build(next, away), "Exit remained open without a through route");
+			Require(!turn(-side), "Disconnected curve used the turnout exit");
 			Require(Command<Commands::ClearArea>::Post(a, next, false), "Clear turnout and exit");
 		}
 	}
@@ -1167,23 +1178,24 @@ static void CheckTurnoutPixels(TileIndex start)
 	}
 }
 
-/** Trace just the fence pixels from the last native post to the far end of
- * the curved branch. Both shapes have a mirror image across the straight. */
+/** Trace fence pixels between the branches, including mirrored turnouts. */
 static void CheckTurnoutFences()
 {
-	const auto start = TileXY(24, 24), last = TileXY(33, 24);
+	const auto start = TileXY(24, 24);
 	constexpr int width = 1024, height = 512, base = ZOOM_BASE;
 	AutoRestoreBackup pitch(_screen.pitch, width);
-	for (auto shape : {RailCurveShape::Arc90, RailCurveShape::S}) {
+	using Shape = RailCurveShape;
+	for (const auto &[shape, run] : {std::pair{Shape::Arc90, 9}, {Shape::S, 6}, {Shape::Arc90, 2}}) {
 		for (int side : {-1, 1}) {
 			const bool quarter = shape == RailCurveShape::Arc90;
-			const int run = quarter ? 9 : 6;
+			const bool two_bends = run == 2;
+			const auto last = TileXY(two_bends ? 25 : 33, 24);
 			const auto end = TileAddWrap(start, run, side * RailCurveOffset(shape, run));
 			Require(Command<Commands::BuildRailLong>::Post(last, start, RAILTYPE_RAIL, Track::X, false, true), "Fence straight");
 			Require(Command<Commands::BuildRailCurve>::Post(end, start, RAILTYPE_RAIL, true, shape), "Fence curve");
 
-			/* The bend occupies the neighbouring row up to column 30 or 29. */
-			const auto origin = RemapCoords((quarter ? 30 : 29) * TILE_SIZE, 24 * TILE_SIZE + 8 + side * 7, GetTilePixelZ(start));
+			/* Start at the last native post or at the far end of the outward bend. */
+			auto origin = RemapCoords((quarter ? 30 : 29) * TILE_SIZE, 24 * TILE_SIZE + 8 + side * 7, GetTilePixelZ(start));
 			std::set<TileIndex> curves{start};
 			auto draw = [&](bool detail) {
 				std::vector<uint8_t> pixels(width * height);
@@ -1193,10 +1205,15 @@ static void CheckTurnoutFences()
 				DrawRailCurves(curves, Viewport{});
 				return pixels;
 			};
-			/* Two short branches face each other across the opposite side of the
-			 * straight. The smaller fork sits next to the long curve's fence. */
 			const auto small = TileXY(28, 24 - side), large = TileXY(32, 24 - 2 * side);
-			if (quarter) {
+			const auto next = TileXY(26, 24);
+			if (two_bends) {
+				Require(Command<Commands::BuildRailCurve>::Post(TileXY(27, 24 - side), next, RAILTYPE_RAIL, true, shape), "Add outward bend");
+				curves.insert(next);
+				const auto &tip = GetRailCurve(next)->path.back();
+				origin = RemapCoords(tip.X() + 7, tip.Y(), tip.z);
+			} else if (quarter) {
+				/* Two short branches face each other opposite the long curve's fence. */
 				Require(Command<Commands::BuildRailCurve>::Post(large, TileXY(30, 24), RAILTYPE_RAIL, true, shape), "Add two-tile branch");
 				Require(Command<Commands::BuildRailCurve>::Post(small, TileXY(29, 24), RAILTYPE_RAIL, false, shape), "Add one-tile branch");
 				curves.insert(small);
@@ -1221,8 +1238,11 @@ static void CheckTurnoutFences()
 				connected = i == target;
 				for (int offset : {-width - 1, -width, -width + 1, -1, 1, width - 1, width, width + 1}) pending.push_back(i + offset);
 			}
-			Require(connected, "Gap between the straight and curved fences");
-			if (quarter) {
+			Require(connected, "Gap between the turnout fences");
+			if (two_bends) {
+				curves.erase(next);
+				Require(Command<Commands::ClearArea>::Post(next, next, false), "Clear outward bend");
+			} else if (quarter) {
 				for (auto tile : {small, large}) {
 					curves.erase(GetRailCurve(tile)->start);
 					Require(Command<Commands::ClearArea>::Post(tile, tile, false), "Clear opposite branch");
