@@ -409,9 +409,11 @@ static_assert(CURVE_GAP <= TILE);
 /** Native tracks connect the midpoints of two tile edges. A half track
  * has two moving axes, each with half the length of a tile. */
 struct TrackSegment {
+	TileIndex tile;
+	Track track;
 	Point start, end;
 
-	TrackSegment(TileIndex tile, Track track)
+	TrackSegment(TileIndex tile, Track track) : tile(tile), track(track)
 	{
 		auto edge = [tile](Trackdir td) {
 			const auto d = TileIndexDiffCByDiagDir(TrackdirToExitdir(td));
@@ -426,6 +428,20 @@ struct TrackSegment {
 	bool Meets(const CurvePoint &p) const
 	{
 		return (this->start.x == p.x && this->start.y == p.y) || (this->end.x == p.x && this->end.y == p.y);
+	}
+
+	/** Of the two half tracks connected to the through route, only the one
+	 * turning away from the bend can share the clearance at the points. */
+	bool LeavesTurnout(const RailCurve &curve) const
+	{
+		if (IsDiagonalTrack(this->track)) return false;
+		for (const auto end_tile : {curve.start, curve.end}) {
+			const auto turnout = curve.TurnoutAt(end_tile);
+			if (!turnout || this->track == turnout->bend || !turnout->HasStraight()) continue;
+			const auto dir = turnout->direction;
+			if (DiagdirReachesTracks(dir).Test(this->track) && this->tile == AddTileIndexDiffCWrap(turnout->fork, TileIndexDiffCByDiagDir(dir))) return true;
+		}
+		return false;
 	}
 
 	/** Project onto the finite segment. Scale squared distances by two on half tracks. */
@@ -445,7 +461,7 @@ struct TrackSegment {
 	bool Overlaps(const RailCurve &curve, std::span<const CurvePoint> samples) const
 	{
 		if (this->Meets(curve.path.front()) || this->Meets(curve.path.back())) return false;
-		return std::ranges::any_of(samples, [this](const auto &p) { return this->TooClose(p); });
+		return std::ranges::any_of(samples, [this](const auto &p) { return this->TooClose(p); }) && !this->LeavesTurnout(curve);
 	}
 };
 

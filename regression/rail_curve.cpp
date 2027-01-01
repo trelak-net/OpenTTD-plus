@@ -659,6 +659,37 @@ static void CheckTurnoutRemovalPreview()
 	}
 }
 
+/** The first tile past the points can turn away from the curved branch. */
+static void CheckTurnoutExit()
+{
+	FlatWorld(2024);
+	const auto original = Company::Get(_current_company)->infrastructure.rail;
+	const auto a = TileXY(24, 27);
+	for (auto type : {RAILTYPE_RAIL, RAILTYPE_ELECTRIC, RAILTYPE_MONO, RAILTYPE_MAGLEV}) {
+		for (int side : {-1, 1}) {
+			const auto b = TileXY(26, 27 + 2 * side);
+			const auto fork = TileXY(25, 27), next = TileXY(26, 27);
+			const auto away = side > 0 ? Track::Upper : Track::Right;
+			const auto inward = side > 0 ? Track::Right : Track::Upper;
+			auto bend = [&] { return Command<Commands::BuildRailCurve>::Post(b, a, type, true, RailCurveShape::Arc90); };
+			auto build = [&](TileIndex tile, Track track) { return Command<Commands::BuildRail>::Post(tile, type, track, false); };
+			Require(bend(), "Build tight curve");
+			Require(!build(next, away), "Disconnected half track too close to curve");
+			Require(build(fork, Track::X), "Open the through route");
+			Require(!build(next, inward) && !build(next, Track::Y), "Track towards the curve bypassed clearance");
+			Require(!build(next, TrackToOppositeTrack(away)), "Unconnected track used the turnout exit");
+			Require(HasRailCurveClearance(next, away) && build(next, away), "Turn away immediately after the points");
+			Require(Command<Commands::RemoveRail>::Post(fork, inward), "Remove the curved branch");
+			Require(GetTrackBits(next) == away && GetTrackBits(fork) == Track::X, "Lost the exit track");
+			Require(bend() && ValidateRailCurveTracks(), "Build the same turnout with the curve last");
+			Require(Command<Commands::RemoveRail>::Post(next, away), "Remove the exit");
+			Require(Command<Commands::RemoveRail>::Post(fork, Track::X) && !build(next, away), "Exit remained open without a through route");
+			Require(Command<Commands::ClearArea>::Post(a, next, false), "Clear turnout and exit");
+		}
+	}
+	Require(_rail_curves.empty() && Company::Get(_current_company)->infrastructure.rail == original, "Turnout exit accounting");
+}
+
 /** Build from either end. The common approach is charged once and is
  * retained by the curve tool. Demolition also clears the selected tile. */
 static void CheckTurnoutConstruction()
@@ -1824,6 +1855,7 @@ struct CurveDriver : VideoDriver_Null {
 			CheckCurvePicker();
 			CheckCurveRemoval();
 			CheckTurnoutRemovalPreview();
+			CheckTurnoutExit();
 			CheckTurnoutConstruction();
 			CheckTurnoutTrips(path + ".turnout.sav", SignalType::Block);
 			CheckTurnoutTrips(path + ".turnout-path.sav", SignalType::Path);
