@@ -411,7 +411,9 @@ bool LeavesTurnout(const RailCurve &curve, TileIndex tile, DiagDirection entry)
 {
 	for (const auto end : {curve.start, curve.end}) {
 		const auto turnout = curve.TurnoutAt(end);
-		if (!turnout || turnout->direction != entry || !turnout->HasStraight()) continue;
+		if (!turnout || turnout->direction != entry) continue;
+		/* The next curve can supply the straight bit at these points. */
+		if (!IsPlainRailTile(turnout->fork) || !HasTrack(turnout->fork, turnout->straight)) continue;
 		if (tile == AddTileIndexDiffCWrap(turnout->fork, TileIndexDiffCByDiagDir(entry))) return true;
 	}
 	return false;
@@ -525,11 +527,49 @@ bool BranchesSeparate(std::span<const int> gaps, bool reverse)
 	return largest == limit;
 }
 
+/** A tight bend can cut across a longer one before the gap between
+ * samples exceeds one map unit. Check the segments between samples. */
+bool BranchesCross(const CurvePoint &a, const CurvePoint &b, const CurvePoint &c, const CurvePoint &d)
+{
+	auto straddles = [](const CurvePoint &p, const CurvePoint &q, const CurvePoint &r, const CurvePoint &s) {
+		auto side = [&](const CurvePoint &v) {
+			return int64_t{q.x - p.x} * (v.y - p.y) - int64_t{q.y - p.y} * (v.x - p.x);
+		};
+		const auto first = side(r), last = side(s);
+		return (first < 0 && last > 0) || (first > 0 && last < 0);
+	};
+	return straddles(a, b, c, d) && straddles(c, d, a, b);
+}
+
 bool RailCurvesOverlap(const RailCurve &a, const RailCurve &b)
 {
 	const auto turnout = FindCurvedTurnout(a, b);
-	const auto first = turnout ? std::span<const CurvePoint>{a.path} : BeyondTurnout(a, b);
-	const auto second = turnout ? std::span<const CurvePoint>{b.path} : BeyondTurnout(b, a);
+	auto first = turnout ? std::span<const CurvePoint>{a.path} : BeyondTurnout(a, b);
+	auto second = turnout ? std::span<const CurvePoint>{b.path} : BeyondTurnout(b, a);
+	/* Compare both paths from the same edge. Before the later curve
+	 * starts, its train follows the straight at one sample per map unit. */
+	CurvePath extended;
+	const bool shifted = turnout && turnout->lead != turnout->approach;
+	if (shifted) {
+		const auto delta = TileIndexDiffCByDiagDir(DiagdirBetweenTiles(turnout->approach, turnout->lead));
+		const int length = DistanceManhattan(turnout->lead, turnout->approach) * TILE_SIZE;
+		const bool extend_a = turnout->Entrance(a) == turnout->approach;
+		const auto &later = extend_a ? a : b;
+		const bool reverse = later.end == turnout->approach;
+		auto p = reverse ? later.path.back() : later.path.front();
+		extended.reserve(later.path.size() + length);
+		if (reverse) extended = later.path;
+		for (int i = 0; i < length; ++i) {
+			p.x += delta.x * UNIT;
+			p.y += delta.y * UNIT;
+			extended.push_back(p);
+		}
+		if (!reverse) {
+			std::ranges::reverse(extended);
+			extended.insert(extended.end(), later.path.begin(), later.path.end());
+		}
+		(extend_a ? first : second) = extended;
+	}
 	std::vector<int> gap_a, gap_b;
 	if (turnout) {
 		gap_a.resize(first.size(), CURVE_GAP * CURVE_GAP);
@@ -552,44 +592,71 @@ bool RailCurvesOverlap(const RailCurve &a, const RailCurve &b)
 						if (!AtJoin(a, b, p, {q.x, q.y})) return true;
 						continue;
 					}
+					if (shifted && i > 0 && j > 0 && BranchesCross(first[i - 1], q, second[j - 1], p)) return true;
 					gap_a[i] = std::min(gap_a[i], gap);
 					gap_b[j] = std::min(gap_b[j], gap);
 				}
 			}
 		}
 	}
-	return turnout && (!BranchesSeparate(gap_a, a.end == turnout->approach) || !BranchesSeparate(gap_b, b.end == turnout->approach));
+	return turnout && (!BranchesSeparate(gap_a, a.end == turnout->Entrance(a)) || !BranchesSeparate(gap_b, b.end == turnout->Entrance(b)));
 }
 } // namespace
 
-/** Walk both native routes from the common endpoint. A turnout needs
- * one entrance and two different exits on the same tile. */
+/** Align the two routes on their entry axis. An offset is valid only
+ * within the straight part of the earlier route, including its points. */
 std::optional<CurvedTurnout> FindCurvedTurnout(const RailCurve &a, const RailCurve &b)
 {
-	for (const auto approach : {a.start, a.end}) {
-		if (approach != b.start && approach != b.end) continue;
-		auto step = [approach](const RailCurve &line, size_t i) -> const CurveStep & {
-			return line.steps[line.start == approach ? i : line.steps.size() - 1 - i];
-		};
-		auto direction = [approach](const RailCurve &line, const CurveStep &part) {
-			if (line.start == approach) return part.entry;
-			return ReverseDiagDir(TrackdirToExitdir(TrackEnterdirToTrackdir(part.track, part.entry)));
-		};
-		for (size_t i = 0; i < std::min(a.steps.size(), b.steps.size()); ++i) {
-			const auto &left = step(a, i), &right = step(b, i);
-			if (left.tile != right.tile || direction(a, left) != direction(b, right)) break;
-			if (left.track == right.track) continue;
-			if (i == 0) break;
-			return CurvedTurnout{approach, left.tile, {left.track, right.track}, i};
+	for (const auto start_a : {a.start, a.end}) {
+		for (const auto start_b : {b.start, b.end}) {
+			TileIndex lead = start_a, approach = start_b;
+			if (start_a != start_b) {
+				const auto arm_a = a.TurnoutAt(start_a), arm_b = b.TurnoutAt(start_b);
+				if (!arm_a || !arm_b || arm_a->direction != arm_b->direction) continue;
+				if (arm_b->Contains(start_a))
+					std::swap(lead, approach);
+				else if (!arm_a->Contains(start_b))
+					continue;
+			}
+
+			const size_t distance = DistanceManhattan(lead, approach);
+			const size_t offset_a = start_a == lead ? distance : 0;
+			const size_t offset_b = start_b == lead ? distance : 0;
+			auto step = [](const RailCurve &line, TileIndex start, size_t i) -> const CurveStep & {
+				return line.steps[line.start == start ? i : line.steps.size() - 1 - i];
+			};
+			auto direction = [](const RailCurve &line, TileIndex start, const CurveStep &part) {
+				if (line.start == start) return part.entry;
+				return ReverseDiagDir(TrackdirToExitdir(TrackEnterdirToTrackdir(part.track, part.entry)));
+			};
+			for (size_t i = 0; i + offset_a < a.steps.size() && i + offset_b < b.steps.size(); ++i) {
+				const auto &left = step(a, start_a, i + offset_a), &right = step(b, start_b, i + offset_b);
+				if (left.tile != right.tile || direction(a, start_a, left) != direction(b, start_b, right)) break;
+				if (left.track == right.track) continue;
+				if (i == 0 && distance == 0) break;
+				return CurvedTurnout{lead, approach, left.tile, {left.track, right.track}, i};
+			}
 		}
 	}
 	return std::nullopt;
 }
 
+TileIndex CurvedTurnout::Entrance(const RailCurve &line) const
+{
+	return line.start == this->approach || line.end == this->approach ? this->approach : this->lead;
+}
+
+size_t CurvedTurnout::Offset(const RailCurve &line) const
+{
+	return DistanceManhattan(this->Entrance(line), this->approach);
+}
+
 bool CurvedTurnout::Contains(const RailCurve &line, const CurveStep &step) const
 {
 	const auto index = static_cast<size_t>(&step - line.steps.data());
-	return (this->approach == line.start ? index : line.steps.size() - 1 - index) <= this->shared;
+	const auto distance = this->Entrance(line) == line.start ? index : line.steps.size() - 1 - index;
+	const auto offset = this->Offset(line);
+	return distance >= offset && distance - offset <= this->shared;
 }
 
 bool IsSharedCurveTile(TileIndex tile)
@@ -640,14 +707,47 @@ std::optional<RailTurnout> RailCurve::TurnoutAt(TileIndex tile, Track straight) 
 	return candidate;
 }
 
-/** The native straight continues through the shared approach and the points. */
-/** The last curve to leave the axis identifies the independent through
- * track. An earlier fork can have a straight bit belonging to that curve. */
-std::optional<RailTurnout> GetStraightTurnout(TileIndex tile)
+/** Follow overlapping approaches in both directions. The through
+ * track has its independent bit at the last fork, even when the first
+ * curve has already left the main line. */
+RailTurnout RailTurnout::Span() const
+{
+	RailTurnout span = *this;
+	for (bool forward : {false, true}) {
+		auto &edge = forward ? span.fork : span.approach;
+		const auto direction = forward ? span.direction : ReverseDiagDir(span.direction);
+		TileIndex previous;
+		do {
+			previous = edge;
+			for (const auto &route : GetRailCurveLocations(previous)) {
+				const auto arm = route.curve->TurnoutAt(previous, span.straight);
+				if (!arm || arm->direction != span.direction || !arm->Contains(previous)) continue;
+				const auto end = forward ? arm->fork : arm->approach;
+				if (DiagdirBetweenTiles(edge, end) != direction) continue;
+				edge = end;
+				if (forward) span.bend = arm->bend;
+			}
+		} while (edge != previous);
+	}
+	return span;
+}
+
+/** A train can follow the axis to a later curve even after the player
+ * removes the independent straight. Only vehicle movement uses this path. */
+std::optional<RailTurnout> GetStraightTurnout(TileIndex tile, bool include_later_branches)
 {
 	for (const auto &location : GetRailCurveLocations(tile)) {
 		const auto turnout = location.curve->TurnoutAt(tile);
-		if (turnout && turnout->HasStraight()) return turnout;
+		if (!turnout) continue;
+		const auto span = turnout->Span();
+		if (span.HasStraight()) return span;
+		if (!include_later_branches) continue;
+		for (auto t = tile; t != span.fork;) {
+			t = TileAddByDiagDir(t, span.direction);
+			for (const auto &route : GetRailCurveLocations(t)) {
+				if (route.step->track == span.straight && (t == route.curve->start || t == route.curve->end)) return span;
+			}
+		}
 	}
 	return std::nullopt;
 }
@@ -745,7 +845,7 @@ bool FitRailCurveTracks(RailCurve &curve)
 				/* A longer curve can still share this straight at the new fork. */
 				if (!turnout->HasStraight()) {
 					const auto through = GetStraightTurnout(turnout->fork);
-					if (!through || through->approach != turnout->approach || through->straight != track) return false;
+					if (!through || through->direction != turnout->direction || through->straight != track) return false;
 				}
 			}
 			for (const auto &location : routes) {
@@ -812,15 +912,13 @@ bool ValidateRailCurveTracks()
 		for (const auto &route : routes) expected.Set(route.step->track);
 		if (IsSharedCurveTile(tile)) {
 			if (HasSignals(tile)) return false;
-			TileIndex approach = INVALID_TILE;
 			for (size_t i = 0; i < routes.size(); ++i) {
 				const auto &a = routes[i];
 				for (const auto &b : std::span{routes}.first(i)) {
 					const auto split = FindCurvedTurnout(*a.curve, *b.curve);
-					if (!split || (approach != INVALID_TILE && approach != split->approach)) return false;
+					if (!split) return false;
 					if (!split->Contains(*a.curve, *a.step) || !split->Contains(*b.curve, *b.step)) return false;
-					approach = split->approach;
-					if (tile == approach && RailCurvesOverlap(*a.curve, *b.curve)) return false;
+					if (tile == split->approach && RailCurvesOverlap(*a.curve, *b.curve)) return false;
 				}
 			}
 		}
@@ -857,7 +955,7 @@ const CurveLocation *GetTrainCurveLocation(const Train &train)
 {
 	const auto routes = GetRailCurveLocations(train.tile);
 	if (routes.empty()) return nullptr;
-	if (train.turnout_branch == routes.size() && GetStraightOnCurve(train.tile) != Track::Invalid) return nullptr;
+	if (train.turnout_branch == routes.size() && GetStraightTurnout(train.tile, true)) return nullptr;
 	if (train.turnout_branch < routes.size() && train.track.Test(routes[train.turnout_branch].step->track)) return &routes[train.turnout_branch];
 	for (const auto &location : routes) {
 		if (train.track.Test(location.step->track)) return &location;

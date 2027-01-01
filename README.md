@@ -10,7 +10,7 @@ Load the [four-destination service](docs/openttd-plus/curves/multiple-branches.s
 
 [![A passenger train leaves the shared approach on the upper branch of a four-way turnout](docs/openttd-plus/curves/multiple-branches.png)](docs/openttd-plus/curves/multiple-branches.png)
 
-Start each curve on the same tile in the same direction. Each branch can leave the common track at a different point. You can build the straight or any of the curves first. The game checks the clearance between each pair of routes.
+Start the curves in the same direction on the same straight track. You can use one starting tile or [move the start of the next curve along the track](#start-two-curves-one-tile-apart). You can build the straight or any of the curves first. The game checks the clearance between each pair of routes.
 
 To build the junction in the sample, start each drag at `(18, 27)` on level ground. Select **90°** for the three curves.
 
@@ -39,6 +39,26 @@ On the [four-curve map](docs/openttd-plus/curves/multiple-branches-four.sav), se
 |---|---|
 | [![Only the two long curves turn red](docs/openttd-plus/curves/multiple-branches-second.png)](docs/openttd-plus/curves/multiple-branches-second.png) | [![The short curves and their common track remain in place](docs/openttd-plus/curves/multiple-branches-retained.png)](docs/openttd-plus/curves/multiple-branches-retained.png) |
 
+## Start two curves one tile apart
+
+Load the [practice map](docs/openttd-plus/curves/offset-turnout-practice.sav). The first 90° curve runs from `(18, 27)` to `(20, 29)`. The second curve has the same radius.
+
+1. Select the arch on the railway toolbar and choose **90°**.
+2. Start at `(19, 27)`, where the first curve leaves the straight track.
+3. Drag to `(21, 29)`. Move the pointer to the left half of the tile. Release when the yellow rails run alongside the first curve.
+
+| Preview of the second curve | [Completed turnout](docs/openttd-plus/curves/offset-turnout.sav) |
+|---|---|
+| [![The yellow preview starts one tile along the straight](docs/openttd-plus/curves/offset-turnout-build.png)](docs/openttd-plus/curves/offset-turnout-build.png) | [![Two equal quarter turns leave the straight at consecutive sets of points](docs/openttd-plus/curves/offset-turnout.png)](docs/openttd-plus/curves/offset-turnout.png) |
+
+To add a third curve, drag from `(20, 27)` to `(22, 29)`. To remove the middle curve, hold **Ctrl** with the curve tool and point at that branch. Check the red rails before you click.
+
+| Add a third curve | Remove the middle curve |
+|---|---|
+| [![A third curve starts at the next set of points](docs/openttd-plus/curves/offset-turnout-third.png)](docs/openttd-plus/curves/offset-turnout-third.png) | [![Ctrl selects only the middle curve in red](docs/openttd-plus/curves/offset-turnout-remove.png)](docs/openttd-plus/curves/offset-turnout-remove.png) |
+
+Use the straight track tool in removal mode to remove the through track and keep the curves. After the points, each branch needs its own path through the tile grid. If the preview turns red, move the start of the next curve one tile farther along the straight and move its end by the same distance.
+
 ## Build a turnout with two curves
 
 Load the [two-curve turnout](docs/openttd-plus/curves/curved-turnout.sav). Follow Train 1 from the common station. It takes a different branch on each trip and returns over the same points.
@@ -49,7 +69,7 @@ Load the [two-curve turnout](docs/openttd-plus/curves/curved-turnout.sav). Follo
 2. Drag from `(18, 27)` to `(27, 18)`. Move the pointer to the lower half of the last tile. Release to build the first curve.
 3. Start again at `(18, 27)`. Drag to `(27, 36)`. Move the pointer to the left half of the last tile. Release when the yellow rails follow the first curve and then turn away.
 
-Both curves must enter the same tile in the same direction. Use the same company and rail type for both. The price includes only the new track. Place signals before the common approach or on the separate branches. Keep the shared track and the points clear of signals, trains and reservations when you change the turnout.
+Use the same company and rail type for both curves. The price includes only the new track. Place signals before the common approach or on the separate branches. Keep the shared track and the points clear of signals, trains and reservations when you change the turnout.
 
 You can combine **45°**, **90°**, **135°**, **180°** and **S** curves. The branches must move apart and maintain [track clearance](docs/openttd-plus/curves/clearance/README.md). On the [same-side example map](docs/openttd-plus/curves/curved-turnout-same.sav), both curves turn in the same direction. Their radii are 6 and 10 tiles.
 

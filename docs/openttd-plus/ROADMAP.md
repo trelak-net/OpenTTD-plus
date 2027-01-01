@@ -27,11 +27,15 @@ Build each route with the tools on the railway toolbar. Check the preview on the
 
 ## Stage 6.3 · Multiple branches
 
+The curves can [start on different tiles](../../README.md#start-two-curves-one-tile-apart) along the same straight approach. The second curve can start at the first set of points. The game checks the gap along both routes and rejects a crossing even if it occurs between two samples. A train takes the straight track up to the start of its curve.
+
 The [sample junction](curves/multiple-branches.sav) has two sets of points. The short curve leaves at the first set. The straight and both long curves continue to the second set. A reservation locks each conflicting exit. Place signals on the independent sections before and after the junction.
 
 Each tile lists the curves that cross it in endpoint order. Each wagon keeps the route index for its current tile. The game updates the index as the wagon crosses the points. When you load a stage 6.1 or 6.2 save, the loader converts the previous route flag to this index.
 
 The regression test builds four curves and a straight in all 120 orders on each of the four rail types. It checks construction, demolition costs, reservations, signal placement and branch selection with **Ctrl**. Demolition at the second set of points preserves the branches that left at the first set.
+
+The [offset turnout](curves/offset-turnout.sav) has two 90° curves with a radius of two tiles. The test builds the curves and the straight in all six orders for each direction and rail type. It removes one curve, restores it, removes the straight and checks that both curves remain. Demolition on the shared tile removes both curves.
 
 With block and path signals, a train visits four destinations and returns to the common station after each trip. The test checks each wagon on the shared track, saves and reloads during a trip, then stops the first train at the points. A second train waits until the last wagon clears the points and takes the through track.
 

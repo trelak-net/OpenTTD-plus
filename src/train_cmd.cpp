@@ -2584,7 +2584,8 @@ static uint32_t TurnoutBranch(const Train &vehicle, TileIndex next, Trackdir dir
 	const auto routes = GetRailCurveLocations(next);
 	if (routes.empty()) return 0;
 	const Track chosen = TrackdirToTrack(dir);
-	const auto straight = GetStraightOnCurve(next);
+	const auto turnout = GetStraightTurnout(next, true);
+	const auto straight = turnout ? turnout->straight : Track::Invalid;
 	const auto through = static_cast<uint32_t>(routes.size());
 	if (routes.size() == 1 && straight == Track::Invalid) return 0;
 
@@ -2595,8 +2596,19 @@ static uint32_t TurnoutBranch(const Train &vehicle, TileIndex next, Trackdir dir
 		return std::nullopt;
 	};
 	auto follow = [&](const Train &unit) -> std::optional<uint32_t> {
-		if (const auto *location = GetTrainCurveLocation(unit)) return index(location->curve);
-		if (straight == chosen && GetStraightOnCurve(unit.tile) == chosen) return through;
+		if (const auto *location = GetTrainCurveLocation(unit)) {
+			if (auto route = index(location->curve)) return route;
+			/* Returning from a later branch, use the straight before its entrance. */
+			if (straight == chosen && (location->curve->start == unit.tile || location->curve->end == unit.tile) &&
+					DiagdirBetweenTiles(next, unit.tile) == turnout->direction) return through;
+		} else if (straight == chosen && GetStraightTurnout(unit.tile, true)) {
+			/* A new branch may start here. Resolve it before carrying the
+			 * straight from the preceding tile across another fork. */
+			for (const auto &route : routes) {
+				if (route.curve->start == next || route.curve->end == next) return std::nullopt;
+			}
+			return through;
+		}
 		return std::nullopt;
 	};
 	if (auto route = follow(vehicle)) return *route;
@@ -2620,7 +2632,10 @@ static uint32_t TurnoutBranch(const Train &vehicle, TileIndex next, Trackdir dir
 			++count;
 		}
 		if (count == 0) return through;
-		if (count == 1 && GetStraightOnCurve(tile) != track) return index(candidate).value_or(0);
+		if (count == 1) {
+			const auto axis = tile == next ? turnout : GetStraightTurnout(tile, true);
+			if (!axis || axis->straight != track) return index(candidate).value_or(through);
+		}
 
 		const auto entry = TrackdirToExitdir(dir);
 		const auto fork = TileAddByDiagDir(tile, entry);

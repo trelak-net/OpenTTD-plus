@@ -66,6 +66,7 @@ struct RailTurnout {
 	bool OnAxis(TileIndex tile) const;
 	bool Contains(TileIndex tile) const;
 	bool HasStraight() const;
+	RailTurnout Span() const;
 };
 
 /** A route in canonical order, independent of the drag direction. */
@@ -83,12 +84,15 @@ struct RailCurve {
 	std::optional<RailTurnout> TurnoutAt(TileIndex tile, Track straight = Track::Invalid) const;
 };
 
-/** The shared steps lead up to the first tile with two different track bits. */
+/** The common section starts at the later entrance and ends at the
+ * first pair of different exits. Both can be on the same tile. */
 struct CurvedTurnout {
-	TileIndex approach, fork;
+	TileIndex lead, approach, fork;
 	std::array<Track, 2> branches;
 	size_t shared;
 
+	TileIndex Entrance(const RailCurve &line) const;
+	size_t Offset(const RailCurve &line) const;
 	bool Contains(const RailCurve &line, const CurveStep &step) const;
 };
 
@@ -116,7 +120,7 @@ std::optional<RailCurve> MakeRailCurve(TileIndex start, TileIndex end, bool side
 bool FitRailCurveTracks(RailCurve &curve);
 bool HasRailCurveClearance(TileIndex tile, Track track, TileIndex drag_start = INVALID_TILE, TileIndex drag_end = INVALID_TILE);
 Track GetStraightOnCurve(TileIndex tile);
-std::optional<RailTurnout> GetStraightTurnout(TileIndex tile);
+std::optional<RailTurnout> GetStraightTurnout(TileIndex tile, bool include_later_branches = false);
 const RailCurve *GetRailCurve(TileIndex tile, Track track = Track::Invalid);
 void InstallRailCurve(RailCurve curve);
 bool RestoreRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape shape);

@@ -89,13 +89,13 @@ std::pair<TileIndex, Track> PickRailRemovalTarget(TileIndex tile, Track track, P
 	for (const auto &other : GetRailCurveLocations(tile)) {
 		if (other.curve == &curve) continue;
 		const auto split = FindCurvedTurnout(curve, *other.curve);
-		if (split && split->shared > longest) {
-			longest = split->shared;
+		if (split && split->shared + split->Offset(curve) >= longest) {
+			longest = split->shared + split->Offset(curve);
 			target = {split->fork, split->branches[0]};
 		}
 	}
 	if (straight) {
-		const auto arm = curve.TurnoutAt(straight->approach);
+		const auto arm = curve.TurnoutAt(tile, straight->straight);
 		if (arm && DistanceManhattan(arm->approach, arm->fork) >= longest) return {arm->fork, arm->bend};
 	}
 	return target;
@@ -605,19 +605,21 @@ bool DrawExitFence(const RailTurnout &turnout, const FenceClearance &clearance, 
 
 /** Join the two inner fences where the gap first fits both shoulders.
  * Walk the paths outwards, including curves stored in reverse order. */
-void JoinBranchFences(const RailCurve &line, const RailCurve &other, TileIndex approach, const FenceClearance &clearance, const CurvePainter &painter)
+void JoinBranchFences(const RailCurve &line, const RailCurve &other, const CurvedTurnout &split, const FenceClearance &clearance, const CurvePainter &painter)
 {
-	auto sample = [approach](const RailCurve &curve, size_t i) -> const CurvePoint & {
-		return curve.path[curve.start == approach ? i : curve.path.size() - 1 - i];
+	const auto approach = split.approach;
+	const size_t advance = split.Offset(other) * TILE;
+	auto sample = [](const RailCurve &curve, TileIndex start, size_t i) -> const CurvePoint & {
+		return curve.path[curve.start == start ? i : curve.path.size() - 1 - i];
 	};
 	constexpr int width = 2 * FENCE_OFFSET * UNIT;
-	for (size_t i = 0; i < std::min(line.path.size(), other.path.size()); ++i) {
-		const auto &a = sample(line, i), &b = sample(other, i);
+	for (size_t i = 0; i < line.path.size() && i + advance < other.path.size(); ++i) {
+		const auto &a = sample(line, approach, i), &b = sample(other, split.lead, i + advance);
 		const int dx = b.x - a.x, dy = b.y - a.y;
 		if (dx * dx + dy * dy < width * width) continue;
 		/* Only adjacent branches have a common fence post. Compare
 		 * their offsets from the entrance tangent at this distance. */
-		const auto &origin = sample(line, 0);
+		const auto &origin = sample(line, approach, 0);
 		const auto normal = origin.Normal();
 		auto offset = [&](const CurvePoint &p) {
 			return int64_t{p.x - origin.x} * normal.x + int64_t{p.y - origin.y} * normal.y;
@@ -626,8 +628,12 @@ void JoinBranchFences(const RailCurve &line, const RailCurve &other, TileIndex a
 		if (low < 0 && high > 0 && GetStraightOnCurve(approach) != Track::Invalid) return;
 		for (const auto &route : GetRailCurveLocations(approach)) {
 			const auto &middle = *route.curve;
-			if (&middle == &line || &middle == &other || i >= middle.path.size()) continue;
-			const auto distance = offset(sample(middle, i));
+			if (&middle == &line || &middle == &other) continue;
+			const auto fork = FindCurvedTurnout(line, middle);
+			if (!fork || fork->approach != approach) continue;
+			const size_t at = i + fork->Offset(middle) * TILE;
+			if (at >= middle.path.size()) continue;
+			const auto distance = offset(sample(middle, fork->lead, at));
 			if (distance > low && distance < high) return;
 		}
 		auto facing = [&](const CurvePoint &p) {
@@ -637,11 +643,11 @@ void JoinBranchFences(const RailCurve &line, const RailCurve &other, TileIndex a
 		const int left = facing(a), right = -facing(b);
 		const auto p = Section(a).Fence(left), q = Section(b).Fence(right);
 		const Point join{(p.x + q.x) / 2, (p.y + q.y) / 2};
-		auto extend = [&](const RailCurve &curve, int side) {
+		auto extend = [&](const RailCurve &curve, int side, TileIndex entry, size_t distance) {
 			const auto &path = curve.path;
-			const bool reverse = curve.end == approach;
+			const bool reverse = curve.end == entry;
 			const int last = (static_cast<int>(path.size()) - 2) & ~1;
-			const int start = (static_cast<int>(i) + 1) & ~1;
+			const int start = (static_cast<int>(distance) + 1) & ~1;
 			for (int d = start; d <= last && d <= start + 2 * TILE; d += 2) {
 				const int at = reverse ? last - d : d;
 				if (!clearance.Clear(path[at], side)) continue;
@@ -650,21 +656,23 @@ void JoinBranchFences(const RailCurve &line, const RailCurve &other, TileIndex a
 			}
 			return false;
 		};
-		const bool first = extend(line, left);
-		const bool second = extend(other, right);
+		const bool first = extend(line, left, approach, i);
+		const bool second = extend(other, right, split.lead, i + advance);
 		if (first || second) painter.Post(join, GetTileOwner(approach));
 		return;
 	}
 }
 
-/** Visit each pair once, in endpoint order. */
+/** Visit each pair at the later entrance. Break ties in endpoint order. */
 void DrawCurvedTurnoutFence(const RailCurve &line, TileIndex approach, const FenceClearance &clearance, const CurvePainter &painter)
 {
 	if (!IsSharedCurveTile(approach)) return;
 	for (const auto &other : GetRailCurveLocations(approach)) {
-		if (other.curve->ID() <= line.ID()) continue;
-		if (other.curve->start != approach && other.curve->end != approach) continue;
-		JoinBranchFences(line, *other.curve, approach, clearance, painter);
+		if (other.curve == &line) continue;
+		const auto split = FindCurvedTurnout(line, *other.curve);
+		if (!split || split->approach != approach) continue;
+		if (split->lead == approach && other.curve->ID() < line.ID()) continue;
+		JoinBranchFences(line, *other.curve, *split, clearance, painter);
 	}
 }
 
@@ -672,7 +680,14 @@ void DrawCurvedTurnoutFence(const RailCurve &line, TileIndex approach, const Fen
 void DrawTurnoutFence(const RailCurve &line, bool reverse, const FenceClearance &clearance, const CurvePainter &painter)
 {
 	const auto turnout = line.TurnoutAt(reverse ? line.end : line.start);
-	if (!turnout || !turnout->HasStraight()) return;
+	if (!turnout) return;
+	const auto span = turnout->Span();
+	if (!span.HasStraight()) return;
+	/* Only the last bend on this side meets the straight fence. */
+	for (auto tile = turnout->fork; tile != span.fork;) {
+		tile = TileAddByDiagDir(tile, turnout->direction);
+		if (GetTrackBits(tile).Test(turnout->bend)) return;
+	}
 
 	const auto &path = line.path;
 	const auto &origin = reverse ? path.back() : path.front();

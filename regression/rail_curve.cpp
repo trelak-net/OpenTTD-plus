@@ -890,6 +890,59 @@ static void CheckMultiBranchConstruction()
 	Require(Command<Commands::ClearArea>::Post(entry, entry, false) && _rail_curves.empty() && IsTileType(entry, TileType::Clear), "Clear all branches at the entrance");
 }
 
+/** Two identical quarter turns start one tile apart. The first set of
+ * points lies on the entrance to the second curve. */
+static void CheckOffsetTurnouts()
+{
+	for (auto type : {RAILTYPE_RAIL, RAILTYPE_ELECTRIC, RAILTYPE_MONO, RAILTYPE_MAGLEV}) {
+		FlatWorld(2024);
+		const auto original = Company::Get(_current_company)->infrastructure.rail;
+		for (bool along_x : {false, true}) {
+			for (int sign : {-1, 1}) {
+				const auto track = along_x ? Track::X : Track::Y;
+				auto tile = [&](int run, int offset = 0) {
+					return TileXY(24 + (along_x ? sign * run : offset), 24 + (along_x ? offset : sign * run));
+				};
+				auto curve = [&](int start, int radius) {
+					const auto side = along_x && sign > 0;
+					return Command<Commands::BuildRailCurve>::Post(tile(start + radius, radius), tile(start), type, side, RailCurveShape::Arc90);
+				};
+				auto straight = [&]() { return Command<Commands::BuildRailLong>::Post(tile(8), tile(0), type, track, false, true); };
+				std::array order{0, 1, 2};
+				do {
+					for (int part : order) Require(part == 2 ? straight() : curve(part, 2), "Build offset turnout");
+					const auto span = GetStraightTurnout(tile(0));
+					Require(span && span->approach == tile(0) && span->fork == tile(2) && ValidateRailCurveTracks(), "Incomplete offset turnout");
+					Require(IsSharedCurveTile(tile(1)) && !BuildSignal(tile(1), track, SignalType::Path, SignalVariant::Electric), "Signal at offset fork");
+					const int branch = order[0] == 1 ? 1 : 0;
+					const auto *line = GetRailCurve(tile(branch + 2, 2));
+					Require(line != nullptr, "Missing offset branch");
+					const auto fork = line->TurnoutAt(tile(branch)).value();
+					Require(std::ranges::any_of(line->path, [&](const CurvePoint &p) {
+						return p.Tile() == tile(1) && PickRailRemovalTarget(tile(1), Track::Invalid, {p.X(), p.Y()}) == std::pair{fork.fork, fork.bend};
+					}),
+							"Ctrl could not select the branch at the shared points");
+					Require(Command<Commands::RemoveRail>::Post(fork.fork, fork.bend), "Remove offset branch");
+					Require(_rail_curves.size() == 1 && GetRailCurve(tile(3 - branch, 2)) && GetStraightOnCurve(tile(1)) == track && ValidateRailCurveTracks(), "Lost adjacent branch");
+					Require(curve(branch, 2), "Rebuild offset branch");
+					Require(Command<Commands::RemoveRailLong>::Post(tile(8), tile(0), track), "Remove offset through track");
+					Require(_rail_curves.size() == 2 && ValidateRailCurveTracks() && GetStraightOnCurve(tile(0)) == Track::Invalid, "Lost offset curve during drag");
+					Require(straight(), "Restore offset through track");
+					Require(curve(2, 2) && ValidateRailCurveTracks(), "Add a third consecutive turnout");
+					const auto third = GetRailCurve(tile(4, 2))->TurnoutAt(tile(2)).value();
+					Require(Command<Commands::RemoveRail>::Post(third.fork, third.bend), "Remove the last of three curves");
+					Require(Command<Commands::ClearArea>::Post(tile(1), tile(1), false) && _rail_curves.empty() && IsTileType(tile(1), TileType::Clear), "Clear both offset branches");
+					Require(Command<Commands::ClearArea>::Post(tile(0), tile(8), false) && Company::Get(_current_company)->infrastructure.rail == original, "Offset turnout accounting");
+				} while (std::next_permutation(order.begin(), order.end()));
+
+				Require(straight() && curve(0, 10), "Long branch for clearance check");
+				Require(!curve(1, 2) && _rail_curves.size() == 1 && ValidateRailCurveTracks(), "Short branch crossed long curve");
+				Require(Command<Commands::ClearArea>::Post(tile(0), tile(8), false), "Clear crossing test");
+			}
+		}
+	}
+}
+
 /** Build from either end. The common approach is charged once and is
  * retained by the curve tool. Demolition also clears the selected tile. */
 static void CheckTurnoutConstruction()
@@ -1022,13 +1075,13 @@ static VehicleID BuildService(uint radius, RailType type = RAILTYPE_ELECTRIC)
 
 /** Run one train to both destinations, then send another one to the
  * other platform while the first train occupies the turnout. */
-static VehicleID BuildTurnoutService(bool curved)
+static VehicleID BuildTurnoutService(bool curved, int offset = 0)
 {
 	const auto id = BuildService(9, RAILTYPE_RAIL);
-	const auto a = TileXY(9, 27), c = curved ? TileXY(27, 39) : TileXY(34, 27);
+	const auto a = TileXY(9, 27), c = curved ? TileXY(27 + offset, 39) : TileXY(34, 27);
 	if (curved) {
-		Require(Command<Commands::BuildRailCurve>::Post(TileXY(27, 36), TileXY(18, 27), RAILTYPE_RAIL, true, RailCurveShape::Arc90), "Second curve");
-		Require(Command<Commands::BuildRailLong>::Post(TileXY(27, 38), TileXY(27, 37), RAILTYPE_RAIL, Track::Y, false, true), "Second approach");
+		Require(Command<Commands::BuildRailCurve>::Post(TileXY(27 + offset, 36), TileXY(18 + offset, 27), RAILTYPE_RAIL, true, RailCurveShape::Arc90), "Second curve");
+		Require(Command<Commands::BuildRailLong>::Post(TileXY(27 + offset, 38), TileXY(27 + offset, 37), RAILTYPE_RAIL, Track::Y, false, true), "Second approach");
 	} else {
 		Require(Command<Commands::BuildRailLong>::Post(TileXY(33, 27), TileXY(18, 27), RAILTYPE_RAIL, Track::X, false, true), "Through track");
 	}
@@ -1097,20 +1150,21 @@ static void CheckTurnoutQueue(VehicleID id, const RailTurnout &turnout, TileInde
 	Require(run([&] { return Train::Get(follower)->tile == turnout.fork; }) && Train::Get(follower)->track == alternate, "Follower missed second route");
 }
 
-static void CheckTurnoutTrips(const std::string &filename, SignalType type, bool curved)
+static void CheckTurnoutTrips(const std::string &filename, SignalType type, bool curved, int offset = 0)
 {
 	FlatWorld();
-	const auto id = BuildTurnoutService(curved);
-	const auto destination = curved ? TileXY(27, 39) : TileXY(34, 27);
+	const auto id = BuildTurnoutService(curved, offset);
+	const auto shared = TileXY(18 + offset, 27);
+	const auto destination = curved ? TileXY(27 + offset, 39) : TileXY(34, 27);
 	const auto start = TileXY(18, 27);
 	const auto turnout = *GetRailCurve(start)->TurnoutAt(start);
 	const auto entry = TileXY(17, 27);
 	TurnoutSignal(type, entry, Track::X, DiagDirection::SW);
 	const auto exit = GetRailCurve(start)->steps.at(8);
 	TurnoutSignal(type, exit.tile, exit.track, exit.entry);
-	const auto alternate = curved ? GetCurvedTurnout(start).value().branches[1] : Track::X;
+	const auto alternate = curved ? GetCurvedTurnout(shared).value().branches[1] : Track::X;
 	if (curved) {
-		const auto other = GetRailCurveLocations(start)[1].curve->steps.at(8);
+		const auto other = GetRailCurveLocations(shared)[1].curve->steps.at(8);
 		TurnoutSignal(type, other.tile, other.track, other.entry);
 	} else {
 		TurnoutSignal(type, TileXY(26, 27), Track::X, DiagDirection::SW);
@@ -1131,9 +1185,9 @@ static void CheckTurnoutTrips(const std::string &filename, SignalType type, bool
 		const bool second = stops >= 3;
 		for (const Train *unit = train; unit != nullptr; unit = unit->Next()) {
 			if (!turnout.Contains(unit->tile)) continue;
-			if (curved) {
+			if (curved && !(second && offset != 0 && unit->tile == start)) {
 				const auto *point = CurveTrainPoint(*unit);
-				const auto &path = GetRailCurveLocations(start)[second ? 1 : 0].curve->movement;
+				const auto &path = GetRailCurveLocations(shared)[second ? 1 : 0].curve->movement;
 				Require(std::ranges::any_of(path, [point](const auto &p) { return &p == point; }), "Wagon switched curve on the approach");
 			} else {
 				Require((CurveTrainPoint(*unit) == nullptr) == second, "Wagon switched route on shared tiles");
@@ -1146,7 +1200,7 @@ static void CheckTurnoutTrips(const std::string &filename, SignalType type, bool
 		_file_to_saveload.name = filename;
 		SwitchToMode(SwitchMode::LoadGame);
 		if (curved) {
-			Require(GetCurvedTurnout(start) && CurveTrainPoint(*Train::Get(id)), "Lost second curve on reload");
+			Require(GetCurvedTurnout(shared) && (CurveTrainPoint(*Train::Get(id)) == nullptr) == (offset != 0), "Lost second curve on reload");
 		} else {
 			Require(GetStraightOnCurve(start) == Track::X && !CurveTrainPoint(*Train::Get(id)), "Lost turnout route on reload");
 		}
@@ -1159,9 +1213,9 @@ static void CheckTurnoutTrips(const std::string &filename, SignalType type, bool
 
 /** A short curve leaves first. Both long curves share the next fork
  * with the straight. Give each exit a station and its own signal. */
-static VehicleID BuildMultiBranchService(SignalType type)
+static VehicleID BuildMultiBranchService(SignalType type, int offset)
 {
-	const auto id = BuildTurnoutService(true);
+	const auto id = BuildTurnoutService(true, offset);
 	const auto entry = TileXY(18, 27);
 	Require(Command<Commands::BuildRailLong>::Post(TileXY(33, 27), entry, RAILTYPE_RAIL, Track::X, false, true), "Through track between two curves");
 	Require(Command<Commands::BuildRailCurve>::Post(TileXY(22, 31), entry, RAILTYPE_RAIL, true, RailCurveShape::Arc90), "Short curve before main fork");
@@ -1178,20 +1232,20 @@ static VehicleID BuildMultiBranchService(SignalType type)
 	}
 	TurnoutSignal(type, TileXY(17, 27), Track::X, DiagDirection::SW);
 	TurnoutSignal(type, TileXY(26, 27), Track::X, DiagDirection::SW);
-	for (const auto &location : GetRailCurveLocations(entry)) {
+	for (const auto &location : GetRailCurveLocations(TileXY(18 + offset, 27))) {
 		const auto &exit = location.curve->steps.at(location.curve->steps.size() - 3);
 		TurnoutSignal(type, exit.tile, exit.track, exit.entry);
 	}
 	return id;
 }
 
-static void CheckMultiBranchTrips(const std::string &filename, SignalType type)
+static void CheckMultiBranchTrips(const std::string &filename, SignalType type, int offset)
 {
 	FlatWorld();
-	const auto id = BuildMultiBranchService(type);
+	const auto id = BuildMultiBranchService(type, offset);
 	const auto entry = TileXY(18, 27), home = TileXY(9, 27);
-	const TileIndex platforms[] = {TileXY(27, 9), TileXY(27, 39), TileXY(34, 27), TileXY(22, 39)};
-	const TileIndex ends[] = {TileXY(27, 18), TileXY(27, 36), INVALID_TILE, TileXY(22, 31)};
+	const TileIndex platforms[] = {TileXY(27, 9), TileXY(27 + offset, 39), TileXY(34, 27), TileXY(22, 39)};
+	const TileIndex ends[] = {TileXY(27, 18), TileXY(27 + offset, 36), INVALID_TILE, TileXY(22, 31)};
 	Require(Command<Commands::StartStopVehicle>::Post(Train::Get(id)->tile, id, true), "Start multi-branch service");
 	uint stops = 0;
 	StationID previous = StationID::Invalid();
@@ -1210,9 +1264,10 @@ static void CheckMultiBranchTrips(const std::string &filename, SignalType type)
 		for (const Train *unit = train; unit != nullptr; unit = unit->Next()) {
 			if (!IsSharedCurveTile(unit->tile)) continue;
 			const auto *location = GetTrainCurveLocation(*unit);
-			Require((location ? location->curve : nullptr) == expected, "Wagon changed route between forks");
+			const bool before_entry = offset != 0 && end == ends[1] && unit->tile == entry;
+			Require((location ? location->curve : nullptr) == (before_entry ? nullptr : expected), "Wagon changed route between forks");
 		}
-		if (saved || train->tile != entry || end != TileXY(27, 36)) continue;
+		if (saved || train->tile != TileXY(18 + offset, 27) || end != ends[1]) continue;
 		Require(train->turnout_branch > 1, "Expected third curve");
 		Require(SaveOrLoad(filename, SaveLoadOperation::Save, DetailedFileType::GameFile, Subdirectory::None, false) == SaveLoadResult::Ok, "Save multi-branch route");
 		_file_to_saveload.SetMode(FIOS_TYPE_FILE);
@@ -2196,14 +2251,17 @@ struct CurveDriver : VideoDriver_Null {
 			CheckTurnoutCurvePairs();
 			CheckCurvedTurnouts();
 			CheckMultiBranchConstruction();
+			CheckOffsetTurnouts();
 			CheckSurvivingCurve();
 			CheckTurnoutConstruction();
 			CheckTurnoutTrips(path + ".turnout.sav", SignalType::Block, false);
 			CheckTurnoutTrips(path + ".turnout-path.sav", SignalType::Path, false);
-			CheckTurnoutTrips(path + ".fork.sav", SignalType::Block, true);
-			CheckTurnoutTrips(path + ".fork-path.sav", SignalType::Path, true);
-			CheckMultiBranchTrips(path + ".multi.sav", SignalType::Block);
-			CheckMultiBranchTrips(path + ".multi-path.sav", SignalType::Path);
+			for (int offset : {0, 1}) {
+				CheckTurnoutTrips(path + ".fork.sav", SignalType::Block, true, offset);
+				CheckTurnoutTrips(path + ".fork-path.sav", SignalType::Path, true, offset);
+				CheckMultiBranchTrips(path + ".multi.sav", SignalType::Block, offset);
+				CheckMultiBranchTrips(path + ".multi-path.sav", SignalType::Path, offset);
+			}
 			CheckRampFoundations();
 			CheckRampConstruction();
 			CheckRampPixels();
