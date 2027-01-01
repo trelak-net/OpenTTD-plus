@@ -739,20 +739,21 @@ static CommandCost RemoveRailCurve(DoCommandFlags flags, TileIndex tile, const R
 CommandCost CmdRemoveSingleRail(DoCommandFlags flags, TileIndex tile, Track track)
 {
 	if (!ValParamTrackOrientation(track)) return CMD_ERROR;
-	if (const auto *curve = GetRailCurve(tile, track)) {
+	/* A request for the shared straight removes its independent bit at the
+	 * points. The curve tool addresses the diverging bit explicitly. */
+	if (IsDiagonalTrack(track) && !flags.Test(DoCommandFlag::Bankrupt) && GetStraightOnCurve(tile) == track) {
+		const auto turnout = GetRailCurve(tile)->TurnoutAt(tile);
+		for (const auto t : TileArea(turnout->approach, turnout->fork)) {
+			if (GetRailReservationTrackBits(t).Any()) return CommandCost(STR_ERROR_TRAIN_IN_THE_WAY);
+		}
+		if (flags.Test(DoCommandFlag::Execute)) DirtyTurnout(*turnout);
+		tile = turnout->fork;
+	} else if (const auto *curve = GetRailCurve(tile, track)) {
 		if (flags.Test(DoCommandFlag::Bankrupt)) {
 			if (flags.Test(DoCommandFlag::Execute)) ForgetRailCurve(*curve);
 		} else {
 			return RemoveRailCurve(flags, tile, *curve);
 		}
-	} else if (const auto *line = GetRailCurve(tile); line && GetStraightOnCurve(tile) == track) {
-		const auto turnout = line->TurnoutAt(tile);
-		if (!flags.Test(DoCommandFlag::Bankrupt)) {
-			for (const auto t : TileArea(turnout->approach, turnout->fork)) {
-				if (GetRailReservationTrackBits(t).Any()) return CommandCost(STR_ERROR_TRAIN_IN_THE_WAY);
-			}
-		}
-		if (flags.Test(DoCommandFlag::Execute)) DirtyTurnout(*turnout);
 	}
 	return RemoveTrackPiece(flags, tile, track);
 }
@@ -1016,28 +1017,12 @@ static CommandCost ValidateAutoDrag(Trackdir *trackdir, TileIndex start, TileInd
 	return CommandCost();
 }
 
-/** The command and its preview must alternate the same half tracks. */
-static void AdvanceRailDrag(TileIndex &tile, Trackdir &trackdir)
+/** A removal drag follows only independent pieces in the selected direction.
+ * The shared approach still belongs to the curve after the points are gone. */
+bool IsRailDragRemovalTarget(TileIndex tile, Track track)
 {
-	tile += ToTileIndexDiff(_trackdelta[trackdir]);
-	if (!IsDiagonalTrackdir(trackdir)) trackdir = GetOtherTrackdir(trackdir);
-}
-
-/** Follow the selected track through a turnout. Ignore other tracks on
- * parallel tiles and tiles inside the bounding box but outside the drag. */
-std::set<TileIndex> GetRailDragCurves(TileIndex start, TileIndex end, Track track)
-{
-	if (!IsValidTrack(track) || start >= Map::Size() || end >= Map::Size()) return {};
-	auto trackdir = TrackToTrackdir(track);
-	if (ValidateAutoDrag(&trackdir, start, end).Failed()) return {};
-	std::set<TileIndex> curves;
-	for (auto tile = start;; AdvanceRailDrag(tile, trackdir)) {
-		const auto piece = TrackdirToTrack(trackdir);
-		for (const auto &location : GetRailCurveLocations(tile)) {
-			if (location.step->track == piece || GetStraightOnCurve(tile) == piece) curves.insert(location.curve->start);
-		}
-		if (tile == end) return curves;
-	}
+	if (IsLevelCrossingTile(tile)) return GetCrossingRailTrack(tile) == track;
+	return IsPlainRailTile(tile) && HasTrack(tile, track) && !GetRailCurve(tile, track);
 }
 
 /**
@@ -1064,18 +1049,13 @@ static CommandCost CmdRailTrackHelper(DoCommandFlags flags, TileIndex tile, Tile
 	CommandCost ret = ValidateAutoDrag(&trackdir, tile, end_tile);
 	if (ret.Failed()) return ret;
 
-	/* Check the points before either drag direction can build a disconnected
-	 * piece next to the curve. Remember the common rails before a reverse
-	 * removal drag removes the straight bit that identifies the turnout. */
-	std::set<TileIndex> retained;
-	if (!_rail_curves.empty() && IsDiagonalTrack(track)) {
+	/* Check the points before either drag direction can build a disconnected piece. */
+	if (!remove && !_rail_curves.empty() && IsDiagonalTrack(track)) {
 		for (const auto t : TileArea(tile, end_tile)) {
 			const auto *curve = GetRailCurve(t);
 			if (!curve) continue;
 			const auto turnout = curve->TurnoutAt(t, track);
-			if (!turnout || !turnout->Contains(t)) continue;
-			if (remove && turnout->HasStraight() && t != turnout->fork) retained.insert(t);
-			if (!remove && t == turnout->fork && !turnout->HasStraight()) {
+			if (turnout && t == turnout->fork && !turnout->HasStraight()) {
 				ret = CheckRailTurnout(*turnout, railtype, true);
 				if (ret.Failed()) return ret;
 			}
@@ -1087,7 +1067,9 @@ static CommandCost CmdRailTrackHelper(DoCommandFlags flags, TileIndex tile, Tile
 	const auto start_tile = tile;
 	for (;;) {
 		if (remove) {
-			ret = retained.contains(tile) ? CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK) : Command<Commands::RemoveRail>::Do(flags, tile, TrackdirToTrack(trackdir));
+			const Track piece = TrackdirToTrack(trackdir);
+			const bool selected = start_tile == end_tile || IsRailDragRemovalTarget(tile, piece);
+			ret = selected ? Command<Commands::RemoveRail>::Do(flags, tile, piece) : CommandCost(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
 		} else {
 			ret = BuildRailPiece(flags, tile, railtype, TrackdirToTrack(trackdir), auto_remove_signals, start_tile, end_tile);
 		}
@@ -1109,7 +1091,8 @@ static CommandCost CmdRailTrackHelper(DoCommandFlags flags, TileIndex tile, Tile
 
 		if (tile == end_tile) break;
 
-		AdvanceRailDrag(tile, trackdir);
+		tile += ToTileIndexDiff(_trackdelta[trackdir]);
+		if (!IsDiagonalTrackdir(trackdir)) trackdir = GetOtherTrackdir(trackdir);
 	}
 
 	if (had_success) return total_cost;

@@ -106,6 +106,7 @@ void InstallRailCurve(RailCurve curve);
 bool RestoreRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape shape);
 bool ValidateRailCurveTracks();
 Track PickRailCurveTrack(TileIndex tile, Point fraction);
+std::pair<TileIndex, Track> PickRailRemovalTarget(TileIndex tile, Track track, Point cursor);
 void ForgetRailCurve(const RailCurve &curve);
 void ClearRailCurves();
 Point RailVehicleOffset(const Vehicle &vehicle, bool align_sprite = false);

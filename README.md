@@ -30,14 +30,20 @@ Load the [practice map](docs/openttd-plus/curves/turnout-practice.sav). Train 1 
 |---|---|
 | [![Red curve with the retained straight in yellow](docs/openttd-plus/curves/turnout-remove.png)](docs/openttd-plus/curves/turnout-remove.png) | [![Yellow 90 degree branch preview on an existing straight](docs/openttd-plus/curves/turnout-preview.png)](docs/openttd-plus/curves/turnout-preview.png) |
 
-### Preview a turnout with Ctrl
+### Select a branch with Ctrl
 
-On the [practice map](docs/openttd-plus/curves/turnout-practice.sav), hold **Ctrl** and point at the shared approach. The red highlight follows the entire curve. Move along the straight past the points to clear the curve highlight.
+On the [practice map](docs/openttd-plus/curves/turnout-practice.sav), select **Autorail** or a straight track tool. Hold **Ctrl** and point at the lower turnout. The red rails show what a click will remove.
 
-| Autorail | Straight track tool |
+| Point at the straight | Move towards the curve on the same tile |
 |---|---|
-| [![Ctrl over the shared approach highlights the entire curve](docs/openttd-plus/curves/turnout-autorail.png)](docs/openttd-plus/curves/turnout-autorail.png) | [![A drag along the straight highlights the selected track and the connected curve](docs/openttd-plus/curves/turnout-drag.png)](docs/openttd-plus/curves/turnout-drag.png) |
-| Click the shared approach to remove the curve. The straight stays in place. | Drag along the straight through the points. The preview also shows the connected curve. The curve stays in place. |
+| [![One straight piece in red at the points](docs/openttd-plus/curves/turnout-autorail.png)](docs/openttd-plus/curves/turnout-autorail.png) | [![The full curve in red on the same turnout](docs/openttd-plus/curves/turnout-bend.png)](docs/openttd-plus/curves/turnout-bend.png) |
+| Where the rails coincide, the straight has priority. Click to remove the straight piece at the points. The shared approach stays with the curve. | When the pointer is closer to the curved branch, the full curve turns red. Click to remove it and keep the straight. |
+
+**Drag across two or more tiles** to remove only straight pieces that follow the drag direction. The tool skips curves and tracks that run in other directions. It continues along the same line after a gap. You can drag in either direction.
+
+| Drag through the turnout | Release the mouse button |
+|---|---|
+| [![Only the straight pieces in the drag are red](docs/openttd-plus/curves/turnout-drag.png)](docs/openttd-plus/curves/turnout-drag.png) | [![The curve and its approach remain after removal](docs/openttd-plus/curves/turnout-drag-result.png)](docs/openttd-plus/curves/turnout-drag-result.png) |
 
 ## Place signals on bridges and ramps
 

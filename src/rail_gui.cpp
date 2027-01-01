@@ -113,8 +113,9 @@ void CcPlaySound_CONSTRUCTION_RAIL(Commands, const CommandCost &result, TileInde
 static void GenericPlaceRail(TileIndex tile, Track track)
 {
 	if (_remove_button_clicked) {
+		const auto [target, piece] = PickRailRemovalTarget(tile, track, GetTileBelowCursor());
 		Command<Commands::RemoveRail>::Post(STR_ERROR_CAN_T_REMOVE_RAILROAD_TRACK, CcPlaySound_CONSTRUCTION_RAIL,
-				tile, track);
+				target, piece);
 	} else {
 		Command<Commands::BuildRail>::Post(STR_ERROR_CAN_T_BUILD_RAILROAD_TRACK, CcPlaySound_CONSTRUCTION_RAIL,
 				tile, _cur_railtype, track, _settings_client.gui.auto_remove_signals);
@@ -417,12 +418,12 @@ static void DoRailroadTrack(Track track)
 	}
 }
 
-static void HandleAutodirPlacement()
+static void HandleAutodirPlacement(TileIndex start, TileIndex end)
 {
-	Track trackstat = static_cast<Track>( _thd.drawstyle & HT_DIR_MASK); // 0..5
+	const auto trackstat = static_cast<Track>(_thd.drawstyle & HT_DIR_MASK);
 
-	if (_thd.drawstyle & HT_RAIL) { // one tile case
-		GenericPlaceRail(TileVirtXY(_thd.selend.x, _thd.selend.y), trackstat);
+	if (start == end && (_remove_button_clicked || (_thd.drawstyle & HT_RAIL))) {
+		GenericPlaceRail(end, trackstat);
 		return;
 	}
 
@@ -849,9 +850,9 @@ struct BuildRailToolbarWindow : Window {
 
 			case WID_RAT_CURVE:
 				if (_remove_button_clicked) {
-					const auto track = PickRailCurveTrack(tile, _tile_fract_coords);
+					const auto [target, track] = PickRailRemovalTarget(tile, Track::Invalid, pt);
 					if (track != Track::Invalid) {
-						Command<Commands::RemoveRail>::Post(STR_ERROR_CAN_T_REMOVE_RAILROAD_TRACK, CcPlaySound_CONSTRUCTION_RAIL, tile, track);
+						Command<Commands::RemoveRail>::Post(STR_ERROR_CAN_T_REMOVE_RAILROAD_TRACK, CcPlaySound_CONSTRUCTION_RAIL, target, track);
 					}
 				} else {
 					VpStartPlaceSizing(tile, VPM_X_AND_Y, DDSP_BUILD_RAIL_CURVE);
@@ -1017,7 +1018,7 @@ struct BuildRailToolbarWindow : Window {
 					break;
 
 				case DDSP_PLACE_RAIL:
-					HandleAutodirPlacement();
+					HandleAutodirPlacement(start_tile, end_tile);
 					break;
 
 				case DDSP_BUILD_SIGNALS:

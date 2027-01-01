@@ -301,7 +301,7 @@ static void CheckCurveRemoval()
 	const auto tile = shared->tile;
 	const std::set<TileIndex> both{a, b};
 	for (const auto &route : GetRailCurveLocations(tile)) {
-		Require(GetRailDragCurves(tile, tile, route.step->track) == std::set{route.curve->start}, "Rail tool selected both parallel curves");
+		Require(!IsRailDragRemovalTarget(tile, route.step->track), "Drag targeted a parallel curve");
 	}
 	auto *toolbar = ShowBuildRailToolbar(RAILTYPE_RAIL);
 	toolbar->OnClick({}, WID_RAT_CURVE, 1);
@@ -574,8 +574,9 @@ static void CheckTurnoutRemovalPreview()
 	AutoRestoreBackup top(vp.virtual_top);
 	AutoRestoreBackup cursor(_cursor.pos, Point{320, 400});
 	AutoRestoreBackup input(_input_pressed, ControlInputs{});
-	auto hover = [&](TileIndex tile) {
-		const auto pos = RemapCoords(TileX(tile) * TILE_SIZE + 4, TileY(tile) * TILE_SIZE + 8, GetTilePixelZ(tile));
+	const auto fork = GetRailCurve(first)->TurnoutAt(first)->fork;
+	auto hover = [&](TileIndex tile, int y = 8) {
+		const auto pos = RemapCoords(TileX(tile) * TILE_SIZE + 4, TileY(tile) * TILE_SIZE + y, GetTilePixelZ(tile));
 		vp.virtual_left = pos.x - ScaleByZoom(_cursor.pos.x - vp.left, vp.zoom);
 		vp.virtual_top = pos.y - ScaleByZoom(_cursor.pos.y - vp.top, vp.zoom);
 		UpdateTileSelection();
@@ -586,22 +587,56 @@ static void CheckTurnoutRemovalPreview()
 	_input_pressed.Set(ControlInput::Ctrl);
 	HandleCtrlChanged();
 	UpdateTileSelection();
-	Require(_thd.removal_curves == std::set{first}, "Ctrl missed the turnout under Autorail");
+	auto straight_selected = [&] {
+		return _thd.removal_curves.empty() && TileVirtXY(_thd.pos.x, _thd.pos.y) == fork && (_thd.drawstyle & HT_DIR_MASK) == HT_DIR_X;
+	};
+	Require(straight_selected(), "Ctrl missed the straight on the shared approach");
+	hover(fork, 15);
+	Require(_thd.removal_curves == std::set{first}, "Autorail missed the diverging branch");
+	hover(fork);
+	Require(straight_selected(), "Autorail did not switch within the same tile");
+	toolbar->OnPlaceMouseUp(VPM_RAILDIRS, DDSP_PLACE_RAIL, GetTileBelowCursor(), fork, fork);
+	Require(GetRailCurve(first) && GetStraightOnCurve(first) == Track::Invalid, "Autorail did not remove the selected straight");
+	Require(Command<Commands::BuildRail>::Post(fork, RAILTYPE_RAIL, Track::X, false), "Restore preview straight");
 	hover(last);
 	Require(_thd.removal_curves.empty(), "Preview followed the straight past the turnout");
 	toolbar->OnClick({}, WID_RAT_BUILD_X, 1);
 	hover(first);
-	Require(_thd.removal_curves == std::set{first}, "Straight tool missed the shared approach");
-	toolbar->OnPlaceObject({}, last);
-	toolbar->OnPlaceDrag(VPM_FIX_Y | VPM_RAILDIRS, DDSP_PLACE_RAIL, {24 * TILE_SIZE, 24 * TILE_SIZE});
-	UpdateTileSelection();
-	Require(_thd.removal_curves == std::set{first}, "Reverse drag lost the curve");
+	Require(straight_selected(), "Straight tool missed the shared approach");
+	hover(fork, 15);
+	Require(_thd.removal_curves == std::set{first}, "Straight tool missed the diverging branch");
 	_input_pressed.Reset(ControlInput::Ctrl);
 	HandleCtrlChanged();
 	UpdateTileSelection();
 	Require(_thd.removal_curves.empty(), "Ctrl release left a red curve");
+	_input_pressed.Set(ControlInput::Ctrl);
+	HandleCtrlChanged();
+	hover(fork, 15);
+	toolbar->OnPlaceObject(GetTileBelowCursor(), fork);
+	const auto method = VPM_FIX_Y | VPM_RAILDIRS;
+	toolbar->OnPlaceDrag(method, DDSP_PLACE_RAIL, {24 * TILE_SIZE, 24 * TILE_SIZE});
+	UpdateTileSelection();
+	Require(_thd.removal_curves.empty(), "Reverse drag selected a curve");
+	toolbar->OnPlaceDrag(method, DDSP_PLACE_RAIL, GetTileBelowCursor());
+	UpdateTileSelection();
+	Require(_thd.removal_curves == std::set{first}, "Returning to one tile lost the branch under the pointer");
+	toolbar->OnPlaceMouseUp(method, DDSP_PLACE_RAIL, _thd.selend, fork, fork);
+	Require(!GetRailCurve(first) && GetTrackBits(fork) == Track::X, "Single click did not remove the selected curve");
 	ResetObjectToPlace();
 	toolbar->Close();
+
+	/* A perpendicular track interrupts the line. A second tile carries both tracks. */
+	const auto gap = TileXY(28, 24), crossing = TileXY(30, 24);
+	Require(Command<Commands::RemoveRail>::Post(gap, Track::X), "Open a gap");
+	for (const auto t : {gap, crossing}) Require(Command<Commands::BuildRail>::Post(t, RAILTYPE_RAIL, Track::Y, false), "Build a perpendicular track");
+	Require(Command<Commands::RemoveRailLong>::Post(last, first, Track::X), "Remove a line across other tracks");
+	for (auto t : TileArea(first, last)) {
+		if (t == gap || t == crossing) {
+			Require(IsPlainRailTile(t) && GetTrackBits(t) == Track::Y, "Removed the perpendicular track");
+		} else {
+			Require(IsTileType(t, TileType::Clear), "Skipped a matching straight");
+		}
+	}
 }
 
 /** Build from either end. The common approach is charged once and is
@@ -637,10 +672,10 @@ static void CheckTurnoutConstruction()
 				UnreserveTrack(first, track);
 				Require(build(), "Add curve to straight");
 				Require(GetTrackBits(fork) == (TrackBits{track} | bend), "Missing native switch");
-				Require(GetRailDragCurves(first, last, track) == std::set{curve->start}, "Forward turnout preview");
-				Require(GetRailDragCurves(last, first, track) == std::set{curve->start}, "Reverse turnout preview");
-				Require(GetRailDragCurves(fork, fork, track) == std::set{curve->start}, "Straight over the points");
-				Require(GetRailDragCurves(last, last, track).empty(), "Unrelated straight selected curve");
+				const Point centre(TileX(first) * TILE_SIZE + TILE_SIZE / 2, TileY(first) * TILE_SIZE + TILE_SIZE / 2);
+				const auto [target, piece] = PickRailRemovalTarget(first, track, centre);
+				Require(target == fork && piece == track, "Straight did not take priority on the approach");
+				Require(!IsRailDragRemovalTarget(first, track) && IsRailDragRemovalTarget(fork, track) && !IsRailDragRemovalTarget(fork, bend), "Drag selected the wrong turnout pieces");
 				for (auto t : TileArea(first, fork)) {
 					Require(GetStraightOnCurve(t) == track && !BuildSignal(t, track, SignalType::Path, SignalVariant::Electric), "Signal on shared approach");
 				}
@@ -650,7 +685,13 @@ static void CheckTurnoutConstruction()
 				Require(TryReserveTrack(fork, track) && !TryReserveTrack(fork, bend), "Conflicting turnout reservations");
 				Require(!Command<Commands::RemoveRail>::Post(first, track), "Remove a reserved turnout");
 				UnreserveTrack(fork, track);
-				Require(Command<Commands::RemoveRail>::Post(first, track) && _rail_curves.empty(), "Selective removal from stem");
+				Require(Command<Commands::RemoveRail>::Post(first, track), "Remove the straight on a shared tile");
+				Require(GetRailCurve(first) && GetTrackBits(fork) == bend && ValidateRailCurveTracks(), "Single click damaged the curve");
+				Require(HasSignalOnTrack(last, track), "Single click removed a separate straight");
+				Require(Command<Commands::BuildRail>::Post(fork, type, track, false), "Restore the switch");
+				const auto [points, branch_track] = PickRailRemovalTarget(first, Track::Invalid, centre);
+				Require(points == fork && branch_track == bend, "Curve tool selected the straight");
+				Require(Command<Commands::RemoveRail>::Post(points, branch_track) && _rail_curves.empty(), "Selective removal from stem");
 				for (auto t : TileArea(first, last)) Require(IsPlainRailTile(t) && GetTrackBits(t) == track, "Lost straight track");
 				Require(HasSignalOnTrack(last, track), "Lost independent signal");
 				Require(Command<Commands::ClearArea>::Post(first, last, false), "Clear through line");
@@ -663,6 +704,10 @@ static void CheckTurnoutConstruction()
 				Require(straight(true) && GetStraightOnCurve(first) == track, "Add straight to curve");
 				Require(Command<Commands::RemoveRailLong>::Post(first, last, track), "Remove straight towards curve");
 				Require(GetRailCurve(first) && GetStraightOnCurve(first) == Track::Invalid && IsTileType(last, TileType::Clear), "Removing straight damaged curve");
+				Require(!Command<Commands::RemoveRailLong>::Post(last, first, track) && !Command<Commands::RemoveRailLong>::Post(first, last, track), "Repeat drag removed a curve");
+				Require(Command<Commands::BuildRail>::Post(last, type, track, false), "Build separate straight");
+				Require(Command<Commands::RemoveRailLong>::Post(last, first, track), "Drag from a curve to a separate straight");
+				Require(GetRailCurve(first) && ValidateRailCurveTracks() && IsTileType(last, TileType::Clear), "Drag followed a curve or skipped a straight");
 				Require(straight(false), "Rebuild straight from curve");
 				const auto [quote, extra] = Command<Commands::ClearArea>::Do({}, first, fork, false);
 				const auto money = Company::Get(_current_company)->money;

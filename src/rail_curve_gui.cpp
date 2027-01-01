@@ -38,28 +38,53 @@
 
 #include "safeguards.h"
 
+/** Squared distance to the visible centre line in fixed-point map units. */
+static int64_t CurveDistanceSquared(const RailCurve &curve, Point cursor)
+{
+	int64_t best = INT64_MAX;
+	for (const auto &point : curve.path) {
+		const int64_t dx = point.x - cursor.x * CurvePoint::UNIT;
+		const int64_t dy = point.y - cursor.y * CurvePoint::UNIT;
+		best = std::min(best, dx * dx + dy * dy);
+	}
+	return best;
+}
+
 /** Select the closest visible rail centre under the cursor on a shared tile. */
 Track PickRailCurveTrack(TileIndex tile, Point fraction)
 {
 	const auto routes = GetRailCurveLocations(tile);
 	if (routes.empty()) return Track::Invalid;
 	if (routes.size() == 1) return routes.front().step->track;
-	const int x = TileX(tile) * TILE_SIZE + fraction.x;
-	const int y = TileY(tile) * TILE_SIZE + fraction.y;
+	const Point cursor(TileX(tile) * TILE_SIZE + fraction.x, TileY(tile) * TILE_SIZE + fraction.y);
 	Track selected = Track::Invalid;
 	int64_t best = INT64_MAX;
 	for (const auto &location : routes) {
-		for (const auto &point : location.curve->path) {
-			const int64_t dx = point.x - x * CurvePoint::UNIT;
-			const int64_t dy = point.y - y * CurvePoint::UNIT;
-			const int64_t distance = dx * dx + dy * dy;
-			if (distance < best) {
-				best = distance;
-				selected = location.step->track;
-			}
+		const auto distance = CurveDistanceSquared(*location.curve, cursor);
+		if (distance < best) {
+			best = distance;
+			selected = location.step->track;
 		}
 	}
 	return selected;
+}
+
+/** Resolve a single click before posting the command. Track::Invalid restricts
+ * the choice to curves. Both branches have distinct pieces at the points. */
+std::pair<TileIndex, Track> PickRailRemovalTarget(TileIndex tile, Track track, Point cursor)
+{
+	const auto *curve = GetRailCurve(tile);
+	if (!curve) return {tile, track};
+	const auto turnout = curve->TurnoutAt(tile);
+	if (turnout && turnout->HasStraight()) {
+		if (track == Track::Invalid) return {turnout->fork, turnout->bend};
+		/* Give the straight one map unit of tolerance where the rails coincide. */
+		const int offset = (turnout->straight == Track::X ? cursor.y : cursor.x) & TILE_UNIT_MASK;
+		const int64_t distance = int64_t{std::abs(offset - int(TILE_SIZE / 2)) - 1} * CurvePoint::UNIT;
+		if (distance <= 0 || CurveDistanceSquared(*curve, cursor) >= distance * distance) return {turnout->fork, turnout->straight};
+		return {turnout->fork, turnout->bend};
+	}
+	return {tile, PickRailCurveTrack(tile, {cursor.x & int(TILE_UNIT_MASK), cursor.y & int(TILE_UNIT_MASK)})};
 }
 
 /** Hide only the side of a conventional track crossed by a surface alignment. */

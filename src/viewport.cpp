@@ -1159,7 +1159,11 @@ static void DrawAutorailSelection(const TileInfo *ti, HighLightStyle highlight_s
 
 	/* Show the same obstruction for single pieces and each tile in a rail drag. */
 	const bool placing_rail = (_thd.place_mode & (HT_RAIL | HT_LINE)) || _thd.select_proc == DDSP_PLACE_RAIL;
-	if (placing_rail && !_rail_curves.empty()) {
+	if (placing_rail && _thd.make_square_red) {
+		const auto track = static_cast<Track>(highlight_style & HT_DIR_MASK);
+		if (!_thd.removal_curves.empty()) return; // The curve renderer draws the complete route.
+		if (_thd.size != Point{TILE_SIZE, TILE_SIZE} && !IsRailDragRemovalTarget(ti->tile, track)) return;
+	} else if (placing_rail && !_rail_curves.empty()) {
 		const auto track = static_cast<Track>(highlight_style & HT_DIR_MASK);
 		const bool dragging = (_thd.place_mode & HT_DRAG_MASK) == HT_SPECIAL;
 		const auto start = dragging ? TileVirtXY(_thd.selstart.x, _thd.selstart.y) : ti->tile;
@@ -2906,24 +2910,27 @@ void TileHighlightData::SetRemovalCurves(std::set<TileIndex> curves)
 	this->removal_curves = std::move(curves);
 }
 
-/** Select curves by track for rail tools and by footprint for demolition. */
-static std::set<TileIndex> GetRemovalCurves(Point pt, HighLightStyle style, bool diagonal)
+/** Show the piece at the points for a single straight selection. Keep the
+ * original drag coordinates so a longer selection starts under the pointer. */
+static std::set<TileIndex> UpdateRemovalPreview(Point pt, HighLightStyle &style, bool diagonal)
 {
 	if (pt.x == -1 || _rail_curves.empty()) return {};
 	const bool dragging = (_thd.place_mode & HT_DRAG_MASK) == HT_SPECIAL;
 	const auto end = TileVirtXY(pt.x, pt.y);
 	const auto start = dragging ? TileVirtXY(_thd.selstart.x, _thd.selstart.y) : end;
-	if (_thd.make_square_red && (style & (HT_LINE | HT_RAIL)) && (!dragging || _thd.select_proc == DDSP_PLACE_RAIL)) {
-		return GetRailDragCurves(start, end, static_cast<Track>(style & HT_DIR_MASK));
+	const bool curve_tool = (_thd.place_mode & HT_CURVE) && !dragging;
+	const bool rail_tool = (style & (HT_LINE | HT_RAIL)) && (!dragging || _thd.select_proc == DDSP_PLACE_RAIL);
+	if (_thd.make_square_red && (curve_tool || rail_tool)) {
+		if (start != end || !GetRailCurve(end)) return {};
+		const auto direction = curve_tool ? Track::Invalid : static_cast<Track>(style & HT_DIR_MASK);
+		const auto [tile, track] = PickRailRemovalTarget(end, direction, dragging ? GetTileBelowCursor() : pt);
+		if (const auto *curve = GetRailCurve(tile, track)) return {curve->start};
+		_thd.new_pos = Point(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE);
+		style = (style & ~HT_DIR_MASK) | static_cast<HighLightStyle>(track);
+		return {};
 	}
-	if (!(_thd.place_mode & (HT_CURVE | HT_DEMOLISH))) return {};
+	if (!(_thd.place_mode & HT_DEMOLISH)) return {};
 	const Point fraction{pt.x & static_cast<int>(TILE_UNIT_MASK), pt.y & static_cast<int>(TILE_UNIT_MASK)};
-	if (_thd.place_mode & HT_CURVE) {
-		if (dragging || !_thd.make_square_red) return {};
-		const auto track = PickRailCurveTrack(end, fraction);
-		if (track == Track::Invalid) return {};
-		return {GetRailCurve(end, track)->start};
-	}
 
 	/* Match the demolition cursor and ClearArea. A ramp takes priority
 	 * over the ground beneath it. Never follow a curve to another tile
@@ -3034,7 +3041,7 @@ void UpdateTileSelection()
 		}
 	}
 
-	_thd.SetRemovalCurves(GetRemovalCurves(pt, new_drawstyle, new_diagonal));
+	_thd.SetRemovalCurves(UpdateRemovalPreview(pt, new_drawstyle, new_diagonal));
 
 	/* The cursor can switch levels without leaving the ground tile. */
 	const bool signal_changed = signal_target != _signal_target;

@@ -10,7 +10,6 @@
 #ifndef RAIL_CMD_H
 #define RAIL_CMD_H
 
-#include <set>
 #include "command_type.h"
 #include "track_type.h"
 #include "direction_type.h"
@@ -21,7 +20,7 @@ enum class RailCurveShape : uint8_t;
 struct RailTurnout;
 
 CommandCost CheckRailTurnout(const RailTurnout &turnout, RailType type, bool adding_straight);
-std::set<TileIndex> GetRailDragCurves(TileIndex start, TileIndex end, Track track);
+bool IsRailDragRemovalTarget(TileIndex tile, Track track);
 
 CommandCost DragBridgeSignals(DoCommandFlags flags, TileIndex start, TileIndex end, TileIndex head, SignalType type, SignalVariant variant, uint8_t spacing, bool remove, uint8_t directions);
 CommandCost CmdBridgeSignals(DoCommandFlags flags, TileIndex start, TileIndex end, TileIndex head, SignalType type, SignalVariant variant, uint8_t spacing, bool remove, bool convert, bool ctrl, SignalType cycle_start, SignalType cycle_stop);
