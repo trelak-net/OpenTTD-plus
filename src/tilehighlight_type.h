@@ -13,6 +13,7 @@
 #include <set>
 #include "core/geometry_type.hpp"
 #include "window_type.h"
+#include "rail_curve_type.h"
 #include "tile_type.h"
 #include "viewport_type.h"
 
@@ -74,14 +75,14 @@ struct TileHighlightData {
 
 	bool make_square_red;          ///< Whether to give a tile a red selection.
 	TileIndex redsq;               ///< The tile that has to get a red selection.
-	std::set<TileIndex> removal_curves; ///< Start tiles of the complete curves marked for removal.
+	std::set<RailCurveID> removal_curves; ///< Complete curves marked for removal.
 	std::set<TileIndex> removal_straights; ///< Tiles from the shared approach to the selected points, inclusive.
 
 	ViewportPlaceMethod select_method;            ///< The method which governs how tiles are selected.
 	ViewportDragDropSelectionProcess select_proc; ///< The procedure that has to be called when the selection is done.
 
 	void Reset();
-	void SetRemovalPreview(std::set<TileIndex> curves, std::set<TileIndex> straights);
+	void SetRemovalPreview(std::set<RailCurveID> curves, std::set<TileIndex> straights);
 
 	bool IsDraggingDiagonal();
 	Window *GetCallbackWnd();

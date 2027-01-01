@@ -356,9 +356,10 @@ struct MAP8ChunkHandler : ChunkHandler {
 	}
 };
 
-/** The sparse index is the first tile. Native map chunks already store
+/** Both endpoints identify the route. Native map chunks already store
  * the rail type, owner, track bits and reservations of each curve tile. */
 static const SaveLoad _curve_desc[] = {
+	SaveLoad::Variable<VarFileType::U32>("start", SLE_OBJECT_ADDRESS(RailCurve, start)),
 	SaveLoad::Variable<VarFileType::U32>("end", SLE_OBJECT_ADDRESS(RailCurve, end)),
 	SaveLoad::Variable<VarFileType::Bool>("x_first", SLE_OBJECT_ADDRESS(RailCurve, side)),
 	SaveLoad::Variable<VarFileType::U8>("shape", SLE_OBJECT_ADDRESS(RailCurve, shape)),
@@ -370,8 +371,9 @@ struct RCRVChunkHandler : ChunkHandler {
 	void Save() const override
 	{
 		SlTableHeader(_curve_desc);
-		for (auto &[start, curve] : _rail_curves) {
-			SlSetArrayIndex(start.base());
+		int index = 0;
+		for (auto &[id, curve] : _rail_curves) {
+			SlSetArrayIndex(index++);
 			SlObject(&curve, _curve_desc);
 		}
 	}
@@ -383,7 +385,9 @@ struct RCRVChunkHandler : ChunkHandler {
 		while ((index = SlIterateArray()) != -1) {
 			RailCurve curve;
 			SlObject(&curve, fields);
-			if (!RestoreRailCurve(TileIndex(index), curve.end, curve.side, curve.shape)) SlErrorCorrupt("Invalid rail curve");
+			/* Older saves use the start tile as the sparse table index. */
+			if (curve.start == INVALID_TILE) curve.start = TileIndex(index);
+			if (!RestoreRailCurve(curve.start, curve.end, curve.side, curve.shape)) SlErrorCorrupt("Invalid rail curve");
 		}
 		if (!ValidateRailCurveTracks()) SlErrorCorrupt("Missing parallel rail curve");
 	}

@@ -1726,9 +1726,9 @@ static void ReverseTrainSwapVeh(Train *v, int l, int r)
 		}
 
 		std::swap(a->track, b->track);
-		const bool straight = a->flags.Test(VehicleRailFlag::StraightAtTurnout);
-		a->flags.Set(VehicleRailFlag::StraightAtTurnout, b->flags.Test(VehicleRailFlag::StraightAtTurnout));
-		b->flags.Set(VehicleRailFlag::StraightAtTurnout, straight);
+		const bool alternate = a->flags.Test(VehicleRailFlag::AlternateAtTurnout);
+		a->flags.Set(VehicleRailFlag::AlternateAtTurnout, b->flags.Test(VehicleRailFlag::AlternateAtTurnout));
+		b->flags.Set(VehicleRailFlag::AlternateAtTurnout, alternate);
 		std::swap(a->direction, b->direction);
 		std::swap(a->x_pos, b->x_pos);
 		std::swap(a->y_pos, b->y_pos);
@@ -2581,24 +2581,39 @@ void FreeTrainTrackReservation(const Train *consist)
 /** Native track bits separate at the points, but the rails diverge earlier.
  * Carry the route with each vehicle over the common tiles, including after
  * the last wagon has released the points on the return trip. */
-static bool StraightAtTurnout(const Train &vehicle, TileIndex next, const Train *previous)
+static bool AlternateAtTurnout(const Train &vehicle, TileIndex next, const Train *previous)
 {
 	const auto *curve = GetRailCurve(next);
 	if (!curve) return false;
-	const auto turnout = curve->TurnoutAt(next);
-	if (!turnout || next == turnout->fork || !turnout->HasStraight()) return false;
-	if (vehicle.tile == turnout->fork) return vehicle.track.Test(turnout->straight);
-	if (turnout->Contains(vehicle.tile)) return vehicle.flags.Test(VehicleRailFlag::StraightAtTurnout);
-
-	const auto reserved = GetRailReservationTrackBits(turnout->fork);
-	if (reserved.Any()) return reserved.Test(turnout->straight);
-	if (previous != nullptr) return previous->flags.Test(VehicleRailFlag::StraightAtTurnout);
+	TileIndex fork;
+	Track alternate;
+	DiagDirection entry;
+	if (const auto split = GetCurvedTurnout(next)) {
+		if (next == split->fork) return false;
+		fork = split->fork;
+		entry = split->entry;
+		alternate = split->branches[1];
+		if (vehicle.tile != fork && IsSharedCurveTile(vehicle.tile) && GetRailCurve(vehicle.tile) == curve) return vehicle.flags.Test(VehicleRailFlag::AlternateAtTurnout);
+	} else {
+		const auto turnout = curve->TurnoutAt(next);
+		if (!turnout || next == turnout->fork || !turnout->HasStraight()) return false;
+		fork = turnout->fork;
+		entry = turnout->direction;
+		alternate = turnout->straight;
+		if (vehicle.tile != fork && turnout->Contains(vehicle.tile)) return vehicle.flags.Test(VehicleRailFlag::AlternateAtTurnout);
+	}
+	if (vehicle.tile == fork) return vehicle.track.Test(alternate);
+	const auto reserved = GetRailReservationTrackBits(fork);
+	if (reserved.Any()) return reserved.Test(alternate);
+	if (previous != nullptr) return previous->flags.Test(VehicleRailFlag::AlternateAtTurnout);
 
 	/* In a block without a path reservation, look ahead once for the sprite.
 	 * The regular train controller still chooses the track at the fork. */
 	bool found = false;
-	const PBSTileInfo origin{TileAddByDiagDir(turnout->fork, ReverseDiagDir(turnout->direction)), TrackEnterdirToTrackdir(turnout->straight, turnout->direction), false};
-	return YapfTrainChooseTrack(vehicle.First(), origin, GetTrackBits(turnout->fork), found, false, nullptr, nullptr) == turnout->straight;
+	const auto before = TileAddByDiagDir(fork, ReverseDiagDir(entry));
+	const auto track = GetRailCurveLocations(before).front().step->track;
+	const PBSTileInfo origin{before, TrackExitdirToTrackdir(track, entry), false};
+	return YapfTrainChooseTrack(vehicle.First(), origin, GetTrackBits(fork), found, false, nullptr, nullptr) == alternate;
 }
 
 /**
@@ -3657,7 +3672,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 					/* Clear any track reservation when the last vehicle leaves the tile */
 					if (v->GetMovingNext() == nullptr) ClearPathReservation(v, v->tile, v->GetVehicleTrackdir());
 
-					v->flags.Set(VehicleRailFlag::StraightAtTurnout, StraightAtTurnout(*v, gp.new_tile, prev));
+					v->flags.Set(VehicleRailFlag::AlternateAtTurnout, AlternateAtTurnout(*v, gp.new_tile, prev));
 					v->tile = gp.new_tile;
 
 					if (GetTileRailType(gp.new_tile) != GetTileRailType(gp.old_tile)) {

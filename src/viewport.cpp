@@ -199,7 +199,7 @@ struct ViewportDrawer {
 	ParentSpriteToDrawVector parent_sprites_to_draw;
 	std::vector<ViewportWire> wires;
 	std::vector<ViewportRamp> ramps;
-	std::set<TileIndex> curves; ///< One entry per visible curve, keyed by its first tile.
+	std::set<RailCurveID> curves; ///< One entry per visible curve.
 	ParentSpriteToSortVector parent_sprites_to_sort; ///< Parent sprite pointer array used for sorting
 	ChildScreenSpriteToDrawVector child_screen_sprites_to_draw;
 
@@ -1504,7 +1504,7 @@ static void ViewportAddLandscape(const Viewport &vp)
 				if (_cur_ti.tile != INVALID_TILE) {
 					DrawTileSelection(&_cur_ti, rail_drag);
 					if (!_rail_curves.empty()) {
-						for (const auto &location : GetRailCurveLocations(_cur_ti.tile)) _vd.curves.insert(location.curve->start);
+						for (const auto &location : GetRailCurveLocations(_cur_ti.tile)) _vd.curves.insert(location.curve->ID());
 					}
 				}
 			}
@@ -2899,7 +2899,7 @@ Window *TileHighlightData::GetCallbackWnd()
 }
 
 /** A change inside a shared tile can affect two complete routes. */
-void TileHighlightData::SetRemovalPreview(std::set<TileIndex> curves, std::set<TileIndex> straights)
+void TileHighlightData::SetRemovalPreview(std::set<RailCurveID> curves, std::set<TileIndex> straights)
 {
 	if (straights != this->removal_straights) {
 		for (auto tile : this->removal_straights) MarkTileDirtyByTile(tile);
@@ -2933,7 +2933,7 @@ static void AddTurnoutStraight(std::set<TileIndex> &tiles, TileIndex tile, Track
 }
 
 /** Keep the drag coordinates separate from the complete branches in the preview. */
-static std::set<TileIndex> UpdateRemovalPreview(Point pt, HighLightStyle &style, bool diagonal, std::set<TileIndex> &straights)
+static std::set<RailCurveID> UpdateRemovalPreview(Point pt, HighLightStyle &style, bool diagonal, std::set<TileIndex> &straights)
 {
 	if (pt.x == -1 || _rail_curves.empty()) return {};
 	const bool dragging = (_thd.place_mode & HT_DRAG_MASK) == HT_SPECIAL;
@@ -2951,7 +2951,7 @@ static std::set<TileIndex> UpdateRemovalPreview(Point pt, HighLightStyle &style,
 		}
 		if (!GetRailCurve(end)) return {};
 		const auto [tile, track] = PickRailRemovalTarget(end, direction, dragging ? GetTileBelowCursor() : pt);
-		if (const auto *curve = GetRailCurve(tile, track)) return {curve->start};
+		if (const auto *curve = GetRailCurve(tile, track)) return {curve->ID()};
 		AddTurnoutStraight(straights, tile, track);
 		_thd.new_pos = Point(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE);
 		style = (style & ~HT_DIR_MASK) | static_cast<HighLightStyle>(track);
@@ -2963,12 +2963,12 @@ static std::set<TileIndex> UpdateRemovalPreview(Point pt, HighLightStyle &style,
 	/* Match the demolition cursor and ClearArea. A ramp takes priority
 	 * over the ground beneath it. Never follow a curve to another tile
 	 * to collect more routes outside the selection. */
-	std::set<TileIndex> curves;
+	std::set<RailCurveID> curves;
 	for (const auto tile : CreateOrthoDiagonalArea(end, start, diagonal)) {
 		const auto routes = GetRailCurveLocations(tile);
 		if (routes.empty() || GetRailRampHead(tile) != INVALID_TILE) continue;
 		if (start == end && PickRailRamp(tile, dragging ? _tile_fract_coords : fraction) != INVALID_TILE) return {};
-		for (const auto &route : routes) curves.insert(route.curve->start);
+		for (const auto &route : routes) curves.insert(route.curve->ID());
 	}
 	return curves;
 }

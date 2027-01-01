@@ -4,9 +4,35 @@
 
 OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD). It uses the original isometric map and tile-based construction tools.
 
-Load the [turnout sample game](docs/openttd-plus/curves/turnouts.sav). Follow Train 1 through the lower turnout. It takes the curve on one trip and the straight on the next. The electric S-curve at the top is free for construction tests.
+Load the [two-curve turnout](docs/openttd-plus/curves/curved-turnout.sav). Follow Train 1 from the common station. It takes a different branch on each trip and returns over the same points.
+
+## Build a turnout with two curves
+
+[![Train 1 on a turnout with two 90 degree curves](docs/openttd-plus/curves/curved-turnout.png)](docs/openttd-plus/curves/curved-turnout.png)
+
+1. On level ground, select the arch on the railway toolbar. Choose **90°**.
+2. Drag from `(18, 27)` to `(27, 18)`. Move the pointer to the lower half of the last tile. Release to build the first curve.
+3. Start again at `(18, 27)`. Drag to `(27, 36)`. Move the pointer to the left half of the last tile. Release when the yellow rails follow the first curve and then turn away.
+
+Both curves must enter the same tile in the same direction. Use the same company and rail type for both. The price includes only the new track. Place signals before the common approach or on the separate branches. Keep the shared track and the points clear of signals, trains and reservations when you change the turnout.
+
+You can combine **45°**, **90°**, **135°**, **180°** and **S** curves. The branches must move apart and maintain [track clearance](docs/openttd-plus/curves/clearance/README.md). On the [same-side example map](docs/openttd-plus/curves/curved-turnout-same.sav), both curves turn in the same direction. Their radii are 6 and 10 tiles.
+
+| Add the second branch | Two curves to the same side |
+|---|---|
+| [![Yellow rails show the second curve from the common approach](docs/openttd-plus/curves/curved-turnout-build.png)](docs/openttd-plus/curves/curved-turnout-build.png) | [![Two curves with different radii start on the same tile](docs/openttd-plus/curves/curved-turnout-same.png)](docs/openttd-plus/curves/curved-turnout-same.png) |
+
+Load the [practice map](docs/openttd-plus/curves/curved-turnout-practice.sav). Train 1 is stopped in the depot. Select the curve tool and hold **Ctrl**. Move the pointer across the points until the branch you want to remove turns red. Click to remove it. The other branch keeps the common track. To rebuild the lower branch, release **Ctrl**, repeat step 3 and replace its signal.
+
+With **Demolition**, select a shared tile to remove both curves. The red rails show the full extent of the work.
+
+| Remove one curve with Ctrl | Demolish both curves |
+|---|---|
+| [![The lower branch is red and the upper branch stays in place](docs/openttd-plus/curves/curved-turnout-remove.png)](docs/openttd-plus/curves/curved-turnout-remove.png) | [![Both branches turn red when the demolition tool points at the common track](docs/openttd-plus/curves/curved-turnout-demolish.png)](docs/openttd-plus/curves/curved-turnout-demolish.png) |
 
 ## Build a turnout on a straight track
+
+Load the [turnout sample game](docs/openttd-plus/curves/turnouts.sav). Follow Train 1 through the lower turnout. It takes the curve on one trip and the straight on the next. The electric S-curve at the top is free for construction tests.
 
 [![Train 1 takes the curved branch below an electric S-curve turnout](docs/openttd-plus/curves/turnouts.png)](docs/openttd-plus/curves/turnouts.png)
 

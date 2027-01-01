@@ -383,6 +383,7 @@ add_files(
     rail_curve.h
     rail_curve_gui.cpp
     rail_curve_gui.h
+    rail_curve_type.h
     bridge_signal.cpp
     bridge_signal.h
     rail_ramp.h

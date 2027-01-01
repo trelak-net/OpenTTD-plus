@@ -10,12 +10,14 @@
 #ifndef RAIL_CURVE_H
 #define RAIL_CURVE_H
 
+#include <array>
 #include <map>
 #include <optional>
 #include <span>
 #include <vector>
 #include "core/geometry_type.hpp"
 #include "rail_type.h"
+#include "rail_curve_type.h"
 #include "tile_map.h"
 #include "track_type.h"
 
@@ -77,16 +79,31 @@ struct RailCurve {
 	CurvePath movement{}; ///< One point per native vehicle step.
 	std::vector<size_t> supports{}; ///< Contact points on the path, including both ends.
 
+	RailCurveID ID() const { return {this->start, this->end}; }
 	std::optional<RailTurnout> TurnoutAt(TileIndex tile, Track straight = Track::Invalid) const;
 };
 
-/** Each half track on a parallel tile has its own route and movement samples. */
+/** The shared steps lead up to the first tile with two different track bits. */
+struct CurvedTurnout {
+	TileIndex approach, fork;
+	DiagDirection entry;
+	std::array<Track, 2> branches;
+	size_t shared;
+
+	bool Contains(const RailCurve &line, const CurveStep &step) const;
+};
+
+std::optional<CurvedTurnout> FindCurvedTurnout(const RailCurve &a, const RailCurve &b);
+std::optional<CurvedTurnout> GetCurvedTurnout(TileIndex tile);
+bool IsSharedCurveTile(TileIndex tile);
+
+/** Parallel half tracks and turnout branches each have their own movement samples. */
 struct CurveLocation {
 	const RailCurve *curve = nullptr;
 	const CurveStep *step = nullptr;
 };
 
-extern std::map<TileIndex, RailCurve> _rail_curves;
+extern std::map<RailCurveID, RailCurve> _rail_curves;
 std::span<const CurveLocation> GetRailCurveLocations(TileIndex tile);
 
 /** The four built-in track types have a matching surface and toolbar icon. */

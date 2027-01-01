@@ -31,7 +31,7 @@ enum class VehicleRailFlag : uint8_t {
 	Reversed = 7, ///< Used for vehicle var 0xFE bit 8 (toggled each time the train is reversed, accurate for first vehicle only).
 	Stuck = 8, ///< Train can't get a path reservation.
 	LeavingStation = 9, ///< Train is just leaving a station.
-	StraightAtTurnout = 10, ///< Draw this vehicle on the straight through a shared curve approach.
+	AlternateAtTurnout = 10, ///< Use the straight or the second curve on the shared approach.
 };
 /** Bitset of the %VehicleRailFlag elements. */
 using VehicleRailFlags = EnumBitSet<VehicleRailFlag, uint16_t>;

@@ -12,6 +12,7 @@
 
 #include "core/pool_type.hpp"
 #include "object_type.h"
+#include "rail_curve_type.h"
 #include "tilearea_orthogonal.h"
 #include "town_type.h"
 #include "timer/timer_game_calendar.h"
@@ -84,7 +85,7 @@ protected:
 struct ClearedObjectArea {
 	TileIndex first_tile;  ///< The first tile being cleared, which then causes the whole object to be cleared.
 	TileArea area;         ///< The area of the object.
-	TileIndex rail_curve = INVALID_TILE; ///< A curve can leave a straight on the same tile.
+	RailCurveID rail_curve{}; ///< One removal charge per route, including shared tiles.
 };
 
 ClearedObjectArea *FindClearedObject(TileIndex tile);

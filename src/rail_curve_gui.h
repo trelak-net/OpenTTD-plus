@@ -12,6 +12,7 @@
 
 #include <set>
 #include "core/geometry_type.hpp"
+#include "rail_curve_type.h"
 #include "tile_type.h"
 #include "zoom_type.h"
 
@@ -24,7 +25,7 @@ struct RailCurve;
 
 void ClearRailCurveTextures();
 bool CurveCrossesFence(TileIndex tile, RailFenceOffset edge);
-void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp);
+void DrawRailCurves(const std::set<RailCurveID> &ids, const Viewport &vp);
 void SetRailCurvePreview(const RailCurve *curve, RailType type, bool valid);
 void UpdateRailCurveTargets(TileIndex start, RailType type, const Viewport &vp, RailCurveShape shape);
 bool IsRailCurveHighlighted(TileIndex tile);

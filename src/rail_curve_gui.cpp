@@ -75,6 +75,12 @@ std::pair<TileIndex, Track> PickRailRemovalTarget(TileIndex tile, Track track, P
 {
 	const auto *curve = GetRailCurve(tile);
 	if (!curve) return {tile, track};
+	if (const auto split = GetCurvedTurnout(tile)) {
+		const auto routes = GetRailCurveLocations(tile);
+		const auto first = CurveDistanceSquared(*routes[0].curve, cursor);
+		const auto second = CurveDistanceSquared(*routes[1].curve, cursor);
+		return {split->fork, split->branches[second < first ? 1 : 0]};
+	}
 	const auto turnout = curve->TurnoutAt(tile);
 	if (turnout && turnout->HasStraight()) {
 		if (track == Track::Invalid) return {turnout->fork, turnout->bend};
@@ -589,6 +595,48 @@ bool DrawExitFence(const RailTurnout &turnout, const FenceClearance &clearance, 
 	return false;
 }
 
+/** Join the two inner fences where the gap first fits both shoulders.
+ * Walk the paths outwards, including curves stored in reverse order. */
+void DrawCurvedTurnoutFence(const RailCurve &line, TileIndex approach, const FenceClearance &clearance, const CurvePainter &painter)
+{
+	const auto routes = GetRailCurveLocations(approach);
+	if (routes.size() != 2 || routes[0].curve != &line || !IsSharedCurveTile(approach)) return;
+	const auto &other = *routes[1].curve;
+	auto sample = [approach](const RailCurve &curve, size_t i) -> const CurvePoint & {
+		return curve.path[curve.start == approach ? i : curve.path.size() - 1 - i];
+	};
+	constexpr int width = 2 * FENCE_OFFSET * UNIT;
+	for (size_t i = 0; i < std::min(line.path.size(), other.path.size()); ++i) {
+		const auto &a = sample(line, i), &b = sample(other, i);
+		const int dx = b.x - a.x, dy = b.y - a.y;
+		if (dx * dx + dy * dy < width * width) continue;
+		auto facing = [&](const CurvePoint &p) {
+			const auto n = p.Normal();
+			return dx * n.x + dy * n.y > 0 ? 1 : -1;
+		};
+		const int left = facing(a), right = -facing(b);
+		const auto p = Section(a).Fence(left), q = Section(b).Fence(right);
+		const Point join{(p.x + q.x) / 2, (p.y + q.y) / 2};
+		auto extend = [&](const RailCurve &curve, int side) {
+			const auto &path = curve.path;
+			const bool reverse = curve.end == approach;
+			const int last = (static_cast<int>(path.size()) - 2) & ~1;
+			const int start = (static_cast<int>(i) + 1) & ~1;
+			for (int d = start; d <= last && d <= start + 2 * TILE; d += 2) {
+				const int at = reverse ? last - d : d;
+				if (!clearance.Clear(path[at], side)) continue;
+				painter.ExtendFence(curve, side, at, reverse ? -2 : 2, d - start, join);
+				return true;
+			}
+			return false;
+		};
+		const bool first = extend(line, left);
+		const bool second = extend(other, right);
+		if (first || second) painter.Post(join, GetTileOwner(approach));
+		return;
+	}
+}
+
 /** Join the two inner fences at the first point where both fit between the tracks. */
 void DrawTurnoutFence(const RailCurve &line, bool reverse, const FenceClearance &clearance, const CurvePainter &painter)
 {
@@ -812,7 +860,7 @@ void SetRailCurvePreview(const RailCurve *curve, RailType type, bool valid)
 }
 
 /** Draw the rail bed over the ground sprites and below the vehicles. */
-void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
+void DrawRailCurves(const std::set<RailCurveID> &ids, const Viewport &vp)
 {
 	const bool preview = _curve_preview && GetMainWindow() && GetMainWindow()->viewport.get() == &vp;
 	if (ids.empty() && !preview) return;
@@ -826,7 +874,7 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 	dpi.zoom = ZoomLevel::Min;
 	AutoRestoreBackup current(_cur_dpi, &dpi);
 	const CurvePainter painter(zoom, {dpi.left, dpi.top, dpi.left + dpi.width, dpi.top + dpi.height});
-	std::vector<RailPixel> rails;
+	std::vector<RailPixel> rails, selected;
 	struct FenceSpan {
 		const CurvePoint &p, &q;
 		CompanyID owner;
@@ -886,7 +934,7 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 				/* Keep a continuous core where the zoom step skips both rails. */
 				draw_overview(xy, b.Pixel(), PixelColour{red[PC_GREY.p]}, 8);
 			}
-			painter.Track(a, b, type, bounds, i, rails, remap, {.red = red});
+			painter.Track(a, b, type, bounds, i, red ? selected : rails, remap, {.red = red});
 			if (detail) {
 				if (step != fence_step) {
 					fence_step = step;
@@ -895,7 +943,7 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 					straight_side = (dot < 0) - (dot > 0);
 				}
 				clearance.tracks[p.Tile()].push_back({p.X(), p.Y()});
-				fences.push_back({p, q, GetTileOwner(id), FencePost(path, i), &q == &path.back(), straight_side});
+				fences.push_back({p, q, GetTileOwner(line.start), FencePost(path, i), &q == &path.back(), straight_side});
 			}
 		}
 	}
@@ -911,10 +959,16 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 	if (detail) {
 		for (auto id : ids) {
 			const auto &line = _rail_curves.at(id);
-			for (bool reverse : {false, true}) DrawTurnoutFence(line, reverse, clearance, painter);
+			for (bool reverse : {false, true}) {
+				DrawTurnoutFence(line, reverse, clearance, painter);
+				DrawCurvedTurnoutFence(line, reverse ? line.end : line.start, clearance, painter);
+			}
 		}
 	}
 	for (const auto &[p, shade] : rails) painter.Pixel(p.x, p.y, shade);
+
+	/* A selected branch must cover its neighbour on the common approach. */
+	for (const auto &[p, shade] : selected) painter.Pixel(p.x, p.y, shade);
 
 	/* A straight branch uses the original sprite at its native zoom. Draw it
 	 * after the curve so the whole approach has the same selection style. */
@@ -922,7 +976,7 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 		AutoRestoreBackup viewport(_cur_dpi, viewport_dpi);
 		for (const auto tile : _thd.removal_straights) {
 			const auto *curve = GetRailCurve(tile);
-			if (curve == nullptr || !ids.contains(curve->start)) continue;
+			if (curve == nullptr || !ids.contains(curve->ID())) continue;
 			const auto track = GetStraightOnCurve(tile);
 			if (track == Track::Invalid) continue;
 			const auto origin = RemapCoords(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE, GetTilePixelZ(tile) + SELECTION_Z);

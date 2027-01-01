@@ -299,7 +299,7 @@ static void CheckCurveRemoval()
 	const auto shared = std::ranges::find_if(steps, [](const auto &step) { return GetRailCurveLocations(step.tile).size() == 2; });
 	Require(shared != steps.end(), "Missing shared S-curve tile");
 	const auto tile = shared->tile;
-	const std::set<TileIndex> both{a, b};
+	const std::set<RailCurveID> both{GetRailCurve(a)->ID(), GetRailCurve(b)->ID()};
 	for (const auto &route : GetRailCurveLocations(tile)) {
 		Require(!IsRailDragRemovalTarget(tile, route.step->track), "Drag targeted a parallel curve");
 	}
@@ -330,14 +330,14 @@ static void CheckCurveRemoval()
 	hover(a);
 	Require(_thd.removal_curves.empty(), "Removal preview in build mode");
 	ctrl(true);
-	Require(_thd.removal_curves == std::set{a}, "Ctrl missed the first curve");
+	Require(_thd.removal_curves == std::set{GetRailCurve(a)->ID()}, "Ctrl missed the first curve");
 	hover(b);
-	Require(_thd.removal_curves == std::set{b}, "Ctrl did not switch within the same tile");
+	Require(_thd.removal_curves == std::set{GetRailCurve(b)->ID()}, "Ctrl did not switch within the same tile");
 	ctrl(false);
 	Require(_thd.removal_curves.empty() && picker->IsWidgetLowered(WID_BRC_45), "Ctrl release lost the original shape");
 	toolbar->OnClick({}, WID_RAT_REMOVE, 1);
 	UpdateTileSelection();
-	Require(_thd.removal_curves == std::set{b}, "Remove button selected another curve");
+	Require(_thd.removal_curves == std::set{GetRailCurve(b)->ID()}, "Remove button selected another curve");
 	toolbar->OnClick({}, WID_RAT_REMOVE, 1);
 	ctrl(true);
 	picker->OnClick({}, WID_BRC_S, 1);
@@ -352,7 +352,7 @@ static void CheckCurveRemoval()
 	Require(_thd.removal_curves == both, "Demolition missed a curve");
 	toolbar->OnPlaceObject({}, a);
 	UpdateTileSelection();
-	Require(_thd.removal_curves == std::set{a}, "Demolition reached outside the selection");
+	Require(_thd.removal_curves == std::set{GetRailCurve(a)->ID()}, "Demolition reached outside the selection");
 	/* The rectangle contains both starts. Its diagonal runs from a to
 	 * empty ground at (23, 25), away from the rest of the two curves. */
 	const Point end{23 * TILE_SIZE, 25 * TILE_SIZE};
@@ -361,7 +361,7 @@ static void CheckCurveRemoval()
 	Require(_thd.removal_curves == both, "Drag missed a curve");
 	_input_pressed.Set(ControlInput::Left);
 	ctrl(true);
-	Require(_thd.diagonal && _thd.removal_curves == std::set{a}, "Diagonal drag selected an adjacent curve");
+	Require(_thd.diagonal && _thd.removal_curves == std::set{GetRailCurve(a)->ID()}, "Diagonal drag selected an adjacent curve");
 	ctrl(false);
 	_input_pressed.Reset(ControlInput::Left);
 	ResetObjectToPlace();
@@ -601,7 +601,7 @@ static void CheckTurnoutRemovalPreview()
 		Require(straight_selected(), "Only part of the straight was highlighted");
 	}
 	hover(fork, 15);
-	Require(_thd.removal_curves == std::set{first} && _thd.removal_straights.empty(), "Autorail missed the diverging branch");
+	Require(_thd.removal_curves == std::set{GetRailCurve(first)->ID()} && _thd.removal_straights.empty(), "Autorail missed the diverging branch");
 	hover(fork);
 	Require(straight_selected(), "Autorail did not switch within the same tile");
 	hover(last);
@@ -625,7 +625,7 @@ static void CheckTurnoutRemovalPreview()
 	Require(_thd.removal_straights.empty(), "Ctrl release left a red straight");
 	ctrl(true);
 	hover(fork, 15);
-	Require(_thd.removal_curves == std::set{first}, "Straight tool missed the diverging branch");
+	Require(_thd.removal_curves == std::set{GetRailCurve(first)->ID()}, "Straight tool missed the diverging branch");
 	ctrl(false);
 	Require(_thd.removal_curves.empty(), "Ctrl release left a red curve");
 	ctrl(true);
@@ -639,7 +639,7 @@ static void CheckTurnoutRemovalPreview()
 	Require(straight_selected(), "Reverse drag missed the straight");
 	toolbar->OnPlaceDrag(method, DDSP_PLACE_RAIL, GetTileBelowCursor());
 	UpdateTileSelection();
-	Require(_thd.removal_curves == std::set{first} && _thd.removal_straights.empty(), "Returning to one tile lost the branch under the pointer");
+	Require(_thd.removal_curves == std::set{GetRailCurve(first)->ID()} && _thd.removal_straights.empty(), "Returning to one tile lost the branch under the pointer");
 	toolbar->OnPlaceMouseUp(method, DDSP_PLACE_RAIL, _thd.selend, fork, fork);
 	Require(!GetRailCurve(first) && GetTrackBits(fork) == Track::X, "Single click did not remove the selected curve");
 	ResetObjectToPlace();
@@ -746,6 +746,78 @@ static void CheckTurnoutCurvePairs()
 		}
 	}
 	Require(_rail_curves.empty() && Company::Get(_current_company)->infrastructure.rail == original, "Turnout pair accounting");
+}
+
+/** Build each pair from a common tangent. Test both drag directions and
+ * the cost of clearing the same piece of track through either branch. */
+static void CheckCurvedTurnouts()
+{
+	FlatWorld(2024);
+	using Shape = RailCurveShape;
+	constexpr Shape shapes[] = {Shape::Arc45, Shape::Arc90, Shape::Arc135, Shape::Arc180, Shape::S};
+	const auto a = TileXY(24, 27);
+	auto end = [a](Shape shape, int side) {
+		constexpr int run = 6;
+		const int offset = RailCurveOffset(shape, run);
+		const bool transverse = shape == Shape::Arc135 || shape == Shape::Arc180;
+		return TileAddWrap(a, transverse ? offset : run, side * (transverse ? run : offset));
+	};
+	const auto original = Company::Get(_current_company)->infrastructure.rail;
+	for (auto type : {RAILTYPE_RAIL, RAILTYPE_ELECTRIC, RAILTYPE_MONO, RAILTYPE_MAGLEV}) {
+		for (auto first : shapes) {
+			const auto b = end(first, -1);
+			for (auto second : shapes) {
+				const auto c = end(second, 1);
+				auto build = [&] { return Command<Commands::BuildRailCurve>::Post(a, b, type, true, first); };
+				auto extend = [&] { return Command<Commands::BuildRailCurve>::Post(c, a, type, true, second); };
+				Require(build() && extend() && ValidateRailCurveTracks(), "Two curves on one approach");
+				const auto junction = GetCurvedTurnout(a).value();
+				Require(IsSharedCurveTile(junction.fork) && GetStraightOnCurve(a) == Track::Invalid, "Wrong turnout type");
+				Require(!BuildSignal(a, Track::X, SignalType::Path, SignalVariant::Electric), "Signal on common track");
+				Require(!BuildSignal(junction.fork, junction.branches[0], SignalType::Block, SignalVariant::Electric), "Signal on points");
+				Require(TryReserveTrack(junction.fork, junction.branches[0]), "Reserve first branch");
+				Require(!TryReserveTrack(junction.fork, junction.branches[1]), "Conflicting reservation on second branch");
+				Require(!Command<Commands::ClearArea>::Post(a, a, false), "Removed occupied points");
+				UnreserveTrack(junction.fork, junction.branches[0]);
+
+				const auto &branch = *GetRailCurve(b);
+				const auto track = GetRailCurveLocations(a)[0].curve == &branch ? junction.branches[0] : junction.branches[1];
+				Require(Command<Commands::RemoveRail>::Post(junction.fork, track), "Remove one branch at the points");
+				Require(!GetRailCurve(b) && GetRailCurve(c) == GetRailCurve(a) && ValidateRailCurveTracks(), "Damaged surviving curve");
+				Require(build() && ValidateRailCurveTracks(), "Reverse construction order");
+				const auto money = Company::Get(_current_company)->money;
+				const auto quote = Command<Commands::LandscapeClear>::Do({}, a);
+				Require(quote.Succeeded() && Command<Commands::ClearArea>::Post(a, a, false), "Demolish shared tile");
+				Require(_rail_curves.empty() && IsTileType(a, TileType::Clear) && Company::Get(_current_company)->money == money - quote.GetCost(), "Shared approach charged twice");
+			}
+		}
+	}
+	Require(Company::Get(_current_company)->infrastructure.rail == original, "Two-curve turnout accounting");
+
+	const auto b = TileXY(30, 33), c = TileXY(34, 37);
+	auto bend = [a](TileIndex destination, RailType type = RAILTYPE_RAIL) {
+		return Command<Commands::BuildRailCurve>::Post(destination, a, type, true, Shape::Arc90);
+	};
+	Require(bend(b), "Inner curve");
+	Require(BuildSignal(a, Track::X, SignalType::Block, SignalVariant::Electric) && !bend(c), "Built over a signal");
+	Require(Command<Commands::RemoveSignal>::Post(a, Track::X), "Clear approach signal");
+	Require(TryReserveTrack(a, Track::X) && !bend(c), "Built over a reservation");
+	UnreserveTrack(a, Track::X);
+	Require(!bend(c, RAILTYPE_ELECTRIC) && !bend(b), "Mixed or duplicate branch");
+	Require(bend(c) && !bend(TileXY(30, 21)), "Third branch on a two-way turnout");
+	const auto split = GetCurvedTurnout(a).value();
+	for (const auto &location : GetRailCurveLocations(split.fork)) {
+		const auto &path = location.curve->path;
+		const auto p = std::ranges::find_if(path.rbegin(), path.rend(), [&](const CurvePoint &point) { return point.Tile() == split.fork; });
+		Require(p != path.rend(), "No sample at fork");
+		const auto target = PickRailRemovalTarget(split.fork, Track::Invalid, {p->X(), p->Y()});
+		Require(target.first == split.fork && target.second == location.step->track, "Ctrl selected the wrong curve");
+	}
+	const auto [cost, extra] = Command<Commands::ClearArea>::Do({}, c, a, false);
+	const auto money = Company::Get(_current_company)->money;
+	Require(cost.Succeeded() && extra == 0 && Command<Commands::ClearArea>::Post(c, a, false), "Clear both curves by area");
+	Require(_rail_curves.empty() && money - cost.GetCost() == Company::Get(_current_company)->money, "Area charged shared tiles twice");
+	Require(Company::Get(_current_company)->infrastructure.rail == original, "Area left track behind");
 }
 
 /** Build from either end. The common approach is charged once and is
@@ -879,13 +951,18 @@ static VehicleID BuildService(uint radius, RailType type = RAILTYPE_ELECTRIC)
 }
 
 /** Run one train to both destinations, then send another one to the
- * straight platform while the first train occupies the turnout. */
-static VehicleID BuildTurnoutService()
+ * other platform while the first train occupies the turnout. */
+static VehicleID BuildTurnoutService(bool curved)
 {
 	const auto id = BuildService(9, RAILTYPE_RAIL);
-	const auto a = TileXY(9, 27), c = TileXY(34, 27);
-	Require(Command<Commands::BuildRailLong>::Post(TileXY(33, 27), TileXY(18, 27), RAILTYPE_RAIL, Track::X, false, true), "Through track");
-	Require(Command<Commands::BuildRailStation>::Post(c, RAILTYPE_RAIL, Axis::X, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Straight platform");
+	const auto a = TileXY(9, 27), c = curved ? TileXY(27, 39) : TileXY(34, 27);
+	if (curved) {
+		Require(Command<Commands::BuildRailCurve>::Post(TileXY(27, 36), TileXY(18, 27), RAILTYPE_RAIL, true, RailCurveShape::Arc90), "Second curve");
+		Require(Command<Commands::BuildRailLong>::Post(TileXY(27, 38), TileXY(27, 37), RAILTYPE_RAIL, Track::Y, false, true), "Second approach");
+	} else {
+		Require(Command<Commands::BuildRailLong>::Post(TileXY(33, 27), TileXY(18, 27), RAILTYPE_RAIL, Track::X, false, true), "Through track");
+	}
+	Require(Command<Commands::BuildRailStation>::Post(c, RAILTYPE_RAIL, curved ? Axis::Y : Axis::X, 1, 4, STAT_CLASS_DFLT, 0, StationID::Invalid(), false), "Second platform");
 	for (const auto station : {a, c}) {
 		Order order;
 		order.MakeGoToStation(GetStationIndex(station));
@@ -894,10 +971,31 @@ static VehicleID BuildTurnoutService()
 	return id;
 }
 
-static void CheckTurnoutTrips(const std::string &filename, SignalType type)
+/** After removing one curve, the train must still reach the original platform. */
+static void CheckSurvivingCurve()
 {
 	FlatWorld();
-	const auto id = BuildTurnoutService();
+	const auto id = BuildService(9, RAILTYPE_RAIL);
+	const auto approach = TileXY(18, 27), end = TileXY(27, 36);
+	Require(Command<Commands::BuildRailCurve>::Post(end, approach, RAILTYPE_RAIL, true, RailCurveShape::Arc90), "Add second curve");
+	const auto split = GetCurvedTurnout(approach).value();
+	Require(Command<Commands::RemoveRail>::Post(split.fork, split.branches[1]), "Remove second curve");
+	Require(!GetRailCurve(end) && !IsSharedCurveTile(approach) && ValidateRailCurveTracks(), "Incomplete turnout removal");
+	const auto *train = Train::Get(id);
+	Require(Command<Commands::StartStopVehicle>::Post(train->tile, id, true), "Start train after removal");
+	const auto destination = GetStationIndex(TileXY(27, 9));
+	for (int tick = 0; tick < 2000; ++tick) {
+		StateGameLoop();
+		if (train->current_order.IsType(OT_LOADING) && train->last_station_visited == destination) return;
+	}
+	Require(false, "Train failed to reach the original station after branch removal");
+}
+
+static void CheckTurnoutTrips(const std::string &filename, SignalType type, bool curved)
+{
+	FlatWorld();
+	const auto id = BuildTurnoutService(curved);
+	const auto destination = curved ? TileXY(27, 39) : TileXY(34, 27);
 	const auto start = TileXY(18, 27);
 	const auto turnout = *GetRailCurve(start)->TurnoutAt(start);
 	const auto approach = TileXY(16, 27), entry = TileXY(17, 27);
@@ -910,7 +1008,13 @@ static void CheckTurnoutTrips(const std::string &filename, SignalType type)
 	const auto exit = GetRailCurve(start)->steps.at(8);
 	signal(entry, Track::X, DiagDirection::SW);
 	signal(exit.tile, exit.track, exit.entry);
-	signal(TileXY(26, 27), Track::X, DiagDirection::SW);
+	const auto alternate = curved ? GetCurvedTurnout(start).value().branches[1] : Track::X;
+	if (curved) {
+		const auto other = GetRailCurveLocations(start)[1].curve->steps.at(8);
+		signal(other.tile, other.track, other.entry);
+	} else {
+		signal(TileXY(26, 27), Track::X, DiagDirection::SW);
+	}
 	auto toggle = [](VehicleID train) { Require(Command<Commands::StartStopVehicle>::Post(Train::Get(train)->tile, train, true), "Start or stop turnout train"); };
 	auto run = [](auto condition) {
 		for (int tick = 0; tick < 2000; ++tick) {
@@ -923,7 +1027,7 @@ static void CheckTurnoutTrips(const std::string &filename, SignalType type)
 	bool saved = false;
 	uint stops = 0;
 	StationID previous = StationID::Invalid();
-	const TileIndex stations[] = {TileXY(9, 27), TileXY(27, 9), TileXY(9, 27), TileXY(34, 27), TileXY(9, 27)};
+	const TileIndex stations[] = {TileXY(9, 27), TileXY(27, 9), TileXY(9, 27), destination, TileXY(9, 27)};
 	for (int tick = 0; tick < 6000 && stops < std::size(stations); ++tick) {
 		StateGameLoop();
 		const auto *train = Train::Get(id);
@@ -932,25 +1036,35 @@ static void CheckTurnoutTrips(const std::string &filename, SignalType type)
 			Require(previous == GetStationIndex(stations[stops]), "Train reached the wrong platform");
 			++stops;
 		}
-		const bool straight = stops >= 3;
+		const bool second = stops >= 3;
 		for (const Train *unit = train; unit != nullptr; unit = unit->Next()) {
 			if (!turnout.Contains(unit->tile)) continue;
-			Require((CurveTrainPoint(*unit) == nullptr) == straight, "Wagon switched route on shared tiles");
-			if (unit->tile == turnout.fork) Require(unit->track.Test(straight ? turnout.straight : turnout.bend), "Wrong points setting");
+			if (curved) {
+				const auto *point = CurveTrainPoint(*unit);
+				const auto &path = GetRailCurveLocations(start)[second ? 1 : 0].curve->movement;
+				Require(std::ranges::any_of(path, [point](const auto &p) { return &p == point; }), "Wagon switched curve on the approach");
+			} else {
+				Require((CurveTrainPoint(*unit) == nullptr) == second, "Wagon switched route on shared tiles");
+			}
+			if (unit->tile == turnout.fork) Require(unit->track.Test(second ? alternate : turnout.bend), "Wrong points setting");
 		}
-		if (saved || !straight || train->tile != start) continue;
+		if (saved || !second || train->tile != start) continue;
 		Require(SaveOrLoad(filename, SaveLoadOperation::Save, DetailedFileType::GameFile, Subdirectory::None, false) == SaveLoadResult::Ok, "Save occupied turnout");
 		_file_to_saveload.SetMode(FIOS_TYPE_FILE);
 		_file_to_saveload.name = filename;
 		SwitchToMode(SwitchMode::LoadGame);
-		Require(GetStraightOnCurve(start) == Track::X && !CurveTrainPoint(*Train::Get(id)), "Lost turnout route on reload");
+		if (curved) {
+			Require(GetCurvedTurnout(start) && CurveTrainPoint(*Train::Get(id)), "Lost second curve on reload");
+		} else {
+			Require(GetStraightOnCurve(start) == Track::X && !CurveTrainPoint(*Train::Get(id)), "Lost turnout route on reload");
+		}
 		saved = true;
 	}
 	Require(saved && stops == std::size(stations), "Turnout return trips");
 
 	Require(run([&] { return Train::Get(id)->tile == turnout.fork; }), "Leader missed turnout");
 	toggle(id);
-	const auto follower = BuyTrain(TileXY(5, 27), TileXY(9, 27), TileXY(34, 27), RAILTYPE_RAIL);
+	const auto follower = BuyTrain(TileXY(5, 27), TileXY(9, 27), destination, RAILTYPE_RAIL);
 	toggle(follower);
 	Require(run([&] { return Train::Get(follower)->tile == approach && Train::Get(follower)->cur_speed == 0; }), "Follower failed to wait");
 	Require(GetRailReservationTrackBits(turnout.fork).Test(turnout.bend), "Leader released points too soon");
@@ -961,7 +1075,7 @@ static void CheckTurnoutTrips(const std::string &filename, SignalType type)
 		return false;
 	}),
 			"Points remained locked");
-	Require(run([&] { return Train::Get(follower)->tile == turnout.fork; }) && Train::Get(follower)->track == Track::X, "Follower missed straight route");
+	Require(run([&] { return Train::Get(follower)->tile == turnout.fork; }) && Train::Get(follower)->track == alternate, "Follower missed second route");
 }
 
 /** Keep the first train in the middle block of a turn. Save while the
@@ -1118,14 +1232,14 @@ static void CheckTrackPixels(TileIndex start, TileIndex tile, RailType type)
 		DrawSprite(GetRailTypeInfo(type)->base_sprites.track_y + sprite[track], PAL_NONE, 31 * scale, 0, nullptr, zoom);
 		dpi = {pixels.data(), origin.x - 31 * base, origin.y, width * base, height * base, stride, zoom};
 		AutoRestoreBackup wires(_settings_game.vehicle.disable_elrails, true);
-		DrawRailCurves({start}, vp);
+		DrawRailCurves({GetRailCurve(start)->ID()}, vp);
 		auto expected = pixels;
 		dpi.dst_ptr = expected.data();
 		DrawSpriteViewport(GetFlatAutorailSprite(track), PALETTE_SEL_TILE_RED, origin.x, origin.y - SELECTION_Z * base, nullptr);
-		AutoRestoreBackup removal(_thd.removal_curves, std::set{start});
+		AutoRestoreBackup removal(_thd.removal_curves, std::set{GetRailCurve(start)->ID()});
 		std::vector<uint8_t> preview(pixels.size());
 		dpi.dst_ptr = preview.data();
-		DrawRailCurves({start}, vp);
+		DrawRailCurves({GetRailCurve(start)->ID()}, vp);
 		int compared = 0;
 		int selected = 0;
 		for (int i = 0; i < stride * height * scale; ++i) {
@@ -1159,7 +1273,7 @@ static void CheckTurnoutPixels(TileIndex start)
 	const auto origin = RemapCoords(TileX(start) * TILE_SIZE, TileY(start) * TILE_SIZE, GetTilePixelZ(start));
 	Viewport vp{};
 	AutoRestoreBackup wires(_settings_game.vehicle.disable_elrails, true);
-	AutoRestoreBackup removal(_thd.removal_curves, std::set{start});
+	AutoRestoreBackup removal(_thd.removal_curves, std::set{GetRailCurve(start)->ID()});
 	AutoRestoreBackup mode(_thd.place_mode);
 	for (auto zoom = ZoomLevel::Min; zoom <= ZoomLevel::Max; ++zoom) {
 		constexpr int width = 288 * ZOOM_BASE, height = 272 * ZOOM_BASE, top = 16 * ZOOM_BASE;
@@ -1170,15 +1284,15 @@ static void CheckTurnoutPixels(TileIndex start)
 		AutoRestoreBackup current(_cur_dpi, &dpi);
 		_thd.place_mode = HT_RAIL;
 		{
-			AutoRestoreBackup normal(_thd.removal_curves, std::set<TileIndex>{});
+			AutoRestoreBackup normal(_thd.removal_curves, std::set<RailCurveID>{});
 			dpi.dst_ptr = baseline.data();
-			DrawRailCurves({start}, vp);
+			DrawRailCurves({GetRailCurve(start)->ID()}, vp);
 		}
 		dpi.dst_ptr = rails.data();
-		DrawRailCurves({start}, vp);
+		DrawRailCurves({GetRailCurve(start)->ID()}, vp);
 		_thd.place_mode = HT_RECT | HT_CURVE;
 		dpi.dst_ptr = curve.data();
-		DrawRailCurves({start}, vp);
+		DrawRailCurves({GetRailCurve(start)->ID()}, vp);
 		std::set<uint8_t> shades;
 		int selected = 0;
 		for (size_t i = 0; i < rails.size(); ++i) {
@@ -1207,11 +1321,11 @@ static void CheckTurnoutPixels(TileIndex start)
 			std::vector<uint8_t> pixels(static_cast<size_t>(stride) * stride), baseline(pixels.size());
 			DrawPixelInfo dpi{pixels.data(), centre.x - width / 2, centre.y - width / 2, width, width, stride, zoom};
 			AutoRestoreBackup current(_cur_dpi, &dpi);
-			DrawRailCurves({start}, vp);
+			DrawRailCurves({GetRailCurve(start)->ID()}, vp);
 			dpi.dst_ptr = baseline.data();
 			{
 				AutoRestoreBackup normal(_thd.removal_straights, std::set<TileIndex>{});
-				DrawRailCurves({start}, vp);
+				DrawRailCurves({GetRailCurve(start)->ID()}, vp);
 			}
 			if (pixels == baseline) return false;
 			const auto origin = RemapCoords(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE, GetTilePixelZ(tile) + SELECTION_Z);
@@ -1248,7 +1362,7 @@ static void CheckTurnoutFences()
 
 			/* Start at the last native post or at the far end of the next bend. */
 			auto origin = RemapCoords((quarter ? 30 : 29) * TILE_SIZE, 24 * TILE_SIZE + 8 + side * 7, GetTilePixelZ(start));
-			std::set<TileIndex> curves{start};
+			std::set<RailCurveID> curves{GetRailCurve(start)->ID()};
 			auto draw = [&](bool detail) {
 				std::vector<uint8_t> pixels(width * height);
 				DrawPixelInfo dpi{pixels.data(), origin.x - width * base / 2, origin.y - height * base / 2, width * base, height * base, width, ZoomLevel::Normal};
@@ -1263,15 +1377,15 @@ static void CheckTurnoutFences()
 				const bool s = next_shape == Shape::S;
 				const auto end_tile = s ? TileXY(28, 24 + side) : TileXY(27, 24 - side);
 				Require(Command<Commands::BuildRailCurve>::Post(end_tile, next, RAILTYPE_RAIL, true, *next_shape), "Add second bend");
-				curves.insert(next);
+				curves.insert(GetRailCurve(next)->ID());
 				const auto &tip = GetRailCurve(next)->path.back();
 				origin = RemapCoords(tip.X() + (s ? 0 : 7), tip.Y() + (s ? side * 7 : 0), tip.z);
 			} else if (quarter) {
 				/* Two short branches face each other opposite the long curve's fence. */
 				Require(Command<Commands::BuildRailCurve>::Post(large, TileXY(30, 24), RAILTYPE_RAIL, true, shape), "Add two-tile branch");
 				Require(Command<Commands::BuildRailCurve>::Post(small, TileXY(29, 24), RAILTYPE_RAIL, false, shape), "Add one-tile branch");
-				curves.insert(small);
-				curves.insert(TileXY(30, 24));
+				curves.insert(GetRailCurve(small)->ID());
+				curves.insert(GetRailCurve(TileXY(30, 24))->ID());
 				const auto edge = side < 0 ? RailFenceOffset::FlatXSE : RailFenceOffset::FlatXNW;
 				Require(CurveCrossesFence(TileXY(30, 24), edge), "Duplicate fence on the shared approach");
 			}
@@ -1294,11 +1408,11 @@ static void CheckTurnoutFences()
 			}
 			Require(connected, "Gap between the turnout fences");
 			if (next_shape) {
-				curves.erase(next);
+				curves.erase(GetRailCurve(next)->ID());
 				Require(Command<Commands::ClearArea>::Post(next, next, false), "Clear second bend");
 			} else if (quarter) {
 				for (auto tile : {small, large}) {
-					curves.erase(GetRailCurve(tile)->start);
+					curves.erase(GetRailCurve(tile)->ID());
 					Require(Command<Commands::ClearArea>::Post(tile, tile, false), "Clear opposite branch");
 					Require(draw(true)[post] != plain[post], "Opposite branch removal broke the fence");
 				}
@@ -1931,9 +2045,13 @@ struct CurveDriver : VideoDriver_Null {
 			CheckTurnoutRemovalPreview();
 			CheckTurnoutExit();
 			CheckTurnoutCurvePairs();
+			CheckCurvedTurnouts();
+			CheckSurvivingCurve();
 			CheckTurnoutConstruction();
-			CheckTurnoutTrips(path + ".turnout.sav", SignalType::Block);
-			CheckTurnoutTrips(path + ".turnout-path.sav", SignalType::Path);
+			CheckTurnoutTrips(path + ".turnout.sav", SignalType::Block, false);
+			CheckTurnoutTrips(path + ".turnout-path.sav", SignalType::Path, false);
+			CheckTurnoutTrips(path + ".fork.sav", SignalType::Block, true);
+			CheckTurnoutTrips(path + ".fork-path.sav", SignalType::Path, true);
 			CheckRampFoundations();
 			CheckRampConstruction();
 			CheckRampPixels();
