@@ -575,6 +575,8 @@ static void CheckTurnoutRemovalPreview()
 	AutoRestoreBackup cursor(_cursor.pos, Point{320, 400});
 	AutoRestoreBackup input(_input_pressed, ControlInputs{});
 	const auto fork = GetRailCurve(first)->TurnoutAt(first)->fork;
+	std::set<TileIndex> straight;
+	for (const auto tile : TileArea(first, fork)) straight.insert(tile);
 	auto hover = [&](TileIndex tile, int y = 8) {
 		const auto pos = RemapCoords(TileX(tile) * TILE_SIZE + 4, TileY(tile) * TILE_SIZE + y, GetTilePixelZ(tile));
 		vp.virtual_left = pos.x - ScaleByZoom(_cursor.pos.x - vp.left, vp.zoom);
@@ -583,43 +585,61 @@ static void CheckTurnoutRemovalPreview()
 	};
 	toolbar->OnClick({}, WID_RAT_AUTORAIL, 1);
 	hover(first);
-	Require(_thd.removal_curves.empty(), "Autorail selected a curve in construction mode");
-	_input_pressed.Set(ControlInput::Ctrl);
-	HandleCtrlChanged();
-	UpdateTileSelection();
+	Require(_thd.removal_curves.empty() && _thd.removal_straights.empty(), "Autorail selected a branch in construction mode");
+	auto ctrl = [](bool down) {
+		_input_pressed.Set(ControlInput::Ctrl, down);
+		HandleCtrlChanged();
+		UpdateTileSelection();
+	};
+	ctrl(true);
 	auto straight_selected = [&] {
-		return _thd.removal_curves.empty() && TileVirtXY(_thd.pos.x, _thd.pos.y) == fork && (_thd.drawstyle & HT_DIR_MASK) == HT_DIR_X;
+		return _thd.removal_curves.empty() && _thd.removal_straights == straight && (_thd.drawstyle & HT_DIR_MASK) == HT_DIR_X;
 	};
 	Require(straight_selected(), "Ctrl missed the straight on the shared approach");
+	for (const auto tile : straight) {
+		hover(tile);
+		Require(straight_selected(), "Only part of the straight was highlighted");
+	}
 	hover(fork, 15);
-	Require(_thd.removal_curves == std::set{first}, "Autorail missed the diverging branch");
+	Require(_thd.removal_curves == std::set{first} && _thd.removal_straights.empty(), "Autorail missed the diverging branch");
 	hover(fork);
 	Require(straight_selected(), "Autorail did not switch within the same tile");
-	toolbar->OnPlaceMouseUp(VPM_RAILDIRS, DDSP_PLACE_RAIL, GetTileBelowCursor(), fork, fork);
+	hover(last);
+	Require(_thd.removal_curves.empty() && _thd.removal_straights.empty(), "Preview followed the straight past the turnout");
+	hover(first);
+	toolbar->OnPlaceObject(GetTileBelowCursor(), first);
+	toolbar->OnPlaceDrag(VPM_RAILDIRS, DDSP_PLACE_RAIL, {25 * TILE_SIZE + 4, 24 * TILE_SIZE + 8});
+	UpdateTileSelection();
+	Require(_thd.removal_straights.empty() && _thd.removal_curves.empty(), "A drag short of the points selected the straight");
+	toolbar->OnPlaceDrag(VPM_RAILDIRS, DDSP_PLACE_RAIL, GetTileBelowCursor());
+	UpdateTileSelection();
+	Require(straight_selected(), "Returning to the first tile lost the straight preview");
+	toolbar->OnPlaceMouseUp(VPM_RAILDIRS, DDSP_PLACE_RAIL, GetTileBelowCursor(), first, first);
 	Require(GetRailCurve(first) && GetStraightOnCurve(first) == Track::Invalid, "Autorail did not remove the selected straight");
 	Require(Command<Commands::BuildRail>::Post(fork, RAILTYPE_RAIL, Track::X, false), "Restore preview straight");
-	hover(last);
-	Require(_thd.removal_curves.empty(), "Preview followed the straight past the turnout");
+	ResetObjectToPlace();
 	toolbar->OnClick({}, WID_RAT_BUILD_X, 1);
 	hover(first);
 	Require(straight_selected(), "Straight tool missed the shared approach");
+	ctrl(false);
+	Require(_thd.removal_straights.empty(), "Ctrl release left a red straight");
+	ctrl(true);
 	hover(fork, 15);
 	Require(_thd.removal_curves == std::set{first}, "Straight tool missed the diverging branch");
-	_input_pressed.Reset(ControlInput::Ctrl);
-	HandleCtrlChanged();
-	UpdateTileSelection();
+	ctrl(false);
 	Require(_thd.removal_curves.empty(), "Ctrl release left a red curve");
-	_input_pressed.Set(ControlInput::Ctrl);
-	HandleCtrlChanged();
-	hover(fork, 15);
+	ctrl(true);
 	toolbar->OnPlaceObject(GetTileBelowCursor(), fork);
 	const auto method = VPM_FIX_Y | VPM_RAILDIRS;
+	toolbar->OnPlaceDrag(method, DDSP_PLACE_RAIL, {33 * TILE_SIZE, 24 * TILE_SIZE});
+	UpdateTileSelection();
+	Require(straight_selected(), "Drag away from the points missed the shared approach");
 	toolbar->OnPlaceDrag(method, DDSP_PLACE_RAIL, {24 * TILE_SIZE, 24 * TILE_SIZE});
 	UpdateTileSelection();
-	Require(_thd.removal_curves.empty(), "Reverse drag selected a curve");
+	Require(straight_selected(), "Reverse drag missed the straight");
 	toolbar->OnPlaceDrag(method, DDSP_PLACE_RAIL, GetTileBelowCursor());
 	UpdateTileSelection();
-	Require(_thd.removal_curves == std::set{first}, "Returning to one tile lost the branch under the pointer");
+	Require(_thd.removal_curves == std::set{first} && _thd.removal_straights.empty(), "Returning to one tile lost the branch under the pointer");
 	toolbar->OnPlaceMouseUp(method, DDSP_PLACE_RAIL, _thd.selend, fork, fork);
 	Require(!GetRailCurve(first) && GetTrackBits(fork) == Track::X, "Single click did not remove the selected curve");
 	ResetObjectToPlace();
@@ -1063,6 +1083,29 @@ static void CheckTurnoutPixels(TileIndex start)
 		Require(std::ranges::count(rails, PC_RED.p) > 100L * scale * scale, "Missing red turnout preview");
 		Require(std::ranges::count(curve, PC_LIGHT_YELLOW.p) > 0, "Missing retained straight");
 		Require(std::ranges::equal(rails, curve, [](uint8_t a, uint8_t b) { return a != PC_RED.p || b == PC_RED.p; }), "Straight obscured the red curve");
+	}
+
+	/* Draw a small viewport over each tile to check partial redraws at all zoom levels. */
+	_thd.place_mode = HT_RAIL;
+	_thd.removal_curves.clear();
+	AutoRestoreBackup straights(_thd.removal_straights, std::set<TileIndex>{});
+	const auto turnout = GetRailCurve(start)->TurnoutAt(start);
+	for (const auto tile : TileArea(start, turnout->fork)) _thd.removal_straights.insert(tile);
+	for (auto zoom = ZoomLevel::Min; zoom <= ZoomLevel::Max; ++zoom) {
+		constexpr int width = 16 * ZOOM_BASE;
+		const int stride = UnScaleByZoom(width, zoom);
+		AutoRestoreBackup pitch(_screen.pitch, stride);
+		auto red = [&](TileIndex tile) {
+			const auto centre = RemapCoords(TileX(tile) * TILE_SIZE + TILE_SIZE / 2, TileY(tile) * TILE_SIZE + TILE_SIZE / 2, GetTilePixelZ(tile));
+			std::vector<uint8_t> pixels(static_cast<size_t>(stride) * stride);
+			DrawPixelInfo dpi{pixels.data(), centre.x - width / 2, centre.y - width / 2, width, width, stride, zoom};
+			AutoRestoreBackup current(_cur_dpi, &dpi);
+			DrawRailCurves({start}, vp);
+			return std::ranges::count(pixels, PC_RED.p) > 0;
+		};
+		for (const auto tile : _thd.removal_straights) Require(red(tile), "Missing red rails on the straight branch");
+		Require(!red(TileAddByDiagDir(turnout->fork, turnout->direction)), "Straight preview reached past the points");
+		Require(!red(GetRailCurve(start)->end), "Straight preview followed the curve");
 	}
 }
 

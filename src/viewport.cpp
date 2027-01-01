@@ -1161,7 +1161,8 @@ static void DrawAutorailSelection(const TileInfo *ti, HighLightStyle highlight_s
 	const bool placing_rail = (_thd.place_mode & (HT_RAIL | HT_LINE)) || _thd.select_proc == DDSP_PLACE_RAIL;
 	if (placing_rail && _thd.make_square_red) {
 		const auto track = static_cast<Track>(highlight_style & HT_DIR_MASK);
-		if (!_thd.removal_curves.empty()) return; // The curve renderer draws the complete route.
+		/* The curve renderer draws the selected branch over the common rails. */
+		if (!_thd.removal_curves.empty() || _thd.removal_straights.contains(ti->tile)) return;
 		if (_thd.size != Point{TILE_SIZE, TILE_SIZE} && !IsRailDragRemovalTarget(ti->tile, track)) return;
 	} else if (placing_rail && !_rail_curves.empty()) {
 		const auto track = static_cast<Track>(highlight_style & HT_DIR_MASK);
@@ -2868,6 +2869,7 @@ void TileHighlightData::Reset()
 	_signal_target.reset();
 	_signal_drag.clear();
 	this->removal_curves.clear();
+	this->removal_straights.clear();
 	this->pos.x = 0;
 	this->pos.y = 0;
 	this->new_pos.x = 0;
@@ -2893,8 +2895,13 @@ Window *TileHighlightData::GetCallbackWnd()
 }
 
 /** A change inside a shared tile can affect two complete routes. */
-void TileHighlightData::SetRemovalCurves(std::set<TileIndex> curves)
+void TileHighlightData::SetRemovalPreview(std::set<TileIndex> curves, std::set<TileIndex> straights)
 {
+	if (straights != this->removal_straights) {
+		for (auto tile : this->removal_straights) MarkTileDirtyByTile(tile);
+		for (auto tile : straights) MarkTileDirtyByTile(tile);
+		this->removal_straights = std::move(straights);
+	}
 	if (curves == this->removal_curves) return;
 	auto dirty = [](const auto &before, const auto &after) {
 		for (auto id : before) {
@@ -2910,9 +2917,19 @@ void TileHighlightData::SetRemovalCurves(std::set<TileIndex> curves)
 	this->removal_curves = std::move(curves);
 }
 
-/** Show the piece at the points for a single straight selection. Keep the
- * original drag coordinates so a longer selection starts under the pointer. */
-static std::set<TileIndex> UpdateRemovalPreview(Point pt, HighLightStyle &style, bool diagonal)
+/** Removing the straight at the points changes every tile on that approach.
+ * A drag over the approach alone leaves the points and the straight intact. */
+static void AddTurnoutStraight(std::set<TileIndex> &tiles, TileIndex tile, Track track)
+{
+	const auto *curve = GetRailCurve(tile);
+	if (!curve) return;
+	const auto turnout = curve->TurnoutAt(tile);
+	if (!turnout || turnout->fork != tile || turnout->straight != track || !turnout->HasStraight()) return;
+	for (const auto t : TileArea(turnout->approach, turnout->fork)) tiles.insert(t);
+}
+
+/** Keep the drag coordinates separate from the complete branches in the preview. */
+static std::set<TileIndex> UpdateRemovalPreview(Point pt, HighLightStyle &style, bool diagonal, std::set<TileIndex> &straights)
 {
 	if (pt.x == -1 || _rail_curves.empty()) return {};
 	const bool dragging = (_thd.place_mode & HT_DRAG_MASK) == HT_SPECIAL;
@@ -2921,10 +2938,17 @@ static std::set<TileIndex> UpdateRemovalPreview(Point pt, HighLightStyle &style,
 	const bool curve_tool = (_thd.place_mode & HT_CURVE) && !dragging;
 	const bool rail_tool = (style & (HT_LINE | HT_RAIL)) && (!dragging || _thd.select_proc == DDSP_PLACE_RAIL);
 	if (_thd.make_square_red && (curve_tool || rail_tool)) {
-		if (start != end || !GetRailCurve(end)) return {};
 		const auto direction = curve_tool ? Track::Invalid : static_cast<Track>(style & HT_DIR_MASK);
+		if (start != end) {
+			if ((direction == Track::X && TileY(start) == TileY(end)) || (direction == Track::Y && TileX(start) == TileX(end))) {
+				for (const auto tile : TileArea(start, end)) AddTurnoutStraight(straights, tile, direction);
+			}
+			return {};
+		}
+		if (!GetRailCurve(end)) return {};
 		const auto [tile, track] = PickRailRemovalTarget(end, direction, dragging ? GetTileBelowCursor() : pt);
 		if (const auto *curve = GetRailCurve(tile, track)) return {curve->start};
+		AddTurnoutStraight(straights, tile, track);
 		_thd.new_pos = Point(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE);
 		style = (style & ~HT_DIR_MASK) | static_cast<HighLightStyle>(track);
 		return {};
@@ -3041,7 +3065,9 @@ void UpdateTileSelection()
 		}
 	}
 
-	_thd.SetRemovalCurves(UpdateRemovalPreview(pt, new_drawstyle, new_diagonal));
+	std::set<TileIndex> straights;
+	auto curves = UpdateRemovalPreview(pt, new_drawstyle, new_diagonal, straights);
+	_thd.SetRemovalPreview(std::move(curves), std::move(straights));
 
 	/* The cursor can switch levels without leaving the ground tile. */
 	const bool signal_changed = signal_target != _signal_target;
@@ -3860,7 +3886,7 @@ void SetObjectToPlace(CursorID icon, PaletteID pal, HighLightStyle mode, WindowC
 	SetTileSelectSize(1, 1);
 
 	_thd.make_square_red = false;
-	_thd.SetRemovalCurves({});
+	_thd.SetRemovalPreview({}, {});
 
 	if (mode == HT_DRAG) { // HT_DRAG is for dragdropping trains in the depot window
 		mode = HT_NONE;

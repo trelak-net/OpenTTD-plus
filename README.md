@@ -36,14 +36,16 @@ On the [practice map](docs/openttd-plus/curves/turnout-practice.sav), select **A
 
 | Point at the straight | Move towards the curve on the same tile |
 |---|---|
-| [![One straight piece in red at the points](docs/openttd-plus/curves/turnout-autorail.png)](docs/openttd-plus/curves/turnout-autorail.png) | [![The full curve in red on the same turnout](docs/openttd-plus/curves/turnout-bend.png)](docs/openttd-plus/curves/turnout-bend.png) |
-| Where the rails coincide, the straight has priority. Click to remove the straight piece at the points. The shared approach stays with the curve. | When the pointer is closer to the curved branch, the full curve turns red. Click to remove it and keep the straight. |
+| [![Red rails along the full straight branch from the start of the shared approach to the points](docs/openttd-plus/curves/turnout-autorail.png)](docs/openttd-plus/curves/turnout-autorail.png) | [![The full curve in red on the same turnout](docs/openttd-plus/curves/turnout-bend.png)](docs/openttd-plus/curves/turnout-bend.png) |
+| Where the rails coincide, the straight has priority. The full straight branch turns red up to and including the points. Click to remove this branch. The curve and the separate track beyond the points stay in place. | When the pointer is closer to the curved branch, the full curve turns red. Click to remove it and keep the straight. |
 
-**Drag across two or more tiles** to remove only straight pieces that follow the drag direction. The tool skips curves and tracks that run in other directions. It continues along the same line after a gap. You can drag in either direction.
+**Drag across two or more tiles** to remove straight pieces along the line. When the drag includes the points, the full straight branch turns red, even if part of it extends beyond the drag. A drag over the shared approach alone leaves the turnout intact.
+
+You can drag in either direction. The tool skips curves and tracks that run in other directions. It continues along the same line after a gap.
 
 | Drag through the turnout | Release the mouse button |
 |---|---|
-| [![Only the straight pieces in the drag are red](docs/openttd-plus/curves/turnout-drag.png)](docs/openttd-plus/curves/turnout-drag.png) | [![The curve and its approach remain after removal](docs/openttd-plus/curves/turnout-drag-result.png)](docs/openttd-plus/curves/turnout-drag-result.png) |
+| [![The selected track and the full straight branch in red](docs/openttd-plus/curves/turnout-drag.png)](docs/openttd-plus/curves/turnout-drag.png) | [![The curve and its approach remain after removal](docs/openttd-plus/curves/turnout-drag-result.png)](docs/openttd-plus/curves/turnout-drag-result.png) |
 
 ## Place signals on bridges and ramps
 

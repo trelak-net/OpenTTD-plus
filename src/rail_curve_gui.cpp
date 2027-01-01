@@ -456,11 +456,11 @@ struct CurvePainter {
 
 	/** Sample across the bed between the two perpendiculars at the ends of the chord.
 	 * Inverse isometric projection gives the along-track and lateral distances in world units. */
-	void Track(const Section &a, const Section &b, RailType type, const CurveBounds &bounds, size_t sample, std::vector<RailPixel> &rails, const uint8_t *remap, bool retained = false) const
+	void Track(const Section &a, const Section &b, RailType type, const CurveBounds &bounds, size_t sample, std::vector<RailPixel> &rails, const uint8_t *remap, std::optional<PixelColour> overlay = {}) const
 	{
 		const Surface surface{type, bounds.origin, a.normal, b.normal};
 		const size_t remaining = bounds.length - sample;
-		const bool high_entry = !retained && sample == 0 && bounds.high_entry;
+		const bool high_entry = !overlay && sample == 0 && bounds.high_entry;
 		const Point p = a.Pixel(), q = b.Pixel();
 		const int left = std::min(p.x, q.x) - 11, top = std::min(p.y, q.y) - 6;
 		for (int y = top - (top & (this->step - 1)); y <= std::max(p.y, q.y) + 6; y += this->step) {
@@ -474,7 +474,7 @@ struct CurvePainter {
 				const int u = ax * a.normal.y - ay * a.normal.x;
 				const int v = by * b.normal.x - bx * b.normal.y;
 				if (u < 0 || (high_entry && u == 0) || (v <= 0 && remaining > 2)) continue;
-				if (!retained && remaining <= TILE / 2 && !bounds.Contains(sx, sy + a.z)) continue;
+				if (!overlay && remaining <= TILE / 2 && !bounds.Contains(sx, sy + a.z)) continue;
 				const int da = ax * a.normal.x + ay * a.normal.y;
 				const int db = bx * b.normal.x + by * b.normal.y;
 				const int along = std::max(u, 0);
@@ -482,8 +482,8 @@ struct CurvePainter {
 				const double d = (da + t * (db - da)) / (4 * UNIT * UNIT);
 				if (std::abs(d) > 3.65) continue;
 				const bool highlight = surface.Highlight(d);
-				if (retained) {
-					if (highlight) rails.push_back({{x, y}, PC_LIGHT_YELLOW});
+				if (overlay) {
+					if (highlight) rails.push_back({{x, y}, *overlay});
 					continue;
 				}
 				if (!highlight && OnConventionalTrack(sx, sy, a.z)) continue;
@@ -685,16 +685,19 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 	std::vector<FenceSpan> fences;
 	const bool detail = _display_opt.Test(DisplayOption::FullDetail) && zoom <= ZoomLevel::Detail;
 	const bool reservations = _game_mode != GameMode::Menu && _settings_client.gui.show_track_reservation;
+	auto draw_overview = [zoom](Point from, Point to, PixelColour colour) {
+		GfxDrawLine(UnScaleByZoom(from.x * ZOOM_BASE, zoom), UnScaleByZoom(from.y * ZOOM_BASE, zoom),
+				UnScaleByZoom(to.x * ZOOM_BASE, zoom), UnScaleByZoom(to.y * ZOOM_BASE, zoom), colour, UnScaleByZoom(12 * ZOOM_BASE, zoom));
+	};
 	for (auto id : ids) {
 		const auto &line = _rail_curves.at(id);
 		const bool remove = _thd.removal_curves.contains(id);
 		const auto &path = line.path;
 		QueueCatenary(line, painter.clip);
 		const CurveBounds bounds(line);
-		/* Mark the retained straight first. The curve has priority on every
-		 * shared pixel, including the tangent at the end of the approach. */
-		if (remove && (_thd.place_mode & HT_CURVE) && zoom <= ZoomLevel::Detail) {
+		auto highlight_straights = [&](bool removing) {
 			for (const auto &part : line.steps) {
+				if (removing && !_thd.removal_straights.contains(part.tile)) continue;
 				const auto track = GetStraightOnCurve(part.tile);
 				if (track == Track::Invalid) continue;
 				const int x = TileX(part.tile) * TILE, y = TileY(part.tile) * TILE;
@@ -704,9 +707,17 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 						GetTilePixelZ(part.tile), track == Track::X ? 0 : 256});
 				};
 				const auto a = edge(-1), b = edge(1);
-				if (painter.clip.Contains(a.Pixel())) painter.Track(a, b, GetRailType(part.tile), bounds, 0, rails, nullptr, true);
+				if (!painter.clip.Contains(a.Pixel()) && !painter.clip.Contains(b.Pixel())) continue;
+				const auto colour = removing ? PC_RED : PC_LIGHT_YELLOW;
+				if (zoom > ZoomLevel::Detail) {
+					draw_overview(a.Pixel(), b.Pixel(), colour);
+				} else {
+					painter.Track(a, b, GetRailType(part.tile), bounds, 0, rails, nullptr, colour);
+				}
 			}
-		}
+		};
+		/* Draw the selected branch last so it stays red along the shared tangent. */
+		if (remove && (_thd.place_mode & HT_CURVE) && zoom <= ZoomLevel::Detail) highlight_straights(false);
 		const size_t first_rail = rails.size();
 		size_t step = 0;
 		for (size_t i = 0; i + 1 < path.size(); i += 2) {
@@ -725,8 +736,7 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 				const auto base = GREY_SCALE(type == RAILTYPE_MAGLEV ? 7 : type == RAILTYPE_MONO ? 9
 																								 : 3);
 				const auto colour = remove ? PC_RED : (remap ? PixelColour{remap[base.p]} : base);
-				GfxDrawLine(UnScaleByZoom(xy.x * ZOOM_BASE, zoom), UnScaleByZoom(xy.y * ZOOM_BASE, zoom),
-						UnScaleByZoom(end.x * ZOOM_BASE, zoom), UnScaleByZoom(end.y * ZOOM_BASE, zoom), colour, UnScaleByZoom(12 * ZOOM_BASE, zoom));
+				draw_overview(xy, end, colour);
 				continue;
 			}
 			painter.Track(a, b, type, bounds, i, rails, remap);
@@ -738,6 +748,8 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 		/* Tint only the running surfaces of this route, even on a shared tile. */
 		if (remove) {
 			for (size_t i = first_rail; i < rails.size(); ++i) rails[i].colour = PC_RED;
+		} else if (!_thd.removal_straights.empty()) {
+			highlight_straights(true);
 		}
 	}
 	for (const auto &[p, q, owner, post, last] : fences) {
