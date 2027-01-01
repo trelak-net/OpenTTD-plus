@@ -86,7 +86,6 @@ struct RailCurve {
 /** The shared steps lead up to the first tile with two different track bits. */
 struct CurvedTurnout {
 	TileIndex approach, fork;
-	DiagDirection entry;
 	std::array<Track, 2> branches;
 	size_t shared;
 
@@ -94,7 +93,6 @@ struct CurvedTurnout {
 };
 
 std::optional<CurvedTurnout> FindCurvedTurnout(const RailCurve &a, const RailCurve &b);
-std::optional<CurvedTurnout> GetCurvedTurnout(TileIndex tile);
 bool IsSharedCurveTile(TileIndex tile);
 
 /** Parallel half tracks and turnout branches each have their own movement samples. */
@@ -118,6 +116,7 @@ std::optional<RailCurve> MakeRailCurve(TileIndex start, TileIndex end, bool side
 bool FitRailCurveTracks(RailCurve &curve);
 bool HasRailCurveClearance(TileIndex tile, Track track, TileIndex drag_start = INVALID_TILE, TileIndex drag_end = INVALID_TILE);
 Track GetStraightOnCurve(TileIndex tile);
+std::optional<RailTurnout> GetStraightTurnout(TileIndex tile);
 const RailCurve *GetRailCurve(TileIndex tile, Track track = Track::Invalid);
 void InstallRailCurve(RailCurve curve);
 bool RestoreRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape shape);
@@ -127,6 +126,7 @@ std::pair<TileIndex, Track> PickRailRemovalTarget(TileIndex tile, Track track, P
 void ForgetRailCurve(const RailCurve &curve);
 void ClearRailCurves();
 Point RailVehicleOffset(const Vehicle &vehicle, bool align_sprite = false);
+const CurveLocation *GetTrainCurveLocation(const Train &train);
 const CurvePoint *CurveTrainPoint(const Train &train);
 
 #endif /* RAIL_CURVE_H */

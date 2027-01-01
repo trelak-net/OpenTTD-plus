@@ -31,7 +31,7 @@ enum class VehicleRailFlag : uint8_t {
 	Reversed = 7, ///< Used for vehicle var 0xFE bit 8 (toggled each time the train is reversed, accurate for first vehicle only).
 	Stuck = 8, ///< Train can't get a path reservation.
 	LeavingStation = 9, ///< Train is just leaving a station.
-	AlternateAtTurnout = 10, ///< Use the straight or the second curve on the shared approach.
+	AlternateAtTurnout = 10, ///< Second route in saves that predate multiple branches.
 };
 /** Bitset of the %VehicleRailFlag elements. */
 using VehicleRailFlags = EnumBitSet<VehicleRailFlag, uint16_t>;
@@ -98,6 +98,7 @@ struct TrainCache {
  */
 struct Train final : public GroundVehicle<Train, VehicleType::Train> {
 	VehicleRailFlags flags{}; ///< Which flags has this train currently set. @see VehicleRailFlag for more details.
+	uint32_t turnout_branch = 0; ///< Index in the tile's sorted curves. The through track follows the curves.
 	uint16_t crash_anim_pos = 0; ///< Crash animation counter.
 	uint16_t wait_counter = 0; ///< Ticks waiting in front of a signal, ticks being stuck or a counter for forced proceeding through signals.
 

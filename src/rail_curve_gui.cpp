@@ -50,47 +50,55 @@ static int64_t CurveDistanceSquared(const RailCurve &curve, Point cursor)
 	return best;
 }
 
-/** Select the closest visible rail centre under the cursor on a shared tile. */
-Track PickRailCurveTrack(TileIndex tile, Point fraction)
+/** All branches can use the same track bit near the entrance. Keep the
+ * identity of the nearest curve until we find its independent exit. */
+static const CurveLocation *NearestCurve(TileIndex tile, Point cursor)
 {
 	const auto routes = GetRailCurveLocations(tile);
-	if (routes.empty()) return Track::Invalid;
-	if (routes.size() == 1) return routes.front().step->track;
-	const Point cursor(TileX(tile) * TILE_SIZE + fraction.x, TileY(tile) * TILE_SIZE + fraction.y);
-	Track selected = Track::Invalid;
-	int64_t best = INT64_MAX;
-	for (const auto &location : routes) {
-		const auto distance = CurveDistanceSquared(*location.curve, cursor);
-		if (distance < best) {
-			best = distance;
-			selected = location.step->track;
-		}
-	}
-	return selected;
+	if (routes.empty()) return nullptr;
+	if (routes.size() == 1) return &routes.front();
+	return &*std::ranges::min_element(routes, {}, [cursor](const auto &location) { return CurveDistanceSquared(*location.curve, cursor); });
 }
 
-/** Resolve a single click before posting the command. Track::Invalid restricts
- * the choice to curves. Both branches have distinct pieces at the points. */
+Track PickRailCurveTrack(TileIndex tile, Point fraction)
+{
+	const Point cursor(TileX(tile) * TILE_SIZE + fraction.x, TileY(tile) * TILE_SIZE + fraction.y);
+	const auto *route = NearestCurve(tile, cursor);
+	return route ? route->step->track : Track::Invalid;
+}
+
+/** Resolve a single click before posting the command. Track::Invalid
+ * restricts the choice to curves. A straight click keeps its tolerance. */
 std::pair<TileIndex, Track> PickRailRemovalTarget(TileIndex tile, Track track, Point cursor)
 {
-	const auto *curve = GetRailCurve(tile);
-	if (!curve) return {tile, track};
-	if (const auto split = GetCurvedTurnout(tile)) {
-		const auto routes = GetRailCurveLocations(tile);
-		const auto first = CurveDistanceSquared(*routes[0].curve, cursor);
-		const auto second = CurveDistanceSquared(*routes[1].curve, cursor);
-		return {split->fork, split->branches[second < first ? 1 : 0]};
-	}
-	const auto turnout = curve->TurnoutAt(tile);
-	if (turnout && turnout->HasStraight()) {
-		if (track == Track::Invalid) return {turnout->fork, turnout->bend};
-		/* Give the straight one map unit of tolerance where the rails coincide. */
-		const int offset = (turnout->straight == Track::X ? cursor.y : cursor.x) & TILE_UNIT_MASK;
+	const auto *route = NearestCurve(tile, cursor);
+	if (!route) return {tile, track};
+	const auto &curve = *route->curve;
+	const auto straight = GetStraightTurnout(tile);
+	if (straight && track != Track::Invalid) {
+		const int offset = (straight->straight == Track::X ? cursor.y : cursor.x) & TILE_UNIT_MASK;
 		const int64_t distance = int64_t{std::abs(offset - int(TILE_SIZE / 2)) - 1} * CurvePoint::UNIT;
-		if (distance <= 0 || CurveDistanceSquared(*curve, cursor) >= distance * distance) return {turnout->fork, turnout->straight};
-		return {turnout->fork, turnout->bend};
+		if (distance <= 0 || CurveDistanceSquared(curve, cursor) >= distance * distance) return {straight->fork, straight->straight};
 	}
-	return {tile, PickRailCurveTrack(tile, {cursor.x & int(TILE_UNIT_MASK), cursor.y & int(TILE_UNIT_MASK)})};
+	if (!straight && !IsSharedCurveTile(tile)) return {tile, route->step->track};
+
+	/* Address the branch at its last fork. An earlier fork can still
+	 * carry several branches on the same bit. */
+	auto target = std::pair{tile, route->step->track};
+	size_t longest = 0;
+	for (const auto &other : GetRailCurveLocations(tile)) {
+		if (other.curve == &curve) continue;
+		const auto split = FindCurvedTurnout(curve, *other.curve);
+		if (split && split->shared > longest) {
+			longest = split->shared;
+			target = {split->fork, split->branches[0]};
+		}
+	}
+	if (straight) {
+		const auto arm = curve.TurnoutAt(straight->approach);
+		if (arm && DistanceManhattan(arm->approach, arm->fork) >= longest) return {arm->fork, arm->bend};
+	}
+	return target;
 }
 
 /** The side of the through track where the curved branch leaves the points. */
@@ -104,7 +112,7 @@ static DiagDirection TurnoutExit(const RailTurnout &turnout)
 static TileIndexDiffC TurnoutFenceSide(const RailCurve &line, TileIndex tile)
 {
 	const auto turnout = line.TurnoutAt(tile);
-	if (!turnout || !turnout->HasStraight()) return {};
+	if (!turnout || GetStraightOnCurve(tile) != turnout->straight) return {};
 	return TileIndexDiffCByDiagDir(TurnoutExit(*turnout));
 }
 
@@ -597,11 +605,8 @@ bool DrawExitFence(const RailTurnout &turnout, const FenceClearance &clearance, 
 
 /** Join the two inner fences where the gap first fits both shoulders.
  * Walk the paths outwards, including curves stored in reverse order. */
-void DrawCurvedTurnoutFence(const RailCurve &line, TileIndex approach, const FenceClearance &clearance, const CurvePainter &painter)
+void JoinBranchFences(const RailCurve &line, const RailCurve &other, TileIndex approach, const FenceClearance &clearance, const CurvePainter &painter)
 {
-	const auto routes = GetRailCurveLocations(approach);
-	if (routes.size() != 2 || routes[0].curve != &line || !IsSharedCurveTile(approach)) return;
-	const auto &other = *routes[1].curve;
 	auto sample = [approach](const RailCurve &curve, size_t i) -> const CurvePoint & {
 		return curve.path[curve.start == approach ? i : curve.path.size() - 1 - i];
 	};
@@ -610,6 +615,21 @@ void DrawCurvedTurnoutFence(const RailCurve &line, TileIndex approach, const Fen
 		const auto &a = sample(line, i), &b = sample(other, i);
 		const int dx = b.x - a.x, dy = b.y - a.y;
 		if (dx * dx + dy * dy < width * width) continue;
+		/* Only adjacent branches have a common fence post. Compare
+		 * their offsets from the entrance tangent at this distance. */
+		const auto &origin = sample(line, 0);
+		const auto normal = origin.Normal();
+		auto offset = [&](const CurvePoint &p) {
+			return int64_t{p.x - origin.x} * normal.x + int64_t{p.y - origin.y} * normal.y;
+		};
+		const auto [low, high] = std::minmax({offset(a), offset(b)});
+		if (low < 0 && high > 0 && GetStraightOnCurve(approach) != Track::Invalid) return;
+		for (const auto &route : GetRailCurveLocations(approach)) {
+			const auto &middle = *route.curve;
+			if (&middle == &line || &middle == &other || i >= middle.path.size()) continue;
+			const auto distance = offset(sample(middle, i));
+			if (distance > low && distance < high) return;
+		}
 		auto facing = [&](const CurvePoint &p) {
 			const auto n = p.Normal();
 			return dx * n.x + dy * n.y > 0 ? 1 : -1;
@@ -634,6 +654,17 @@ void DrawCurvedTurnoutFence(const RailCurve &line, TileIndex approach, const Fen
 		const bool second = extend(other, right);
 		if (first || second) painter.Post(join, GetTileOwner(approach));
 		return;
+	}
+}
+
+/** Visit each pair once, in endpoint order. */
+void DrawCurvedTurnoutFence(const RailCurve &line, TileIndex approach, const FenceClearance &clearance, const CurvePainter &painter)
+{
+	if (!IsSharedCurveTile(approach)) return;
+	for (const auto &other : GetRailCurveLocations(approach)) {
+		if (other.curve->ID() <= line.ID()) continue;
+		if (other.curve->start != approach && other.curve->end != approach) continue;
+		JoinBranchFences(line, *other.curve, approach, clearance, painter);
 	}
 }
 

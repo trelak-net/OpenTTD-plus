@@ -4,9 +4,44 @@
 
 OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD). It uses the original isometric map and tile-based construction tools.
 
-Load the [two-curve turnout](docs/openttd-plus/curves/curved-turnout.sav). Follow Train 1 from the common station. It takes a different branch on each trip and returns over the same points.
+Load the [four-destination service](docs/openttd-plus/curves/multiple-branches.sav). Train 1 takes the two long curves, the straight and the short curve in turn. It returns to the common station after each trip.
+
+## Build a turnout with multiple branches
+
+[![A passenger train leaves the shared approach on the upper branch of a four-way turnout](docs/openttd-plus/curves/multiple-branches.png)](docs/openttd-plus/curves/multiple-branches.png)
+
+Start each curve on the same tile in the same direction. Each branch can leave the common track at a different point. You can build the straight or any of the curves first. The game checks the clearance between each pair of routes.
+
+To build the junction in the sample, start each drag at `(18, 27)` on level ground. Select **90°** for the three curves.
+
+| Branch | End tile | Pointer position on the last tile |
+|---|---|---|
+| Upper curve | `(27, 18)` | Lower half |
+| Long lower curve | `(27, 36)` | Left half |
+| Straight | `(33, 27)` | Use the straight track tool |
+| Short lower curve | `(22, 31)` | Left half |
+
+Place a signal before the common track. On each exit, place the next signal beyond the last shared tile. In this example the short curve leaves first. The other three routes still share the track up to the second set of points.
+
+Load the [practice map](docs/openttd-plus/curves/multiple-branches-practice.sav). Train 1 is in the depot. Select the curve tool and hold **Ctrl**. Move the pointer across the points until the short curve turns red. Click to remove that curve. Release **Ctrl** and drag to `(22, 31)` to rebuild it. Replace its signal before you start the train.
+
+| Remove one branch | Rebuild it on the common approach |
+|---|---|
+| [![Ctrl selects the short curve in red](docs/openttd-plus/curves/multiple-branches-remove.png)](docs/openttd-plus/curves/multiple-branches-remove.png) | [![Yellow rails show the short curve before construction](docs/openttd-plus/curves/multiple-branches-build.png)](docs/openttd-plus/curves/multiple-branches-build.png) |
+
+On the [four-curve map](docs/openttd-plus/curves/multiple-branches-four.sav), select **Demolition**. Point at the entrance to select all four curves. Move past the first set of points to select only the curves that cross the marked tile. Check the red rails before you click.
+
+| Four curves with a common entrance | Demolition at the entrance |
+|---|---|
+| [![Two curves turn to each side from one approach](docs/openttd-plus/curves/multiple-branches-four.png)](docs/openttd-plus/curves/multiple-branches-four.png) | [![The demolition tool highlights all four curves in red](docs/openttd-plus/curves/multiple-branches-demolish.png)](docs/openttd-plus/curves/multiple-branches-demolish.png) |
+
+| Demolition at the second set of points | After demolition |
+|---|---|
+| [![Only the two long curves turn red](docs/openttd-plus/curves/multiple-branches-second.png)](docs/openttd-plus/curves/multiple-branches-second.png) | [![The short curves and their common track remain in place](docs/openttd-plus/curves/multiple-branches-retained.png)](docs/openttd-plus/curves/multiple-branches-retained.png) |
 
 ## Build a turnout with two curves
+
+Load the [two-curve turnout](docs/openttd-plus/curves/curved-turnout.sav). Follow Train 1 from the common station. It takes a different branch on each trip and returns over the same points.
 
 [![Train 1 on a turnout with two 90 degree curves](docs/openttd-plus/curves/curved-turnout.png)](docs/openttd-plus/curves/curved-turnout.png)
 

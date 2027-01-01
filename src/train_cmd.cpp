@@ -1726,9 +1726,7 @@ static void ReverseTrainSwapVeh(Train *v, int l, int r)
 		}
 
 		std::swap(a->track, b->track);
-		const bool alternate = a->flags.Test(VehicleRailFlag::AlternateAtTurnout);
-		a->flags.Set(VehicleRailFlag::AlternateAtTurnout, b->flags.Test(VehicleRailFlag::AlternateAtTurnout));
-		b->flags.Set(VehicleRailFlag::AlternateAtTurnout, alternate);
+		std::swap(a->turnout_branch, b->turnout_branch);
 		std::swap(a->direction, b->direction);
 		std::swap(a->x_pos, b->x_pos);
 		std::swap(a->y_pos, b->y_pos);
@@ -2578,42 +2576,71 @@ void FreeTrainTrackReservation(const Train *consist)
 	UpdateSignalsInBuffer();
 }
 
-/** Native track bits separate at the points, but the rails diverge earlier.
- * Carry the route with each vehicle over the common tiles, including after
- * the last wagon has released the points on the return trip. */
-static bool AlternateAtTurnout(const Train &vehicle, TileIndex next, const Train *previous)
+/** Transfer a wagon's route between tiles, where its index can change at
+ * each fork. On the way back a wagon can leave the points after the train
+ * has already released its reservation. */
+static uint32_t TurnoutBranch(const Train &vehicle, TileIndex next, Trackdir dir, const Train *previous)
 {
-	const auto *curve = GetRailCurve(next);
-	if (!curve) return false;
-	TileIndex fork;
-	Track alternate;
-	DiagDirection entry;
-	if (const auto split = GetCurvedTurnout(next)) {
-		if (next == split->fork) return false;
-		fork = split->fork;
-		entry = split->entry;
-		alternate = split->branches[1];
-		if (vehicle.tile != fork && IsSharedCurveTile(vehicle.tile) && GetRailCurve(vehicle.tile) == curve) return vehicle.flags.Test(VehicleRailFlag::AlternateAtTurnout);
-	} else {
-		const auto turnout = curve->TurnoutAt(next);
-		if (!turnout || next == turnout->fork || !turnout->HasStraight()) return false;
-		fork = turnout->fork;
-		entry = turnout->direction;
-		alternate = turnout->straight;
-		if (vehicle.tile != fork && turnout->Contains(vehicle.tile)) return vehicle.flags.Test(VehicleRailFlag::AlternateAtTurnout);
-	}
-	if (vehicle.tile == fork) return vehicle.track.Test(alternate);
-	const auto reserved = GetRailReservationTrackBits(fork);
-	if (reserved.Any()) return reserved.Test(alternate);
-	if (previous != nullptr) return previous->flags.Test(VehicleRailFlag::AlternateAtTurnout);
+	const auto routes = GetRailCurveLocations(next);
+	if (routes.empty()) return 0;
+	const Track chosen = TrackdirToTrack(dir);
+	const auto straight = GetStraightOnCurve(next);
+	const auto through = static_cast<uint32_t>(routes.size());
+	if (routes.size() == 1 && straight == Track::Invalid) return 0;
 
-	/* In a block without a path reservation, look ahead once for the sprite.
-	 * The regular train controller still chooses the track at the fork. */
-	bool found = false;
-	const auto before = TileAddByDiagDir(fork, ReverseDiagDir(entry));
-	const auto track = GetRailCurveLocations(before).front().step->track;
-	const PBSTileInfo origin{before, TrackExitdirToTrackdir(track, entry), false};
-	return YapfTrainChooseTrack(vehicle.First(), origin, GetTrackBits(fork), found, false, nullptr, nullptr) == alternate;
+	auto index = [&](const RailCurve *curve) -> std::optional<uint32_t> {
+		for (uint32_t i = 0; i < routes.size(); ++i) {
+			if (routes[i].curve == curve && routes[i].step->track == chosen) return i;
+		}
+		return std::nullopt;
+	};
+	auto follow = [&](const Train &unit) -> std::optional<uint32_t> {
+		if (const auto *location = GetTrainCurveLocation(unit)) return index(location->curve);
+		if (straight == chosen && GetStraightOnCurve(unit.tile) == chosen) return through;
+		return std::nullopt;
+	};
+	if (auto route = follow(vehicle)) return *route;
+	if (previous != nullptr) {
+		if (auto route = follow(*previous)) return *route;
+	}
+
+	/* Look ahead only while two or more routes use the chosen track.
+	 * Use the reservation when available. In a block with no reservation
+	 * ask the normal pathfinder at each successive set of points. */
+	size_t remaining = 0;
+	for (const auto &route : routes) remaining = std::max(remaining, route.curve->steps.size());
+	TileIndex tile = next;
+	while (remaining-- > 0) {
+		const auto track = TrackdirToTrack(dir);
+		const RailCurve *candidate = nullptr;
+		size_t count = 0;
+		for (const auto &route : GetRailCurveLocations(tile)) {
+			if (route.step->track != track) continue;
+			candidate = route.curve;
+			++count;
+		}
+		if (count == 0) return through;
+		if (count == 1 && GetStraightOnCurve(tile) != track) return index(candidate).value_or(0);
+
+		const auto entry = TrackdirToExitdir(dir);
+		const auto fork = TileAddByDiagDir(tile, entry);
+		if (!IsPlainRailTile(fork)) return 0;
+		const auto exits = GetTrackBits(fork) & DiagdirReachesTracks(entry);
+		if (exits.None()) return 0;
+		const auto reserved = GetRailReservationTrackBits(fork) & exits;
+		auto exit = FindFirstTrack(exits);
+		if (reserved.Any()) {
+			exit = FindFirstTrack(reserved);
+		} else if (exits.Count() > 1) {
+			bool found = false;
+			const PBSTileInfo origin{tile, dir, false};
+			exit = YapfTrainChooseTrack(vehicle.First(), origin, exits, found, false, nullptr, nullptr);
+			if (exit == Track::Invalid) return 0;
+		}
+		dir = TrackEnterdirToTrackdir(exit, entry);
+		tile = fork;
+	}
+	return 0;
 }
 
 /**
@@ -3672,7 +3699,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 					/* Clear any track reservation when the last vehicle leaves the tile */
 					if (v->GetMovingNext() == nullptr) ClearPathReservation(v, v->tile, v->GetVehicleTrackdir());
 
-					v->flags.Set(VehicleRailFlag::AlternateAtTurnout, AlternateAtTurnout(*v, gp.new_tile, prev));
+					v->turnout_branch = TurnoutBranch(*v, gp.new_tile, tdir, prev);
 					v->tile = gp.new_tile;
 
 					if (GetTileRailType(gp.new_tile) != GetTileRailType(gp.old_tile)) {

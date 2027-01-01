@@ -817,6 +817,7 @@ public:
 
 		SaveLoad::Variable<VarFileType::U8>("flags", SLE_OBJECT_ADDRESS(Train, flags), SaveLoadVersion::VehicleCurrencyStationChanges, SaveLoadVersion::Yapp),
 		SaveLoad::Variable<VarFileType::U16>("flags", SLE_OBJECT_ADDRESS(Train, flags), SaveLoadVersion::Yapp),
+		SaveLoad::Variable<VarFileType::U32>("turnout_branch", SLE_OBJECT_ADDRESS(Train, turnout_branch)),
 		SaveLoad::Variable<VarFileType::U16>("wait_counter", SLE_OBJECT_ADDRESS(Train, wait_counter), SaveLoadVersion::SplitLoadWaitCounters),
 		SaveLoad::Variable<VarFileType::U16>("gv_flags", SLE_OBJECT_ADDRESS(Train, gv_flags), SaveLoadVersion::RvRealisticAcceleration),
 	};
@@ -832,6 +833,11 @@ public:
 	{
 		if (v->type != VehicleType::Train) return;
 		SlObject(v, this->GetLoadDescription());
+		auto *train = Train::From(v);
+		if (train->flags.Test(VehicleRailFlag::AlternateAtTurnout)) {
+			train->turnout_branch = 1;
+			train->flags.Reset(VehicleRailFlag::AlternateAtTurnout);
+		}
 	}
 
 	void FixPointers(Vehicle *v) const override

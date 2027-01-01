@@ -1176,7 +1176,7 @@ static void DrawAutorailSelection(const TileInfo *ti, HighLightStyle highlight_s
 		if (!HasRailCurveClearance(ti->tile, track, start, end)) pal = PALETTE_SEL_TILE_RED;
 		if (const auto *curve = GetRailCurve(ti->tile)) {
 			const auto turnout = curve->TurnoutAt(ti->tile, track);
-			if (turnout && !turnout->HasStraight() && TileArea(start, end).Contains(turnout->fork) &&
+			if (turnout && !GetTrackBits(turnout->fork).Test(track) && TileArea(start, end).Contains(turnout->fork) &&
 					CheckRailTurnout(*turnout, _last_built_railtype, true).Failed()) pal = PALETTE_SEL_TILE_RED;
 		}
 	}
@@ -2925,10 +2925,8 @@ void TileHighlightData::SetRemovalPreview(std::set<RailCurveID> curves, std::set
  * A drag over the approach alone leaves the points and the straight intact. */
 static void AddTurnoutStraight(std::set<TileIndex> &tiles, TileIndex tile, Track track)
 {
-	const auto *curve = GetRailCurve(tile);
-	if (!curve) return;
-	const auto turnout = curve->TurnoutAt(tile);
-	if (!turnout || turnout->fork != tile || turnout->straight != track || !turnout->HasStraight()) return;
+	const auto turnout = GetStraightTurnout(tile);
+	if (!turnout || turnout->fork != tile || turnout->straight != track) return;
 	for (const auto t : TileArea(turnout->approach, turnout->fork)) tiles.insert(t);
 }
 

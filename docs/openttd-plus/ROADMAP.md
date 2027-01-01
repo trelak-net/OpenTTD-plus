@@ -14,16 +14,26 @@ Build each route with the tools on the railway toolbar. Check the preview on the
 | 5.1 | Straight rail ramps | Drag between whole levels. The game calculates the grade and leaves space for a route below the deck. [Place signals](../../README.md#place-signals-on-bridges-and-ramps) on either level. [Two trains on one ramp](ramps/signal-blocks.sav) |
 | 6.1 | Straight and curved branches | [Build a turnout](../../README.md#build-a-turnout-on-a-straight-track) with either track first. Follow [one train to both destinations](curves/turnouts.sav) or [remove one branch](curves/turnout-practice.sav). |
 | 6.2 | Two curved branches | [Build two curves from the same tile](../../README.md#build-a-turnout-with-two-curves). Follow [one train to both destinations](curves/curved-turnout.sav) or [remove and rebuild one curve](curves/curved-turnout-practice.sav). |
+| 6.3 | Multiple branches | [Build several curves and a through track](../../README.md#build-a-turnout-with-multiple-branches). Follow [one train to four destinations](curves/multiple-branches.sav) or [remove one branch](curves/multiple-branches-practice.sav). |
 
 ## Next steps
 
 | Stage | Feature | First playable check |
 |---|---|---|
-| 6.3 | Multiple branches | Route trains to three destinations. Check reservations and signal placement on each shared section. |
 | 5.2 | Curves on slopes | Build a 90° turn with a height change of one level. Run a train in both directions. Save and reload with part of the train on the slope. |
 | 7 | Railway tunnels | Follow a train between two portals under a street. Save and reload with part of the train in a portal. |
 | 8 | Underground stations | Add a turnout and a level platform under the town. Check platform access and the return trip with two trains. |
 | 9 | Bridges and viaducts | Build an elevated route over an existing line. Check both train movements and the transitions at each end. |
+
+## Stage 6.3 · Multiple branches
+
+The [sample junction](curves/multiple-branches.sav) has two sets of points. The short curve leaves at the first set. The straight and both long curves continue to the second set. A reservation locks each conflicting exit. Place signals on the independent sections before and after the junction.
+
+Each tile lists the curves that cross it in endpoint order. Each wagon keeps the route index for its current tile. The game updates the index as the wagon crosses the points. When you load a stage 6.1 or 6.2 save, the loader converts the previous route flag to this index.
+
+The regression test builds four curves and a straight in all 120 orders on each of the four rail types. It checks construction, demolition costs, reservations, signal placement and branch selection with **Ctrl**. Demolition at the second set of points preserves the branches that left at the first set.
+
+With block and path signals, a train visits four destinations and returns to the common station after each trip. The test checks each wagon on the shared track, saves and reloads during a trip, then stops the first train at the points. A second train waits until the last wagon clears the points and takes the through track.
 
 ## Stage 6.2 · Two curved branches
 
