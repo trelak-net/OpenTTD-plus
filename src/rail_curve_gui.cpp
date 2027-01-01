@@ -570,7 +570,7 @@ bool DrawExitFence(const RailTurnout &turnout, const FenceClearance &clearance, 
 	const auto *curve = GetRailCurve(tile, turnout.straight);
 	if (!curve) return false;
 	const auto turn = curve->TurnoutAt(tile);
-	if (!turn || turn->approach != tile || turn->direction != turnout.direction || turn->bend == turnout.bend || turn->HasStraight()) return false;
+	if (!turn || turn->approach != tile || turn->direction != turnout.direction || turn->HasStraight()) return false;
 
 	const auto &path = curve->path;
 	const bool reverse = tile == curve->end;

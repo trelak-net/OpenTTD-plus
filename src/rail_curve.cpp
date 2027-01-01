@@ -406,17 +406,13 @@ constexpr int MAGLEV_GAP = 9;
 constexpr int CURVE_GAP = std::max({RAIL_GAP, ELECTRIC_GAP, MONORAIL_GAP, MAGLEV_GAP}) * UNIT;
 static_assert(CURVE_GAP <= TILE);
 
-/** A half track or a curve can turn away on the first tile after the points.
- * A curve must also enter that tile from the through route. */
-bool LeavesTurnout(const RailCurve &curve, TileIndex tile, Track bend, DiagDirection entry = DiagDirection::Invalid)
+/** The first tile after the points must connect to the through route. */
+bool LeavesTurnout(const RailCurve &curve, TileIndex tile, DiagDirection entry)
 {
-	if (IsDiagonalTrack(bend)) return false;
 	for (const auto end : {curve.start, curve.end}) {
 		const auto turnout = curve.TurnoutAt(end);
-		if (!turnout || bend == turnout->bend || !turnout->HasStraight()) continue;
-		const auto dir = turnout->direction;
-		if (entry != DiagDirection::Invalid && entry != dir) continue;
-		if (DiagdirReachesTracks(dir).Test(bend) && tile == AddTileIndexDiffCWrap(turnout->fork, TileIndexDiffCByDiagDir(dir))) return true;
+		if (!turnout || turnout->direction != entry || !turnout->HasStraight()) continue;
+		if (tile == AddTileIndexDiffCWrap(turnout->fork, TileIndexDiffCByDiagDir(entry))) return true;
 	}
 	return false;
 }
@@ -446,7 +442,7 @@ struct TrackSegment {
 	}
 
 	/** Project onto the finite segment. Scale squared distances by two on half tracks. */
-	bool TooClose(const CurvePoint &p) const
+	bool TooClose(const CurvePoint &p, const RailCurve &curve) const
 	{
 		const int dx = p.x - this->start.x, dy = p.y - this->start.y;
 		if (std::abs(dx) >= TILE + CURVE_GAP || std::abs(dy) >= TILE + CURVE_GAP) return false;
@@ -456,57 +452,75 @@ struct TrackSegment {
 		const int along = dx * ux + dy * uy;
 		const int beyond = along - std::clamp(along, 0, scale * (TILE / 2));
 		const int across = dx * uy - dy * ux;
-		return beyond * beyond + across * across < CURVE_GAP * CURVE_GAP * scale;
+		if (beyond * beyond + across * across >= CURVE_GAP * CURVE_GAP * scale) return false;
+
+		/* At a turnout the rails can still be close at the entrance.
+		 * A projection inside the segment means they come closer again. */
+		if (along > 0 && along < scale * (TILE / 2)) return true;
+		const auto dir = TrackToTrackdir(this->track);
+		const auto edge = along <= 0 ? dir : ReverseTrackdir(dir);
+		return !LeavesTurnout(curve, this->tile, ReverseDiagDir(TrackdirToExitdir(edge)));
 	}
 
 	bool Overlaps(const RailCurve &curve, std::span<const CurvePoint> samples) const
 	{
 		if (this->Meets(curve.path.front()) || this->Meets(curve.path.back())) return false;
-		return std::ranges::any_of(samples, [this](const auto &p) { return this->TooClose(p); }) && !LeavesTurnout(curve, this->tile, this->track);
+		return std::ranges::any_of(samples, [&](const auto &p) { return this->TooClose(p, curve); });
 	}
 };
 
-/** Identify connected endpoints once per pair of curves, in either build order. */
-std::vector<Point> CurveJoins(const RailCurve &a, const RailCurve &b)
+/** The branches can still be closer than the normal clearance at the
+ * exit. Exclude only the samples that move away from the other branch. */
+std::span<const CurvePoint> BeyondTurnout(const RailCurve &line, const RailCurve &other)
 {
-	std::vector<Point> joins;
-	auto leaves = [](const RailCurve &line, const RailCurve &other, bool reverse) {
-		const auto &step = reverse ? line.steps.back() : line.steps.front();
-		if (const auto turn = line.TurnoutAt(step.tile)) return LeavesTurnout(other, step.tile, turn->bend, turn->direction);
-		/* The diagonal tip of a 45° or 135° bend is itself a half track. */
-		const auto entry = reverse ? ReverseDiagDir(TrackdirToExitdir(TrackEnterdirToTrackdir(step.track, step.entry))) : step.entry;
-		return LeavesTurnout(other, step.tile, step.track, entry);
-	};
+	auto path = std::span<const CurvePoint>{line.path};
 	for (bool reverse : {false, true}) {
-		const auto &p = reverse ? a.path.back() : a.path.front();
-		const auto &q = reverse ? b.path.back() : b.path.front();
-		auto meets = [&](const CurvePoint &point) { return p.x == point.x && p.y == point.y; };
-		if (meets(b.path.front()) || meets(b.path.back()) || leaves(a, b, reverse)) joins.push_back({p.x, p.y});
-		if (leaves(b, a, reverse)) joins.push_back({q.x, q.y});
+		const auto &step = reverse ? line.steps.back() : line.steps.front();
+		const auto entry = reverse ? ReverseDiagDir(TrackdirToExitdir(TrackEnterdirToTrackdir(step.track, step.entry))) : step.entry;
+		if (!LeavesTurnout(other, step.tile, entry)) continue;
+
+		int previous = 0;
+		while (path.size() > 1) {
+			const auto &p = reverse ? path.back() : path.front();
+			int nearest = CURVE_GAP * CURVE_GAP;
+			for (const auto &q : other.path) {
+				const int dx = p.x - q.x, dy = p.y - q.y;
+				if (std::abs(dx) < CURVE_GAP && std::abs(dy) < CURVE_GAP) nearest = std::min(nearest, dx * dx + dy * dy);
+			}
+			if (nearest == CURVE_GAP * CURVE_GAP || nearest <= previous) break;
+			previous = nearest;
+			path = reverse ? path.first(path.size() - 1) : path.subspan(1);
+		}
 	}
-	return joins;
+	return path;
+}
+
+/** Two curves may continue through a common edge. Limit this exception to
+ * the join so the same two paths still have to clear each other elsewhere. */
+bool AtJoin(const RailCurve &a, const RailCurve &b, const CurvePoint &p, Point q)
+{
+	for (const auto *end : {&a.path.front(), &a.path.back()}) {
+		if (std::abs(p.x - end->x) > TILE || std::abs(p.y - end->y) > TILE ||
+				std::abs(q.x - end->x) > TILE || std::abs(q.y - end->y) > TILE) continue;
+		for (const auto *other : {&b.path.front(), &b.path.back()}) {
+			if (end->x == other->x && end->y == other->y) return true;
+		}
+	}
+	return false;
 }
 
 bool RailCurvesOverlap(const RailCurve &a, const RailCurve &b)
 {
-	const auto joins = CurveJoins(a, b);
-	/* Only the immediate vicinity of the join is exempt. */
-	auto at_join = [&](const CurvePoint &p, Point q) {
-		return std::ranges::any_of(joins, [&](Point end) {
-			return std::abs(p.x - end.x) <= TILE && std::abs(p.y - end.y) <= TILE &&
-					std::abs(q.x - end.x) <= TILE && std::abs(q.y - end.y) <= TILE;
-		});
-	};
 	std::unordered_map<TileIndex, std::vector<Point>> samples;
-	for (const auto &p : a.path) samples[TileXY(p.x / TILE, p.y / TILE)].push_back({p.x, p.y});
-	for (const auto &p : b.path) {
+	for (const auto &p : BeyondTurnout(a, b)) samples[TileXY(p.x / TILE, p.y / TILE)].push_back({p.x, p.y});
+	for (const auto &p : BeyondTurnout(b, a)) {
 		for (int x = (p.x - CURVE_GAP) / TILE; x <= (p.x + CURVE_GAP) / TILE; ++x) {
 			for (int y = (p.y - CURVE_GAP) / TILE; y <= (p.y + CURVE_GAP) / TILE; ++y) {
 				const auto it = samples.find(TileXY(x, y));
 				if (it == samples.end()) continue;
 				for (const auto &q : it->second) {
 					const int dx = p.x - q.x, dy = p.y - q.y;
-					if (dx * dx + dy * dy < CURVE_GAP * CURVE_GAP && !at_join(p, q)) return true;
+					if (dx * dx + dy * dy < CURVE_GAP * CURVE_GAP && !AtJoin(a, b, p, q)) return true;
 				}
 			}
 		}

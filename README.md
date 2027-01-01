@@ -28,9 +28,17 @@ Load the [adjacent turnouts map](docs/openttd-plus/curves/adjacent-turnouts.sav)
 
 [![A continuous fence between the long curve and the straight opposite two short branches](docs/openttd-plus/curves/adjacent-turnouts.png)](docs/openttd-plus/curves/adjacent-turnouts.png)
 
-### Turn away from the curve
+### Turn immediately after the points
 
-The straight branch can turn away from the curve on the first tile past the points. Load the [short turnout](docs/openttd-plus/curves/turnout-exit.sav) and select **Autorail**. Point at the upper corner of tile `(26, 27)`. Click the white horizontal rails or drag to the left to extend the track. A [turn towards the curve](docs/openttd-plus/curves/turnout-exit-blocked.png) is too close and shows in red.
+You can start a curve on the first tile after the points. Both branches can bend to the same side if the distance between the tracks increases as they leave the turnout. The game checks [track clearance](docs/openttd-plus/curves/clearance/README.md) along the full route.
+
+Load the [short turnout](docs/openttd-plus/curves/turnout-exit.sav). Select **S** and drag from `(26, 27)` to `(28, 28)`. Release when the rails turn yellow.
+
+| S-curve preview | Completed turnout |
+|---|---|
+| [![Yellow S-curve on the first tile after the points](docs/openttd-plus/curves/turnout-s-preview.png)](docs/openttd-plus/curves/turnout-s-preview.png) | [![An S-curve and a quarter turn with a common fence post between them](docs/openttd-plus/curves/turnout-s-exit.png)](docs/openttd-plus/curves/turnout-s-exit.png) |
+
+For a short turn with **Autorail**, reload the sample and point at the upper corner of tile `(26, 27)`. Click the white horizontal rails or drag to the left to extend the track. The [other half track](docs/openttd-plus/curves/turnout-exit-blocked.png) comes too close to the curve and shows in red.
 
 | Autorail preview | Completed turn |
 |---|---|

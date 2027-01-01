@@ -32,9 +32,17 @@ The OpenGFX measurements use the six flat track sprites for each type at normal 
 
 The construction command uses the largest value for all pairs. A change of rail type, graphics set or zoom keeps the same construction limits.
 
+### Clearance at a turnout
+
+The two tracks can still be less than 10 units apart on the first tile after the points. This rule applies only to a track that connects to the through route. For a curve, the game measures the distance from each successive point to the nearest point on the other branch. The distance must increase until it reaches 10 units. The rest of the curve must keep the full clearance. For a straight piece, the closest point within the clearance limit must be the end that connects to the points.
+
+Try the [short turnout](../turnout-exit.sav). An [S-curve](../turnout-s-exit.png) from `(26, 27)` to `(28, 28)` clears the other branch. A 180° turn from the same tile towards `(26, 30)` crosses the other branch if you bend it towards increasing X. Extend the turn to `(26, 31)` to clear the branch.
+
 ### Verification
 
 The [rail curve regression](../../../../regression/rail_curve.cpp) checks both construction orders, mixed rail types, the six straight track orientations, opposing turns, valid connections, the destination guide and demolition.
+
+The turnout test pairs each of the five curve shapes with all five exit shapes. It checks both sides of the through route, both construction orders and all four rail types. A separate check on a flat 64 × 64 map started the first branch at `(22, 31)` in the direction of increasing X. It tested all spans that fit the map from this position. The construction command accepted 108,489 of 149,481 curve pairs. The results matched the distance measurements for all pairs and for 2,010 placements of straight track pieces.
 
 A separate geometry check repeated the 29,296 placements from the original survey in both orders. The results matched in all cases. The game rejected 19,576 placements and accepted 9,720, including 2,520 end connections. This check measured track spacing on level ground. It did not measure vehicle clearance.
 
