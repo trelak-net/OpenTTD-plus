@@ -563,7 +563,8 @@ struct BuildRoadToolbarWindow : Window {
 			case WID_ROT_ROAD_X: return HT_RECT;
 			case WID_ROT_ROAD_Y: return HT_RECT;
 			case WID_ROT_AUTOROAD: return HT_RECT;
-			case WID_ROT_DEMOLISH: return HT_RECT | HT_DIAGONAL;
+			case WID_ROT_DEMOLISH:
+				return HT_RECT | HT_DIAGONAL | HT_DEMOLISH;
 			case WID_ROT_DEPOT: return HT_RECT;
 			case WID_ROT_BUILD_WAYPOINT: return HT_RECT;
 			case WID_ROT_BUS_STATION: return HT_RECT;

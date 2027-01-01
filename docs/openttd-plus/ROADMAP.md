@@ -6,10 +6,11 @@ Build each route with the tools on the railway toolbar. Check the preview on the
 
 | Stage | Feature | In the game |
 |---|---|---|
-| 1 | Level rail curves | Drag to build 45°, 90°, 135° and 180° turns or S-curves. The tool highlights reachable tiles. [Place signals](../../README.md#place-signals-on-a-curve) along the curve. Demolition removes the selected curve. |
+| 1 | Level rail curves | Drag to build 45°, 90°, 135° and 180° turns or S-curves. The tool highlights reachable tiles. [Place signals](../../README.md#place-signals-on-a-curve) along the curve. |
 | 2 | Parallel rail curves | Build concentric turns and offset S-curves. Two routes on opposite halves of a tile have separate signals and reservations. [Parallel routes](curves/parallel.sav) · [Signal test loop](curves/signals.sav) |
 | 3 | Monorail and maglev | Use all five shapes on conventional rail, electric rail, monorail and maglev. [Sample game](curves/modern.sav) |
 | 4 | Track clearance | The preview and construction command check the gap to nearby tracks. All four rail types use the same minimum distance. [Examples and test maps](curves/clearance/README.md) |
+| 4.1 | Curve removal preview | Red rails show each selected curve from end to end. [Use Ctrl with the curve tool](../../README.md#remove-a-curve) to remove one curve. Demolition selects all curves on the marked tiles. [Shared tile map](curves/removal.sav) |
 | 5.1 | Straight rail ramps | Drag between whole levels. The game calculates the grade and leaves space for a route below the deck. [Place signals](../../README.md#place-signals-on-bridges-and-ramps) on either level. [Two trains on one ramp](ramps/signal-blocks.sav) |
 
 ## Next steps

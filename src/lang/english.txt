@@ -6097,7 +6097,7 @@ STR_BADGE_FILTER_ANY_LABEL                                      :Any {STRING}
 # Level rail curves
 STR_BUILD_RAIL_CURVE_CAPTION                                    :{WHITE}Rail Curve Shape
 STR_BUILD_RAIL_CURVE_TOOLTIP                                    :{BLACK}Select this shape, then drag to a blue tile on level ground.
-STR_RAIL_TOOLBAR_TOOLTIP_CURVE                                  :{BLACK}Choose a curve and drag to a blue tile on level ground. Move across the last tile to change the bend. Demolish any part to remove the whole curve.
+STR_RAIL_TOOLBAR_TOOLTIP_CURVE                                  :{BLACK}Choose a curve and drag to a blue tile on level ground. Move across the last tile to change the bend. Hold Ctrl and click to remove one red curve. Demolition removes all curves on the selected tile.
 STR_ERROR_RAIL_CURVE_END                                        :drag to a highlighted tile for this curve
 STR_ERROR_RAIL_CURVE_CLEARANCE                                  :too close to another track
 

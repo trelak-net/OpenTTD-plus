@@ -4,6 +4,8 @@
 
 OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD). It uses the original isometric map and tile-based construction tools.
 
+Try the [curve removal preview](#remove-a-curve) on the [shared tile map](docs/openttd-plus/curves/removal.sav). Use **Ctrl** with the curve tool to remove one track or **Demolition** to clear both.
+
 ## Place signals on bridges and ramps
 
 Load the [two crossings](docs/openttd-plus/ramps/signal-levels.sav). Press **A** to open **Railroad Construction**, then **S** to select the signal tool.
@@ -85,7 +87,7 @@ Enable **Show path reservations for tracks** in **Settings**. The entire ramp tu
 
 [![Rail Curve Shape with five track diagrams and the 90° turn selected](docs/openttd-plus/curves/picker.png)](docs/openttd-plus/curves/picker.png)
 
-The toolbar remembers the last shape until you close it. Selecting a picture also switches from removal to construction.
+The toolbar remembers the last shape until you close it. Selecting a picture returns to construction unless you hold **Ctrl**.
 
 Load the [four-route sample game](docs/openttd-plus/curves/bends.sav). Follow the **45°** turn at the top, **135°** on the right, **180°** on the left and the **S** at the bottom.
 
@@ -159,7 +161,19 @@ Move the same distance along both map axes. A drag from `(1, 1)` to `(3, 3)` giv
 
 ### Remove a curve
 
-Click any tile of a curve with **Demolition** to remove the entire curve. On a shared tile, click near the track you want to remove. The other track stays in place. Drag across an area to remove all curves in the selection. The game charges once per curve. Wait for trains and reservations to clear on the selected track.
+Load the [shared tile map](docs/openttd-plus/curves/removal.sav). The two electric turns on the left share tile `(30, 26)`. The two S-curves on the right share tile `(27, 31)`. Try both tools on the same tile. The red rails show the full length of each selected curve.
+
+| Curve tool with **Ctrl** | **Demolition** |
+|---|---|
+| [![One S-curve in red](docs/openttd-plus/curves/remove-one.png)](docs/openttd-plus/curves/remove-one.png) | [![Both S-curves in red on the same tile](docs/openttd-plus/curves/remove-both.png)](docs/openttd-plus/curves/remove-both.png) |
+
+1. Select the arch on the railway toolbar. Hold **Ctrl** and move the pointer between the two tracks on the shared tile. Click to remove the red curve. Release **Ctrl** to build with the previous shape. Press **R** to keep removal active for several clicks.
+2. Reload the map and select **Demolition**. Click the same tile to remove both curves. If a train occupies or reserves either curve, both stay in place. You can still use the curve tool to remove the clear track.
+3. Drag **Demolition** across several tiles. Hold **Ctrl** for a diagonal selection. A curve can extend outside the selection. The game charges once per curve.
+
+| Rectangle across the electric turns | Diagonal across one S-curve |
+|---|---|
+| [![Two complete turns selected by a short drag](docs/openttd-plus/curves/remove-area.png)](docs/openttd-plus/curves/remove-area.png) | [![Diagonal selection at the end of one S-curve](docs/openttd-plus/curves/remove-diagonal.png)](docs/openttd-plus/curves/remove-diagonal.png) |
 
 | [Build the curve](docs/openttd-plus/curves/built.png) | [Demolish one tile](docs/openttd-plus/curves/cleared.png) |
 |---|---|
@@ -178,6 +192,8 @@ Use the [build instructions](COMPILING.md) to compile the game. Select **New Gam
 With OpenGFX installed, run the tests from the project directory. The ramp tests include a return trip on each rail type, a train on the lower track and a save and reload during the climb. They check wagon and camera positions at each tick and compare the ramp pixels for both directions of travel and both drawing orders.
 
 The curve tests select each picture and check the shape of the track built on the map. They check the selection after a change of rail type and the removal of the guides when you cancel a drag. They also check construction, conversion, demolition and train movements. Pixel tests compare the ends of 90° turns and the exits of 45° turns with straight track sprites at normal, 2× and 4× zoom.
+
+The removal tests switch tracks within a shared tile, compare **Ctrl** with **Remove** and check rectangular and diagonal selections. They also check that a reservation at the far end of one curve prevents demolition of the shared tile. Pixel tests check the red rails on all four rail types.
 
 The signal tests stop one train between two signals on a curve and save the game while a second train waits. After reload, they check that the second train waits for the last wagon to clear the section. The tests run with block signals and path signals. They also check signal conversion and removal on shared tiles for all five curve shapes.
 

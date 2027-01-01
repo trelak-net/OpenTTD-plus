@@ -163,7 +163,7 @@ struct BuildDocksToolbarWindow : Window {
 				break;
 
 			case WID_DT_DEMOLISH: // Demolish aka dynamite button
-				HandlePlacePushButton(this, WID_DT_DEMOLISH, ANIMCURSOR_DEMOLISH, HT_RECT | HT_DIAGONAL);
+				HandlePlacePushButton(this, WID_DT_DEMOLISH, ANIMCURSOR_DEMOLISH, HT_RECT | HT_DIAGONAL | HT_DEMOLISH);
 				break;
 
 			case WID_DT_DEPOT: // Build depot button

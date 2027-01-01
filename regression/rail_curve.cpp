@@ -285,6 +285,98 @@ static bool BuildSignal(TileIndex tile, Track track, SignalType type, SignalVari
 	return Command<Commands::BuildSignal>::Post(tile, track, type, variant, convert, false, false, SignalType::Block, SignalType::PathOneWay, 0, 0);
 }
 
+/** Use the same shared tile for Ctrl, the Remove button and Demolition. */
+static void CheckCurveRemoval()
+{
+	FlatWorld(2024);
+	const auto a = TileXY(24, 24), b = TileXY(24, 25);
+	auto build = [](TileIndex start) {
+		Require(Command<Commands::BuildRailCurve>::Post(TileAddWrap(start, 7, 3), start, RAILTYPE_RAIL, true, RailCurveShape::S), "Build S-curve");
+	};
+	build(a);
+	build(b);
+	const auto &steps = GetRailCurve(a)->steps;
+	const auto shared = std::ranges::find_if(steps, [](const auto &step) { return GetRailCurveLocations(step.tile).size() == 2; });
+	Require(shared != steps.end(), "Missing shared S-curve tile");
+	const auto tile = shared->tile;
+	const std::set<TileIndex> both{a, b};
+	auto *toolbar = ShowBuildRailToolbar(RAILTYPE_RAIL);
+	toolbar->OnClick({}, WID_RAT_CURVE, 1);
+	auto *picker = FindWindowById(WindowClass::BuildRailCurve, TransportType::Rail);
+	Require(picker != nullptr, "Open curve picker for removal");
+	picker->OnClick({}, WID_BRC_45, 1);
+	auto &vp = *GetMainWindow()->viewport;
+	AutoRestoreBackup left(vp.virtual_left);
+	AutoRestoreBackup top(vp.virtual_top);
+	AutoRestoreBackup cursor(_cursor.pos, Point{320, 400});
+	AutoRestoreBackup input(_input_pressed, ControlInputs{});
+	auto hover = [&](TileIndex start) {
+		const auto &path = GetRailCurve(start)->path;
+		auto p = std::ranges::find_if(path, [tile](const auto &point) { return point.Tile() == tile; });
+		Require(p != path.end(), "Missing centre line on shared tile");
+		const auto pos = RemapCoords(p->X(), p->Y(), p->Z());
+		vp.virtual_left = pos.x - ScaleByZoom(_cursor.pos.x - vp.left, vp.zoom);
+		vp.virtual_top = pos.y - ScaleByZoom(_cursor.pos.y - vp.top, vp.zoom);
+		UpdateTileSelection();
+	};
+	auto ctrl = [](bool down) {
+		_input_pressed.Set(ControlInput::Ctrl, down);
+		HandleCtrlChanged();
+		UpdateTileSelection();
+	};
+	hover(a);
+	Require(_thd.removal_curves.empty(), "Removal preview in build mode");
+	ctrl(true);
+	Require(_thd.removal_curves == std::set{a}, "Ctrl missed the first curve");
+	hover(b);
+	Require(_thd.removal_curves == std::set{b}, "Ctrl did not switch within the same tile");
+	ctrl(false);
+	Require(_thd.removal_curves.empty() && picker->IsWidgetLowered(WID_BRC_45), "Ctrl release lost the original shape");
+	toolbar->OnClick({}, WID_RAT_REMOVE, 1);
+	UpdateTileSelection();
+	Require(_thd.removal_curves == std::set{b}, "Remove button selected another curve");
+	toolbar->OnClick({}, WID_RAT_REMOVE, 1);
+	ctrl(true);
+	picker->OnClick({}, WID_BRC_S, 1);
+	Require(toolbar->IsWidgetLowered(WID_RAT_REMOVE), "Changing the shape cancelled Ctrl");
+	HandleViewportClicked(vp, _cursor.pos.x, _cursor.pos.y);
+	ctrl(false);
+	Require(GetRailCurve(a) && !GetRailCurve(b) && ValidateRailCurveTracks(), "Ctrl removed the wrong curve");
+	build(b);
+
+	toolbar->OnClick({}, WID_RAT_DEMOLISH, 1);
+	hover(a);
+	Require(_thd.removal_curves == both, "Demolition missed a curve");
+	toolbar->OnPlaceObject({}, a);
+	UpdateTileSelection();
+	Require(_thd.removal_curves == std::set{a}, "Demolition reached outside the selection");
+	/* The rectangle contains both starts. Its diagonal runs from a to
+	 * empty ground at (23, 25), away from the rest of the two curves. */
+	const Point end{23 * TILE_SIZE, 25 * TILE_SIZE};
+	toolbar->OnPlaceDrag(VPM_X_AND_Y, DDSP_DEMOLISH_AREA, end);
+	UpdateTileSelection();
+	Require(_thd.removal_curves == both, "Drag missed a curve");
+	_input_pressed.Set(ControlInput::Left);
+	ctrl(true);
+	Require(_thd.diagonal && _thd.removal_curves == std::set{a}, "Diagonal drag selected an adjacent curve");
+	ctrl(false);
+	_input_pressed.Reset(ControlInput::Left);
+	ResetObjectToPlace();
+	Require(_thd.removal_curves.empty() && _rail_curves.size() == 2, "Cancelled demolition");
+
+	const auto track = GetRailCurve(b)->steps.front().track;
+	Require(TryReserveTrack(b, track), "Reserve remote end of second curve");
+	const auto money = Company::Get(_current_company)->money;
+	Require(!Command<Commands::ClearArea>::Post(tile, tile, false), "Demolished a reserved curve");
+	Require(GetRailCurveLocations(tile).size() == 2 && Company::Get(_current_company)->money == money, "Partial demolition of shared tile");
+	UnreserveTrack(b, track);
+	toolbar->OnClick({}, WID_RAT_DEMOLISH, 1);
+	toolbar->OnPlaceMouseUp(VPM_X_AND_Y, DDSP_DEMOLISH_AREA, GetTileBelowCursor(), tile, tile);
+	UpdateTileSelection();
+	Require(_rail_curves.empty() && IsTileType(tile, TileType::Clear) && _thd.removal_curves.empty(), "Demolition left a curve behind");
+	toolbar->Close();
+}
+
 /** The two routes must stay independent on every shared tile. */
 static void CheckParallelCurves()
 {
@@ -679,6 +771,13 @@ static void CheckTrackPixels(TileIndex start, TileIndex tile, RailType type)
 			++compared;
 		}
 		Require(compared > 40 * scale * scale, "Missing tangent pixels");
+
+		AutoRestoreBackup removal(_thd.removal_curves, std::set{start});
+		std::vector<uint8_t> preview(pixels.size());
+		dpi.dst_ptr = preview.data();
+		DrawRailCurves({start}, vp);
+		Require(std::ranges::count(preview, PC_RED.p) > std::ranges::count(pixels, PC_RED.p), "Missing red rails at curve end");
+		Require(std::ranges::equal(pixels, preview, [](uint8_t a, uint8_t b) { return a == b || (a != 0 && b == PC_RED.p); }), "Removal changed the track footprint");
 	}
 }
 
@@ -1295,6 +1394,7 @@ struct CurveDriver : VideoDriver_Null {
 		::GameLoop();
 		try {
 			CheckCurvePicker();
+			CheckCurveRemoval();
 			CheckRampFoundations();
 			CheckRampConstruction();
 			CheckRampPixels();

@@ -10,6 +10,7 @@
 #ifndef TILEHIGHLIGHT_TYPE_H
 #define TILEHIGHLIGHT_TYPE_H
 
+#include <set>
 #include "core/geometry_type.hpp"
 #include "window_type.h"
 #include "tile_type.h"
@@ -27,6 +28,8 @@ enum HighLightStyle : uint16_t {
 	HT_VEHICLE   = 0x100, ///< vehicle is accepted as target as well (bitmask)
 	HT_DIAGONAL  = 0x200, ///< Also allow 'diagonal rectangles'. Only usable in combination with #HT_RECT or #HT_POINT.
 	HT_SIGNAL = 0x400, ///< Pick the track at ground or deck height before a signal drag.
+	HT_CURVE = 0x800, ///< Select the nearest curve in rail removal mode.
+	HT_DEMOLISH = 0x1000, ///< Select all curves in the demolition area.
 	HT_DRAG_MASK = 0x0F8, ///< Mask for the tile drag-type modes.
 
 	/* lower bits (used with HT_LINE and HT_RAIL):
@@ -71,11 +74,13 @@ struct TileHighlightData {
 
 	bool make_square_red;          ///< Whether to give a tile a red selection.
 	TileIndex redsq;               ///< The tile that has to get a red selection.
+	std::set<TileIndex> removal_curves; ///< Start tiles of the complete curves marked for removal.
 
 	ViewportPlaceMethod select_method;            ///< The method which governs how tiles are selected.
 	ViewportDragDropSelectionProcess select_proc; ///< The procedure that has to be called when the selection is done.
 
 	void Reset();
+	void SetRemovalCurves(std::set<TileIndex> curves);
 
 	bool IsDraggingDiagonal();
 	Window *GetCallbackWnd();

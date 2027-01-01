@@ -34,7 +34,6 @@
 #include "terraform_cmd.h"
 #include "zoom_func.h"
 #include "rail_cmd.h"
-#include "rail_curve.h"
 #include "rail_ramp.h"
 #include "landscape_cmd.h"
 #include "terraform_cmd.h"
@@ -233,11 +232,6 @@ bool GUIPlaceProcDragXY(ViewportDragDropSelectionProcess proc, TileIndex start_t
 					break;
 				}
 			}
-			if (start_tile == end_tile && GetRailCurveLocations(start_tile).size() == 2) {
-				const auto track = PickRailCurveTrack(start_tile, _tile_fract_coords);
-				Command<Commands::RemoveRail>::Post(STR_ERROR_CAN_T_CLEAR_THIS_AREA, CcPlaySound_EXPLOSION, start_tile, track);
-				break;
-			}
 			Command<Commands::ClearArea>::Post(STR_ERROR_CAN_T_CLEAR_THIS_AREA, CcPlaySound_EXPLOSION, end_tile, start_tile, IsCtrlPressed());
 			break;
 		case DDSP_RAISE_AND_LEVEL_AREA:
@@ -313,7 +307,7 @@ struct TerraformToolbarWindow : Window {
 				break;
 
 			case WID_TT_DEMOLISH: // Demolish aka dynamite button
-				HandlePlacePushButton(this, WID_TT_DEMOLISH, ANIMCURSOR_DEMOLISH, HT_RECT | HT_DIAGONAL);
+				HandlePlacePushButton(this, WID_TT_DEMOLISH, ANIMCURSOR_DEMOLISH, HT_RECT | HT_DIAGONAL | HT_DEMOLISH);
 				this->last_user_action = widget;
 				break;
 
@@ -698,7 +692,7 @@ struct ScenarioEditorLandscapeGenerationWindow : Window {
 
 		switch (widget) {
 			case WID_ETT_DEMOLISH: // Demolish aka dynamite button
-				HandlePlacePushButton(this, WID_ETT_DEMOLISH, ANIMCURSOR_DEMOLISH, HT_RECT | HT_DIAGONAL);
+				HandlePlacePushButton(this, WID_ETT_DEMOLISH, ANIMCURSOR_DEMOLISH, HT_RECT | HT_DIAGONAL | HT_DEMOLISH);
 				this->last_user_action = widget;
 				break;
 

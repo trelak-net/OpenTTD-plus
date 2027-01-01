@@ -649,10 +649,12 @@ struct BuildRailToolbarWindow : Window {
 			case WID_RAT_BUILD_EW: return HT_LINE | HT_DIR_HL;
 			case WID_RAT_BUILD_Y: return HT_LINE | HT_DIR_Y;
 			case WID_RAT_RAMP:
-			case WID_RAT_CURVE:
 				return HT_RECT;
+			case WID_RAT_CURVE:
+				return HT_RECT | HT_CURVE;
 			case WID_RAT_AUTORAIL: return HT_RAIL;
-			case WID_RAT_DEMOLISH: return HT_RECT | HT_DIAGONAL;
+			case WID_RAT_DEMOLISH:
+				return HT_RECT | HT_DIAGONAL | HT_DEMOLISH;
 			case WID_RAT_BUILD_DEPOT: return HT_RECT;
 			case WID_RAT_BUILD_WAYPOINT: return HT_RECT;
 			case WID_RAT_BUILD_STATION: return HT_RECT;
@@ -999,7 +1001,7 @@ struct BuildRailToolbarWindow : Window {
 		}
 		if (select_proc == DDSP_BUILD_RAIL_CURVE) {
 			ClearRailCurvePreview();
-			SetSelectionRed(false);
+			SetSelectionRed(_remove_button_clicked);
 			if (pt.x != -1 && start_tile != end_tile) {
 				Command<Commands::BuildRailCurve>::Post(STR_ERROR_CAN_T_BUILD_RAILROAD_TRACK, CcPlaySound_CONSTRUCTION_RAIL,
 						end_tile, start_tile, this->railtype, RailCurveSide(start_tile, end_tile, pt), this->shape);
@@ -2137,7 +2139,7 @@ struct BuildRailCurveWindow : public PickerWindowBase {
 	{
 		if (!IsInsideMM(widget, WID_BRC_45, WID_BRC_S + 1)) return;
 		this->shape = icons[widget].shape;
-		if (_remove_button_clicked) ToggleRailButton_Remove(this->parent);
+		if (_remove_button_clicked != IsCtrlPressed()) ToggleRailButton_Remove(this->parent);
 		this->UpdateSelection();
 		SndClickBeep();
 		this->SetDirty();

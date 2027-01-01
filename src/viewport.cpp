@@ -86,6 +86,7 @@
 #include "waypoint_func.h"
 #include "window_func.h"
 #include "tilehighlight_func.h"
+#include "tilearea_type.h"
 #include "window_gui.h"
 #include "linkgraph/linkgraph_gui.h"
 #include "viewport_kdtree.h"
@@ -2852,6 +2853,7 @@ void TileHighlightData::Reset()
 {
 	_signal_target.reset();
 	_signal_drag.clear();
+	this->removal_curves.clear();
 	this->pos.x = 0;
 	this->pos.y = 0;
 	this->new_pos.x = 0;
@@ -2876,7 +2878,51 @@ Window *TileHighlightData::GetCallbackWnd()
 	return FindWindowById(this->window_class, this->window_number);
 }
 
+/** A change inside a shared tile can affect two complete routes. */
+void TileHighlightData::SetRemovalCurves(std::set<TileIndex> curves)
+{
+	if (curves == this->removal_curves) return;
+	auto dirty = [](const auto &before, const auto &after) {
+		for (auto id : before) {
+			if (after.contains(id)) continue;
+			/* The command may already have removed this curve. */
+			auto it = _rail_curves.find(id);
+			if (it == _rail_curves.end()) continue;
+			for (const auto &step : it->second.steps) MarkTileDirtyByTile(step.tile);
+		}
+	};
+	dirty(this->removal_curves, curves);
+	dirty(curves, this->removal_curves);
+	this->removal_curves = std::move(curves);
+}
 
+/** Match the curve picker for rail removal and the full footprint for demolition. */
+static std::set<TileIndex> GetRemovalCurves(Point pt, bool diagonal)
+{
+	if (pt.x == -1 || !(_thd.place_mode & (HT_CURVE | HT_DEMOLISH)) || _rail_curves.empty()) return {};
+	const bool dragging = (_thd.place_mode & HT_DRAG_MASK) == HT_SPECIAL;
+	const auto end = TileVirtXY(pt.x, pt.y);
+	const Point fraction{pt.x & static_cast<int>(TILE_UNIT_MASK), pt.y & static_cast<int>(TILE_UNIT_MASK)};
+	if (_thd.place_mode & HT_CURVE) {
+		if (dragging || !_thd.make_square_red) return {};
+		const auto track = PickRailCurveTrack(end, fraction);
+		if (track == Track::Invalid) return {};
+		return {GetRailCurve(end, track)->start};
+	}
+
+	/* Match the demolition cursor and ClearArea. A ramp takes priority
+	 * over the ground beneath it. Never follow a curve to another tile
+	 * to collect more routes outside the selection. */
+	std::set<TileIndex> curves;
+	const auto start = dragging ? TileVirtXY(_thd.selstart.x, _thd.selstart.y) : end;
+	for (const auto tile : CreateOrthoDiagonalArea(end, start, diagonal)) {
+		const auto routes = GetRailCurveLocations(tile);
+		if (routes.empty() || GetRailRampHead(tile) != INVALID_TILE) continue;
+		if (start == end && PickRailRamp(tile, dragging ? _tile_fract_coords : fraction) != INVALID_TILE) return {};
+		for (const auto &route : routes) curves.insert(route.curve->start);
+	}
+	return curves;
+}
 
 /**
  * Updates tile highlighting for all cases.
@@ -2895,8 +2941,10 @@ void UpdateTileSelection()
 	HighLightStyle new_drawstyle = HT_NONE;
 	bool new_diagonal = false;
 	std::optional<RailSignalTarget> signal_target;
+	Point pt{-1, -1};
 
 	if ((_thd.place_mode & HT_DRAG_MASK) == HT_SPECIAL) {
+		pt = _thd.selend;
 		x1 = _thd.selend.x;
 		y1 = _thd.selend.y;
 		if (x1 != -1) {
@@ -2926,7 +2974,7 @@ void UpdateTileSelection()
 			new_drawstyle = _thd.next_drawstyle;
 		}
 	} else if ((_thd.place_mode & HT_DRAG_MASK) != HT_NONE) {
-		Point pt = GetTileBelowCursor();
+		pt = GetTileBelowCursor();
 		x1 = pt.x;
 		y1 = pt.y;
 		if (x1 != -1) {
@@ -2971,6 +3019,8 @@ void UpdateTileSelection()
 			_thd.new_pos.y = y1 & ~TILE_UNIT_MASK;
 		}
 	}
+
+	_thd.SetRemovalCurves(GetRemovalCurves(pt, new_diagonal));
 
 	/* The cursor can switch levels without leaving the ground tile. */
 	const bool signal_changed = signal_target != _signal_target;
@@ -3789,6 +3839,7 @@ void SetObjectToPlace(CursorID icon, PaletteID pal, HighLightStyle mode, WindowC
 	SetTileSelectSize(1, 1);
 
 	_thd.make_square_red = false;
+	_thd.SetRemovalCurves({});
 
 	if (mode == HT_DRAG) { // HT_DRAG is for dragdropping trains in the depot window
 		mode = HT_NONE;

@@ -30,6 +30,7 @@
 #include "rail_map.h"
 #include "settings_type.h"
 #include "spritecache.h"
+#include "tilehighlight_func.h"
 #include "transparency.h"
 #include "zoom_func.h"
 
@@ -648,6 +649,8 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 	const bool reservations = _game_mode != GameMode::Menu && _settings_client.gui.show_track_reservation;
 	for (auto id : ids) {
 		const auto &line = _rail_curves.at(id);
+		const bool remove = _thd.removal_curves.contains(id);
+		const size_t first_rail = rails.size();
 		const auto &path = line.path;
 		QueueCatenary(line, painter.clip);
 		const CurveBounds bounds(line);
@@ -667,7 +670,7 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 				const auto end = b.Pixel();
 				const auto base = GREY_SCALE(type == RAILTYPE_MAGLEV ? 7 : type == RAILTYPE_MONO ? 9
 																								 : 3);
-				const auto colour = remap ? PixelColour{remap[base.p]} : base;
+				const auto colour = remove ? PC_RED : (remap ? PixelColour{remap[base.p]} : base);
 				GfxDrawLine(UnScaleByZoom(xy.x * ZOOM_BASE, zoom), UnScaleByZoom(xy.y * ZOOM_BASE, zoom),
 						UnScaleByZoom(end.x * ZOOM_BASE, zoom), UnScaleByZoom(end.y * ZOOM_BASE, zoom), colour, UnScaleByZoom(12 * ZOOM_BASE, zoom));
 				continue;
@@ -677,6 +680,10 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 				clearance.tracks[p.Tile()].push_back({p.X(), p.Y()});
 				fences.push_back({p, q, GetTileOwner(id), FencePost(path, i), &q == &path.back()});
 			}
+		}
+		/* Tint only the running surfaces of this route, even on a shared tile. */
+		if (remove) {
+			for (size_t i = first_rail; i < rails.size(); ++i) rails[i].colour = PC_RED;
 		}
 	}
 	for (const auto &[p, q, owner, post, last] : fences) {
