@@ -1030,7 +1030,15 @@ static void CheckTrackPixels(TileIndex start, TileIndex tile, RailType type)
 		dpi = {pixels.data(), origin.x - 31 * base, origin.y, width * base, height * base, stride, zoom};
 		AutoRestoreBackup wires(_settings_game.vehicle.disable_elrails, true);
 		DrawRailCurves({start}, vp);
+		auto expected = pixels;
+		dpi.dst_ptr = expected.data();
+		DrawSpriteViewport(GetFlatAutorailSprite(track), PALETTE_SEL_TILE_RED, origin.x, origin.y - SELECTION_Z * base, nullptr);
+		AutoRestoreBackup removal(_thd.removal_curves, std::set{start});
+		std::vector<uint8_t> preview(pixels.size());
+		dpi.dst_ptr = preview.data();
+		DrawRailCurves({start}, vp);
 		int compared = 0;
+		int selected = 0;
 		for (int i = 0; i < stride * height * scale; ++i) {
 			const int x = (i % stride) / scale - 31, y = (i / stride) / scale;
 			/* Inverse isometric coordinates in quarters of a movement unit. */
@@ -1046,16 +1054,13 @@ static void CheckTrackPixels(TileIndex start, TileIndex tile, RailType type)
 				if (x > -4 || std::abs(y - 23) > 4) continue;
 			}
 			Require(reference[i] != 0 && pixels[i] == reference[i], "Tangent differs from straight sprite");
+			Require(preview[i] == expected[i], "Removal tangent differs from the autorail sprite");
+			if (expected[i] != pixels[i]) ++selected;
 			++compared;
 		}
 		Require(compared > 40 * scale * scale, "Missing tangent pixels");
-
-		AutoRestoreBackup removal(_thd.removal_curves, std::set{start});
-		std::vector<uint8_t> preview(pixels.size());
-		dpi.dst_ptr = preview.data();
-		DrawRailCurves({start}, vp);
-		Require(std::ranges::count(preview, PC_RED.p) > std::ranges::count(pixels, PC_RED.p), "Missing red rails at curve end");
-		Require(std::ranges::equal(pixels, preview, [](uint8_t a, uint8_t b) { return a == b || (a != 0 && b == PC_RED.p); }), "Removal changed the track footprint");
+		Require(selected > 10 * scale * scale, "Missing autorail selection at the curve end");
+		Require(std::ranges::equal(pixels, preview, [](uint8_t a, uint8_t b) { return a != 0 || b == 0; }), "Removal changed the track footprint");
 	}
 }
 
@@ -1067,22 +1072,35 @@ static void CheckTurnoutPixels(TileIndex start)
 	AutoRestoreBackup wires(_settings_game.vehicle.disable_elrails, true);
 	AutoRestoreBackup removal(_thd.removal_curves, std::set{start});
 	AutoRestoreBackup mode(_thd.place_mode);
-	for (auto zoom : {ZoomLevel::Normal, ZoomLevel::In2x, ZoomLevel::In4x}) {
-		constexpr int width = 288, height = 272, base = ZOOM_BASE;
-		const int scale = UnScaleByZoom(ZOOM_BASE, zoom);
-		const int stride = width * scale;
-		std::vector<uint8_t> rails(static_cast<size_t>(stride) * height * scale), curve(rails.size());
+	for (auto zoom = ZoomLevel::Min; zoom <= ZoomLevel::Max; ++zoom) {
+		constexpr int width = 288 * ZOOM_BASE, height = 272 * ZOOM_BASE, top = 16 * ZOOM_BASE;
+		const int stride = UnScaleByZoom(width, zoom);
+		std::vector<uint8_t> rails(static_cast<size_t>(stride) * UnScaleByZoom(height, zoom)), curve(rails.size()), baseline(rails.size());
 		AutoRestoreBackup pitch(_screen.pitch, stride);
-		DrawPixelInfo dpi{rails.data(), origin.x - 144 * base, origin.y - 16 * base, width * base, height * base, stride, zoom};
+		DrawPixelInfo dpi{rails.data(), origin.x - width / 2, origin.y - top, width, height, stride, zoom};
 		AutoRestoreBackup current(_cur_dpi, &dpi);
 		_thd.place_mode = HT_RAIL;
+		{
+			AutoRestoreBackup normal(_thd.removal_curves, std::set<TileIndex>{});
+			dpi.dst_ptr = baseline.data();
+			DrawRailCurves({start}, vp);
+		}
+		dpi.dst_ptr = rails.data();
 		DrawRailCurves({start}, vp);
 		_thd.place_mode = HT_RECT | HT_CURVE;
 		dpi.dst_ptr = curve.data();
 		DrawRailCurves({start}, vp);
-		Require(std::ranges::count(rails, PC_RED.p) > 100L * scale * scale, "Missing red turnout preview");
-		Require(std::ranges::count(curve, PC_LIGHT_YELLOW.p) > 0, "Missing retained straight");
-		Require(std::ranges::equal(rails, curve, [](uint8_t a, uint8_t b) { return a != PC_RED.p || b == PC_RED.p; }), "Straight obscured the red curve");
+		std::set<uint8_t> shades;
+		int selected = 0;
+		for (size_t i = 0; i < rails.size(); ++i) {
+			if (rails[i] == baseline[i]) continue;
+			Require(rails[i] == curve[i], "Straight obscured the red curve");
+			shades.insert(rails[i]);
+			++selected;
+		}
+		const int minimum = UnScaleByZoom(10 * ZOOM_BASE, zoom);
+		Require(selected > minimum * minimum && shades.size() >= 2 && !shades.contains(PC_RED.p), "Missing shaded turnout preview");
+		if (zoom <= ZoomLevel::Detail) Require(std::ranges::count(curve, PC_LIGHT_YELLOW.p) > 0, "Missing retained straight");
 	}
 
 	/* Draw a small viewport over each tile to check partial redraws at all zoom levels. */
@@ -1097,11 +1115,20 @@ static void CheckTurnoutPixels(TileIndex start)
 		AutoRestoreBackup pitch(_screen.pitch, stride);
 		auto red = [&](TileIndex tile) {
 			const auto centre = RemapCoords(TileX(tile) * TILE_SIZE + TILE_SIZE / 2, TileY(tile) * TILE_SIZE + TILE_SIZE / 2, GetTilePixelZ(tile));
-			std::vector<uint8_t> pixels(static_cast<size_t>(stride) * stride);
+			std::vector<uint8_t> pixels(static_cast<size_t>(stride) * stride), baseline(pixels.size());
 			DrawPixelInfo dpi{pixels.data(), centre.x - width / 2, centre.y - width / 2, width, width, stride, zoom};
 			AutoRestoreBackup current(_cur_dpi, &dpi);
 			DrawRailCurves({start}, vp);
-			return std::ranges::count(pixels, PC_RED.p) > 0;
+			dpi.dst_ptr = baseline.data();
+			{
+				AutoRestoreBackup normal(_thd.removal_straights, std::set<TileIndex>{});
+				DrawRailCurves({start}, vp);
+			}
+			if (pixels == baseline) return false;
+			const auto origin = RemapCoords(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE, GetTilePixelZ(tile) + SELECTION_Z);
+			DrawSpriteViewport(GetFlatAutorailSprite(turnout->straight), PALETTE_SEL_TILE_RED, origin.x, origin.y, nullptr);
+			Require(pixels == baseline, "Straight branch differs from native removal");
+			return true;
 		};
 		for (const auto tile : _thd.removal_straights) Require(red(tile), "Missing red rails on the straight branch");
 		Require(!red(TileAddByDiagDir(turnout->fork, turnout->direction)), "Straight preview reached past the points");

@@ -988,8 +988,6 @@ static void DrawSelectionSprite(SpriteID image, PaletteID pal, const TileInfo *t
 	}
 }
 
-static constexpr int SELECTION_Z = 7; ///< Vertical offset of the tile selection sprites.
-
 /**
  * Draws a selection rectangle on a tile.
  *
@@ -1125,6 +1123,12 @@ static const HighLightStyle _autorail_type[6][2] = {
 
 #include "table/autorail.h"
 
+/** Use the same flat selection sprites for conventional and curved rail. */
+SpriteID GetFlatAutorailSprite(Track track)
+{
+	return SPR_AUTORAIL_BASE + _autorail_slope_sprite_offsets[SLOPE_FLAT][to_underlying(track)];
+}
+
 /**
  * Draws autorail highlights.
  *
@@ -1177,7 +1181,7 @@ static void DrawAutorailSelection(const TileInfo *ti, HighLightStyle highlight_s
 		}
 	}
 
-	DrawSelectionSprite(image, _thd.make_square_red ? PALETTE_SEL_TILE_RED : pal, ti, 7, foundation_part);
+	DrawSelectionSprite(image, _thd.make_square_red ? PALETTE_SEL_TILE_RED : pal, ti, SELECTION_Z, foundation_part);
 }
 
 /** Types of tile highlight. */

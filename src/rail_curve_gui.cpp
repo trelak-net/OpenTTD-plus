@@ -272,6 +272,7 @@ struct FenceClearance {
  * Extract the normal zoom level before the active blitter encodes it. */
 struct TrackTile final : SpriteEncoder {
 	uint8_t pixels[32][64]{};
+	int raise = 0;
 
 	bool Is32BppSupported() override { return false; }
 
@@ -279,7 +280,7 @@ struct TrackTile final : SpriteEncoder {
 	{
 		const auto &s = sprites[ZoomLevel::Normal];
 		for (int y = 0; y < s.height; ++y) {
-			const int row = y + s.y_offs;
+			const int row = y + s.y_offs - this->raise;
 			if (row < 0 || row >= 32) continue;
 			for (int x = 0; x < s.width; ++x) {
 				const int column = x + s.x_offs + 31;
@@ -302,9 +303,15 @@ struct TrackTexture {
 
 	explicit TrackTexture(SpriteID base)
 	{
+		/* The normal sprite block starts with Y, X and ends with Right, Left.
+		 * Autorail groups sprites by track and slope instead. */
+		static constexpr Track order[] = {Track::Y, Track::X, Track::Upper, Track::Lower, Track::Right, Track::Left};
+		const bool selection = base == SPR_AUTORAIL_BASE;
 		UniquePtrSpriteAllocator allocator;
 		for (uint i = 0; i < std::size(this->tiles); ++i) {
-			GetRawSprite(base + i, SpriteType::Normal, &allocator, &this->tiles[i]);
+			const auto sprite = selection ? GetFlatAutorailSprite(order[i]) : base + i;
+			if (selection) this->tiles[i].raise = SELECTION_Z;
+			GetRawSprite(sprite, SpriteType::Normal, &allocator, &this->tiles[i]);
 		}
 	}
 
@@ -332,9 +339,9 @@ struct TrackTexture {
 
 std::map<SpriteID, TrackTexture> textures;
 
-const TrackTexture &GetTexture(RailType type)
+const TrackTexture &GetTexture(RailType type, bool selection)
 {
-	const auto base = GetRailTypeInfo(type)->base_sprites.track_y;
+	const auto base = selection ? SPR_AUTORAIL_BASE : GetRailTypeInfo(type)->base_sprites.track_y;
 	return textures.try_emplace(base, base).first->second;
 }
 
@@ -349,8 +356,8 @@ struct Surface {
 	bool along_y, diagonal, vertical;
 	double scale, centre, gauge;
 
-	Surface(RailType type, Point origin, Point a, Point b) : texture(GetTexture(type)), type(type), origin(origin),
-															 nx((a.x + b.x) / (2.0 * UNIT)), ny((a.y + b.y) / (2.0 * UNIT))
+	Surface(RailType type, Point origin, Point a, Point b, bool selection = false) : texture(GetTexture(type, selection)), type(type), origin(origin),
+																					 nx((a.x + b.x) / (2.0 * UNIT)), ny((a.y + b.y) / (2.0 * UNIT))
 	{
 		const double ax = std::abs(this->nx), ay = std::abs(this->ny);
 		this->along_y = ax > ay;
@@ -414,13 +421,19 @@ struct RailPixel {
 	PixelColour colour;
 };
 
+struct RailHighlight {
+	const uint8_t *red = nullptr; ///< Autorail recolour table for the selected curve.
+	bool retained = false; ///< Show the straight that stays in place.
+};
+
 /** Paint at the same 64 by 32 pixel tile resolution as the base railway sprites. */
 struct CurvePainter {
 	int scale;
 	int step;
+	bool overview;
 	Rect clip;
 
-	CurvePainter(ZoomLevel zoom, const Rect &rect) : scale(UnScaleByZoom(ZOOM_BASE, zoom)), step(std::max(1, ScaleByZoom(1, zoom) / static_cast<int>(ZOOM_BASE)))
+	CurvePainter(ZoomLevel zoom, const Rect &rect) : scale(UnScaleByZoom(ZOOM_BASE, zoom)), step(std::max(1, ScaleByZoom(1, zoom) / static_cast<int>(ZOOM_BASE))), overview(zoom > ZoomLevel::Detail)
 	{
 		this->clip = Rect{rect.left * this->step / this->scale, rect.top * this->step / this->scale, rect.right * this->step / this->scale, rect.bottom * this->step / this->scale}.Expand(32);
 	}
@@ -456,11 +469,13 @@ struct CurvePainter {
 
 	/** Sample across the bed between the two perpendiculars at the ends of the chord.
 	 * Inverse isometric projection gives the along-track and lateral distances in world units. */
-	void Track(const Section &a, const Section &b, RailType type, const CurveBounds &bounds, size_t sample, std::vector<RailPixel> &rails, const uint8_t *remap, std::optional<PixelColour> overlay = {}) const
+	void Track(const Section &a, const Section &b, RailType type, const CurveBounds &bounds, size_t sample, std::vector<RailPixel> &rails, const uint8_t *remap, RailHighlight mode = {}) const
 	{
 		const Surface surface{type, bounds.origin, a.normal, b.normal};
+		std::optional<Surface> selection;
+		if (mode.red != nullptr) selection.emplace(RAILTYPE_RAIL, bounds.origin, a.normal, b.normal, true);
 		const size_t remaining = bounds.length - sample;
-		const bool high_entry = !overlay && sample == 0 && bounds.high_entry;
+		const bool high_entry = !mode.retained && sample == 0 && bounds.high_entry;
 		const Point p = a.Pixel(), q = b.Pixel();
 		const int left = std::min(p.x, q.x) - 11, top = std::min(p.y, q.y) - 6;
 		for (int y = top - (top & (this->step - 1)); y <= std::max(p.y, q.y) + 6; y += this->step) {
@@ -474,7 +489,7 @@ struct CurvePainter {
 				const int u = ax * a.normal.y - ay * a.normal.x;
 				const int v = by * b.normal.x - bx * b.normal.y;
 				if (u < 0 || (high_entry && u == 0) || (v <= 0 && remaining > 2)) continue;
-				if (!overlay && remaining <= TILE / 2 && !bounds.Contains(sx, sy + a.z)) continue;
+				if (!mode.retained && remaining <= TILE / 2 && !bounds.Contains(sx, sy + a.z)) continue;
 				const int da = ax * a.normal.x + ay * a.normal.y;
 				const int db = bx * b.normal.x + by * b.normal.y;
 				const int along = std::max(u, 0);
@@ -482,9 +497,19 @@ struct CurvePainter {
 				const double d = (da + t * (db - da)) / (4 * UNIT * UNIT);
 				if (std::abs(d) > 3.65) continue;
 				const bool highlight = surface.Highlight(d);
-				if (overlay) {
-					if (highlight) rails.push_back({{x, y}, *overlay});
+				if (mode.retained) {
+					if (highlight) rails.push_back({{x, y}, PC_LIGHT_YELLOW});
 					continue;
+				}
+				/* Project the complete autorail mask, including its shaded edges,
+				 * onto the same perpendiculars as the running rails. */
+				if (selection) {
+					const auto mask = selection->Sample(x, y + a.z / UNIT, d);
+					if (mask != 0 && mode.red[mask] != 0) {
+						rails.push_back({{x, y}, PixelColour{mode.red[mask]}});
+						continue;
+					}
+					if (this->overview) continue; // The overview already supplies the track bed.
 				}
 				if (!highlight && OnConventionalTrack(sx, sy, a.z)) continue;
 				const auto shade = surface.Sample(x, y + a.z / UNIT, d);
@@ -665,7 +690,8 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 {
 	const bool preview = _curve_preview && GetMainWindow() && GetMainWindow()->viewport.get() == &vp;
 	if (ids.empty() && !preview) return;
-	DrawPixelInfo dpi = *_cur_dpi;
+	auto *viewport_dpi = _cur_dpi;
+	DrawPixelInfo dpi = *viewport_dpi;
 	const auto zoom = dpi.zoom;
 	dpi.left = UnScaleByZoom(dpi.left, zoom);
 	dpi.top = UnScaleByZoom(dpi.top, zoom);
@@ -685,19 +711,19 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 	std::vector<FenceSpan> fences;
 	const bool detail = _display_opt.Test(DisplayOption::FullDetail) && zoom <= ZoomLevel::Detail;
 	const bool reservations = _game_mode != GameMode::Menu && _settings_client.gui.show_track_reservation;
-	auto draw_overview = [zoom](Point from, Point to, PixelColour colour) {
+	auto draw_overview = [zoom](Point from, Point to, PixelColour colour, int width) {
 		GfxDrawLine(UnScaleByZoom(from.x * ZOOM_BASE, zoom), UnScaleByZoom(from.y * ZOOM_BASE, zoom),
-				UnScaleByZoom(to.x * ZOOM_BASE, zoom), UnScaleByZoom(to.y * ZOOM_BASE, zoom), colour, UnScaleByZoom(12 * ZOOM_BASE, zoom));
+				UnScaleByZoom(to.x * ZOOM_BASE, zoom), UnScaleByZoom(to.y * ZOOM_BASE, zoom), colour, UnScaleByZoom(width * ZOOM_BASE, zoom));
 	};
 	for (auto id : ids) {
 		const auto &line = _rail_curves.at(id);
-		const bool remove = _thd.removal_curves.contains(id);
+		const auto *red = _thd.removal_curves.contains(id) ? GetNonSprite(PALETTE_SEL_TILE_RED, SpriteType::Recolour) + 1 : nullptr;
 		const auto &path = line.path;
 		QueueCatenary(line, painter.clip);
 		const CurveBounds bounds(line);
-		auto highlight_straights = [&](bool removing) {
+		/* Mark the retained straight first so the selected curve stays on top. */
+		if (red != nullptr && (_thd.place_mode & HT_CURVE) && !painter.overview) {
 			for (const auto &part : line.steps) {
-				if (removing && !_thd.removal_straights.contains(part.tile)) continue;
 				const auto track = GetStraightOnCurve(part.tile);
 				if (track == Track::Invalid) continue;
 				const int x = TileX(part.tile) * TILE, y = TileY(part.tile) * TILE;
@@ -708,17 +734,9 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 				};
 				const auto a = edge(-1), b = edge(1);
 				if (!painter.clip.Contains(a.Pixel()) && !painter.clip.Contains(b.Pixel())) continue;
-				const auto colour = removing ? PC_RED : PC_LIGHT_YELLOW;
-				if (zoom > ZoomLevel::Detail) {
-					draw_overview(a.Pixel(), b.Pixel(), colour);
-				} else {
-					painter.Track(a, b, GetRailType(part.tile), bounds, 0, rails, nullptr, colour);
-				}
+				painter.Track(a, b, GetRailType(part.tile), bounds, 0, rails, nullptr, {.retained = true});
 			}
-		};
-		/* Draw the selected branch last so it stays red along the shared tangent. */
-		if (remove && (_thd.place_mode & HT_CURVE) && zoom <= ZoomLevel::Detail) highlight_straights(false);
-		const size_t first_rail = rails.size();
+		}
 		size_t step = 0;
 		for (size_t i = 0; i + 1 < path.size(); i += 2) {
 			const auto &p = path[i];
@@ -731,25 +749,19 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 			const auto type = GetRailType(part.tile);
 			const uint8_t *remap = nullptr;
 			if (reservations && GetRailReservationTrackBits(part.tile).Test(part.track)) remap = GetNonSprite(PALETTE_CRASH, SpriteType::Recolour) + 1;
-			if (zoom > ZoomLevel::Detail) {
-				const auto end = b.Pixel();
+			if (painter.overview) {
 				const auto base = GREY_SCALE(type == RAILTYPE_MAGLEV ? 7 : type == RAILTYPE_MONO ? 9
 																								 : 3);
-				const auto colour = remove ? PC_RED : (remap ? PixelColour{remap[base.p]} : base);
-				draw_overview(xy, end, colour);
-				continue;
+				draw_overview(xy, b.Pixel(), remap ? PixelColour{remap[base.p]} : base, 12);
+				if (red == nullptr) continue;
+				/* Keep a continuous core where the zoom step skips both rails. */
+				draw_overview(xy, b.Pixel(), PixelColour{red[PC_GREY.p]}, 8);
 			}
-			painter.Track(a, b, type, bounds, i, rails, remap);
+			painter.Track(a, b, type, bounds, i, rails, remap, {.red = red});
 			if (detail) {
 				clearance.tracks[p.Tile()].push_back({p.X(), p.Y()});
 				fences.push_back({p, q, GetTileOwner(id), FencePost(path, i), &q == &path.back()});
 			}
-		}
-		/* Tint only the running surfaces of this route, even on a shared tile. */
-		if (remove) {
-			for (size_t i = first_rail; i < rails.size(); ++i) rails[i].colour = PC_RED;
-		} else if (!_thd.removal_straights.empty()) {
-			highlight_straights(true);
 		}
 	}
 	for (const auto &[p, q, owner, post, last] : fences) {
@@ -762,6 +774,20 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 		}
 	}
 	for (const auto &[p, shade] : rails) painter.Pixel(p.x, p.y, shade);
+
+	/* A straight branch uses the original sprite at its native zoom. Draw it
+	 * after the curve so the whole approach has the same selection style. */
+	if (!_thd.removal_straights.empty()) {
+		AutoRestoreBackup viewport(_cur_dpi, viewport_dpi);
+		for (const auto tile : _thd.removal_straights) {
+			const auto *curve = GetRailCurve(tile);
+			if (curve == nullptr || !ids.contains(curve->start)) continue;
+			const auto track = GetStraightOnCurve(tile);
+			if (track == Track::Invalid) continue;
+			const auto origin = RemapCoords(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE, GetTilePixelZ(tile) + SELECTION_Z);
+			DrawSpriteViewport(GetFlatAutorailSprite(track), PALETTE_SEL_TILE_RED, origin.x, origin.y, nullptr);
+		}
+	}
 
 	/* Highlight the rails, centre beam or guideway edges during the drag. */
 	if (!preview) return;

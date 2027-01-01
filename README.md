@@ -32,7 +32,7 @@ Load the [practice map](docs/openttd-plus/curves/turnout-practice.sav). Train 1 
 
 ### Select a branch with Ctrl
 
-On the [practice map](docs/openttd-plus/curves/turnout-practice.sav), select **Autorail** or a straight track tool. Hold **Ctrl** and point at the lower turnout. The red rails show what a click will remove.
+On the [practice map](docs/openttd-plus/curves/turnout-practice.sav), select **Autorail** or a straight track tool. Hold **Ctrl** and point at the lower turnout. The red rails show what a click will remove. The straight uses the standard **Autorail** highlight. On the curve, the same shaded pattern follows the bend.
 
 | Point at the straight | Move towards the curve on the same tile |
 |---|---|
@@ -234,7 +234,7 @@ With OpenGFX installed, run the tests from the project directory. The ramp tests
 
 The curve tests select each picture and check the shape of the track built on the map. They check the selection after a change of rail type and the removal of the guides when you cancel a drag. They also check construction, conversion, demolition and train movements. Pixel tests compare the ends of 90° turns and the exits of 45° turns with straight track sprites at normal, 2× and 4× zoom.
 
-The removal tests switch tracks within a shared tile, compare **Ctrl** with **Remove** and check rectangular and diagonal selections. They also check that a reservation at the far end of one curve prevents demolition of the shared tile. Pixel tests check the red rails on all four rail types.
+The removal tests switch tracks within a shared tile, compare **Ctrl** with **Remove** and check rectangular and diagonal selections. They also check that a reservation at the far end of one curve prevents demolition of the shared tile. Pixel tests compare the red rails with the standard **Autorail** graphics. They check the straight branch at all six zoom levels and the ends of curves on all four rail types at 1×, 2× and 4×.
 
 The signal tests stop one train between two signals on a curve and save the game while a second train waits. After reload, they check that the second train waits for the last wagon to clear the section. The tests run with block signals and path signals. They also check signal conversion and removal on shared tiles for all five curve shapes.
 
