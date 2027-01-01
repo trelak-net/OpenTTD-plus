@@ -1153,14 +1153,26 @@ static void CheckTurnoutFences()
 
 			/* The bend occupies the neighbouring row up to column 30 or 29. */
 			const auto origin = RemapCoords((quarter ? 30 : 29) * TILE_SIZE, 24 * TILE_SIZE + 8 + side * 7, GetTilePixelZ(start));
+			std::set<TileIndex> curves{start};
 			auto draw = [&](bool detail) {
 				std::vector<uint8_t> pixels(width * height);
 				DrawPixelInfo dpi{pixels.data(), origin.x - width * base / 2, origin.y - height * base / 2, width * base, height * base, width, ZoomLevel::Normal};
 				AutoRestoreBackup current(_cur_dpi, &dpi);
 				AutoRestoreBackup options(_display_opt, detail ? DisplayOptions{DisplayOption::FullDetail} : DisplayOptions{});
-				DrawRailCurves({start}, Viewport{});
+				DrawRailCurves(curves, Viewport{});
 				return pixels;
 			};
+			/* Two short branches face each other across the opposite side of the
+			 * straight. The smaller fork sits next to the long curve's fence. */
+			const auto small = TileXY(28, 24 - side), large = TileXY(32, 24 - 2 * side);
+			if (quarter) {
+				Require(Command<Commands::BuildRailCurve>::Post(large, TileXY(30, 24), RAILTYPE_RAIL, true, shape), "Add two-tile branch");
+				Require(Command<Commands::BuildRailCurve>::Post(small, TileXY(29, 24), RAILTYPE_RAIL, false, shape), "Add one-tile branch");
+				curves.insert(small);
+				curves.insert(TileXY(30, 24));
+				const auto edge = side < 0 ? RailFenceOffset::FlatXSE : RailFenceOffset::FlatXNW;
+				Require(CurveCrossesFence(TileXY(30, 24), edge), "Duplicate fence on the shared approach");
+			}
 			const auto plain = draw(false);
 			auto fenced = draw(true);
 			const auto &exit = GetRailCurve(start)->path.back();
@@ -1179,6 +1191,13 @@ static void CheckTurnoutFences()
 				for (int offset : {-width - 1, -width, -width + 1, -1, 1, width - 1, width, width + 1}) pending.push_back(i + offset);
 			}
 			Require(connected, "Gap between the straight and curved fences");
+			if (quarter) {
+				for (auto tile : {small, large}) {
+					curves.erase(GetRailCurve(tile)->start);
+					Require(Command<Commands::ClearArea>::Post(tile, tile, false), "Clear opposite branch");
+					Require(draw(true)[post] != plain[post], "Opposite branch removal broke the fence");
+				}
+			}
 			Require(Command<Commands::RemoveRailLong>::Post(start, last, Track::X), "Remove fence straight");
 			Require(draw(true)[post] == plain[post], "Turnout fence remained after straight removal");
 			Require(Command<Commands::ClearArea>::Post(start, start, false), "Clear fence curve");

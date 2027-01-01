@@ -87,6 +87,21 @@ std::pair<TileIndex, Track> PickRailRemovalTarget(TileIndex tile, Track track, P
 	return {tile, PickRailCurveTrack(tile, {cursor.x & int(TILE_UNIT_MASK), cursor.y & int(TILE_UNIT_MASK)})};
 }
 
+/** The side of the through track where the curved branch leaves the points. */
+static DiagDirection TurnoutExit(const RailTurnout &turnout)
+{
+	return TrackdirToExitdir(TrackEnterdirToTrackdir(turnout.bend, turnout.direction));
+}
+
+/** On the shared approach the curve draws the fence on the diverging
+ * side and the through track supplies the opposite fence. */
+static TileIndexDiffC TurnoutFenceSide(const RailCurve &line, TileIndex tile)
+{
+	const auto turnout = line.TurnoutAt(tile);
+	if (!turnout || !turnout->HasStraight()) return {};
+	return TileIndexDiffCByDiagDir(TurnoutExit(*turnout));
+}
+
 /** Hide only the side of a conventional track crossed by a surface alignment. */
 bool CurveCrossesFence(TileIndex tile, RailFenceOffset edge)
 {
@@ -114,6 +129,10 @@ bool CurveCrossesFence(TileIndex tile, RailFenceOffset edge)
 	/* A bend can leave this tile while its bed is still close to the boundary. */
 	for (auto t : {tile, TileAddWrap(tile, along_x ? 0 : offset, along_x ? offset : 0)}) {
 		for (const auto &location : GetRailCurveLocations(t)) {
+			if (t == tile) {
+				const auto branch = TurnoutFenceSide(*location.curve, tile);
+				if ((along_x ? branch.y : branch.x) == offset) return true;
+			}
 			for (const auto &p : location.curve->path) {
 				if (p.Tile() != t || p.z != z) continue;
 				const int across = (along_x ? p.Y() : p.X()) - centre;
@@ -535,17 +554,19 @@ void DrawTurnoutFence(const RailCurve &line, bool reverse, const FenceClearance 
 	const auto &path = line.path;
 	const auto &origin = reverse ? path.back() : path.front();
 	const auto forward = TileIndexDiffCByDiagDir(turnout->direction);
-	const auto exit = TrackdirToExitdir(TrackEnterdirToTrackdir(turnout->bend, turnout->direction));
+	const auto exit = TurnoutExit(*turnout);
 	const auto across = TileIndexDiffCByDiagDir(exit);
 	const auto normal = origin.Normal();
 	const int side = normal.x * across.x + normal.y * across.y > 0 ? -1 : 1;
 	const auto owner = GetTileOwner(line.start);
 
-	/* Native fences resume at the first tile without the bend next to it. */
+	/* A turnout on the opposite side still carries the straight. Stop at
+	 * a branch through this fence or where the native fence resumes. */
+	const auto crossing = DiagdirReachesTracks(ReverseDiagDir(exit));
 	int stop = (static_cast<int>(DistanceManhattan(turnout->approach, turnout->fork)) + 1) * TILE;
 	for (auto tile = AddTileIndexDiffCWrap(turnout->fork, forward); tile != INVALID_TILE; tile = AddTileIndexDiffCWrap(tile, forward)) {
-		if (!IsPlainRailTile(tile) || GetTrackBits(tile) != turnout->straight || GetTileOwner(tile) != owner ||
-				GetTileSlope(tile) != SLOPE_FLAT || GetTilePixelZ(tile) != origin.z || GetRailCurve(tile)) break;
+		if (ConventionalTracks(tile) != turnout->straight || GetTrackBits(tile).Any(crossing) || GetTileOwner(tile) != owner ||
+				GetTileSlope(tile) != SLOPE_FLAT || GetTilePixelZ(tile) != origin.z) break;
 		const auto adjacent = GetRailCurveLocations(AddTileIndexDiffCWrap(tile, across));
 		if (adjacent.size() != 1 || adjacent.front().curve != &line) break;
 		stop += TILE;
@@ -777,6 +798,7 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 		CompanyID owner;
 		const CurvePoint *post;
 		bool last;
+		int straight_side;
 	};
 	FenceClearance clearance;
 	std::vector<FenceSpan> fences;
@@ -809,6 +831,8 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 			}
 		}
 		size_t step = 0;
+		size_t fence_step = SIZE_MAX;
+		int straight_side = 0;
 		for (size_t i = 0; i + 1 < path.size(); i += 2) {
 			const auto &p = path[i];
 			const auto &q = path[std::min(i + 2, path.size() - 1)];
@@ -830,14 +854,20 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 			}
 			painter.Track(a, b, type, bounds, i, rails, remap, {.red = red});
 			if (detail) {
+				if (step != fence_step) {
+					fence_step = step;
+					const auto branch = TurnoutFenceSide(line, part.tile);
+					const int dot = a.normal.x * branch.x + a.normal.y * branch.y;
+					straight_side = (dot < 0) - (dot > 0);
+				}
 				clearance.tracks[p.Tile()].push_back({p.X(), p.Y()});
-				fences.push_back({p, q, GetTileOwner(id), FencePost(path, i), &q == &path.back()});
+				fences.push_back({p, q, GetTileOwner(id), FencePost(path, i), &q == &path.back(), straight_side});
 			}
 		}
 	}
-	for (const auto &[p, q, owner, post, last] : fences) {
+	for (const auto &[p, q, owner, post, last, straight_side] : fences) {
 		for (int side : {-1, 1}) {
-			if (!clearance.Clear(p, side)) continue;
+			if (side == straight_side || !clearance.Clear(p, side)) continue;
 			const Point end = Section(q).Fence(side);
 			painter.Fence(Section(p).Fence(side), end);
 			if (post) painter.Post(Section(*post).Fence(side), owner);
