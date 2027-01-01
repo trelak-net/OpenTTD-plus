@@ -1136,10 +1136,61 @@ static void CheckTurnoutPixels(TileIndex start)
 	}
 }
 
+/** Trace just the fence pixels from the last native post to the far end of
+ * the curved branch. Both shapes have a mirror image across the straight. */
+static void CheckTurnoutFences()
+{
+	const auto start = TileXY(24, 24), last = TileXY(33, 24);
+	constexpr int width = 1024, height = 512, base = ZOOM_BASE;
+	AutoRestoreBackup pitch(_screen.pitch, width);
+	for (auto shape : {RailCurveShape::Arc90, RailCurveShape::S}) {
+		for (int side : {-1, 1}) {
+			const bool quarter = shape == RailCurveShape::Arc90;
+			const int run = quarter ? 9 : 6;
+			const auto end = TileAddWrap(start, run, side * RailCurveOffset(shape, run));
+			Require(Command<Commands::BuildRailLong>::Post(last, start, RAILTYPE_RAIL, Track::X, false, true), "Fence straight");
+			Require(Command<Commands::BuildRailCurve>::Post(end, start, RAILTYPE_RAIL, true, shape), "Fence curve");
+
+			/* The bend occupies the neighbouring row up to column 30 or 29. */
+			const auto origin = RemapCoords((quarter ? 30 : 29) * TILE_SIZE, 24 * TILE_SIZE + 8 + side * 7, GetTilePixelZ(start));
+			auto draw = [&](bool detail) {
+				std::vector<uint8_t> pixels(width * height);
+				DrawPixelInfo dpi{pixels.data(), origin.x - width * base / 2, origin.y - height * base / 2, width * base, height * base, width, ZoomLevel::Normal};
+				AutoRestoreBackup current(_cur_dpi, &dpi);
+				AutoRestoreBackup options(_display_opt, detail ? DisplayOptions{DisplayOption::FullDetail} : DisplayOptions{});
+				DrawRailCurves({start}, Viewport{});
+				return pixels;
+			};
+			const auto plain = draw(false);
+			auto fenced = draw(true);
+			const auto &exit = GetRailCurve(start)->path.back();
+			const auto far = RemapCoords(exit.X() + (quarter ? 7 : 0), exit.Y() - (quarter ? 0 : side * 7), exit.z);
+			const int post = (height / 2 - 2) * width + width / 2 + 1;
+			const int target = post + (far.y - origin.y) / base * width + (far.x - origin.x) / base;
+			std::vector<int> pending{post};
+			bool connected = false;
+			while (!pending.empty() && !connected) {
+				const int i = pending.back();
+				pending.pop_back();
+				if (i < 0 || i >= width * height || fenced[i] == plain[i]) continue;
+				Require(i % width != 0 && i % width != width - 1, "Fence reached the edge of the test viewport");
+				fenced[i] = plain[i];
+				connected = i == target;
+				for (int offset : {-width - 1, -width, -width + 1, -1, 1, width - 1, width, width + 1}) pending.push_back(i + offset);
+			}
+			Require(connected, "Gap between the straight and curved fences");
+			Require(Command<Commands::RemoveRailLong>::Post(start, last, Track::X), "Remove fence straight");
+			Require(draw(true)[post] == plain[post], "Turnout fence remained after straight removal");
+			Require(Command<Commands::ClearArea>::Post(start, start, false), "Clear fence curve");
+		}
+	}
+}
+
 static void CheckTangentPixels()
 {
 	GfxClearSpriteCache();
 	Require(BlitterFactory::SelectBlitter("8bpp-simple") != nullptr, "Palette blitter");
+	CheckTurnoutFences();
 	const auto start = TileXY(24, 24), end = TileXY(30, 30);
 	AutoRestoreBackup detail(_display_opt, DisplayOptions{});
 	for (auto type : {RAILTYPE_RAIL, RAILTYPE_ELECTRIC, RAILTYPE_MONO, RAILTYPE_MAGLEV}) {

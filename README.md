@@ -18,6 +18,12 @@ You can also build the curve first. Drag the straight along the approach and pas
 
 Place signals before the shared approach or on the separate branches. A signal drag skips the shared tiles. To change the turnout, remove any signals from the proposed common section and wait until trains and reservations clear it.
 
+With **Full detail** on, the two inner fences meet at a common post where the tracks separate. The fence follows each branch from this post.
+
+| 90° turnout | S-curve turnout |
+|---|---|
+| [![The straight fence meets the fence on a 90 degree bend](docs/openttd-plus/curves/turnout-fence-90.png)](docs/openttd-plus/curves/turnout-fence-90.png) | [![The straight fence meets the fence on an S-curve](docs/openttd-plus/curves/turnout-fence-s.png)](docs/openttd-plus/curves/turnout-fence-s.png) |
+
 ### Remove and rebuild the branch
 
 Load the [practice map](docs/openttd-plus/curves/turnout-practice.sav). Train 1 is stopped in the depot.
@@ -233,6 +239,8 @@ Use the [build instructions](COMPILING.md) to compile the game. Select **New Gam
 With OpenGFX installed, run the tests from the project directory. The ramp tests include a return trip on each rail type, a train on the lower track and a save and reload during the climb. They check wagon and camera positions at each tick and compare the ramp pixels for both directions of travel and both drawing orders.
 
 The curve tests select each picture and check the shape of the track built on the map. They check the selection after a change of rail type and the removal of the guides when you cancel a drag. They also check construction, conversion, demolition and train movements. Pixel tests compare the ends of 90° turns and the exits of 45° turns with straight track sprites at normal, 2× and 4× zoom.
+
+The fence tests trace a continuous path of pixels from the straight to the far end of the curve. They check 90° turns and S-curves on both sides of the straight. They also check that the connecting fence disappears when you remove the straight.
 
 The removal tests switch tracks within a shared tile, compare **Ctrl** with **Remove** and check rectangular and diagonal selections. They also check that a reservation at the far end of one curve prevents demolition of the shared tile. Pixel tests compare the red rails with the standard **Autorail** graphics. They check the straight branch at all six zoom levels and the ends of curves on all four rail types at 1×, 2× and 4×.
 

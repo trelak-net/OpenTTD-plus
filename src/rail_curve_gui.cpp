@@ -127,6 +127,7 @@ bool CurveCrossesFence(TileIndex tile, RailFenceOffset edge)
 namespace {
 constexpr int UNIT = CurvePoint::UNIT;
 constexpr int TILE = TILE_SIZE;
+constexpr int FENCE_OFFSET = 7; ///< Distance from the track centre to the posts in map units.
 
 /** End of a short track section. Keep subpixel precision until sampling the sprite grid. */
 struct Section {
@@ -150,7 +151,7 @@ struct Section {
 		const int dy = this->normal.y + this->normal.x;
 		/* The foot of a post in the flat railway sprites is one column
 		 * right and two rows above the projected ground point. */
-		return {RoundDivSU(this->x + side * 7 * dx, UNIT) + 1, RoundDivSU(this->y + side * 7 * dy, UNIT) - 2};
+		return {RoundDivSU(this->x + side * FENCE_OFFSET * dx, UNIT) + 1, RoundDivSU(this->y + side * FENCE_OFFSET * dy, UNIT) - 2};
 	}
 };
 
@@ -525,6 +526,76 @@ struct CurvePainter {
 	}
 };
 
+/** Join the two inner fences at the first point where both fit between the tracks. */
+void DrawTurnoutFence(const RailCurve &line, bool reverse, const FenceClearance &clearance, const CurvePainter &painter)
+{
+	const auto turnout = line.TurnoutAt(reverse ? line.end : line.start);
+	if (!turnout || !turnout->HasStraight()) return;
+
+	const auto &path = line.path;
+	const auto &origin = reverse ? path.back() : path.front();
+	const auto forward = TileIndexDiffCByDiagDir(turnout->direction);
+	const auto exit = TrackdirToExitdir(TrackEnterdirToTrackdir(turnout->bend, turnout->direction));
+	const auto across = TileIndexDiffCByDiagDir(exit);
+	const auto normal = origin.Normal();
+	const int side = normal.x * across.x + normal.y * across.y > 0 ? -1 : 1;
+	const auto owner = GetTileOwner(line.start);
+
+	/* Native fences resume at the first tile without the bend next to it. */
+	int stop = (static_cast<int>(DistanceManhattan(turnout->approach, turnout->fork)) + 1) * TILE;
+	for (auto tile = AddTileIndexDiffCWrap(turnout->fork, forward); tile != INVALID_TILE; tile = AddTileIndexDiffCWrap(tile, forward)) {
+		if (!IsPlainRailTile(tile) || GetTrackBits(tile) != turnout->straight || GetTileOwner(tile) != owner ||
+				GetTileSlope(tile) != SLOPE_FLAT || GetTilePixelZ(tile) != origin.z || GetRailCurve(tile)) break;
+		const auto adjacent = GetRailCurveLocations(AddTileIndexDiffCWrap(tile, across));
+		if (adjacent.size() != 1 || adjacent.front().curve != &line) break;
+		stop += TILE;
+	}
+
+	/* Walk the same two-sample spans as the ordinary fence, from the common
+	 * approach towards the first visible panel on the inside of the bend. */
+	int corner = -1, first = 0;
+	const int last = (static_cast<int>(path.size()) - 2) & ~1;
+	const int step = reverse ? -2 : 2;
+	for (int i = reverse ? last : 0; i >= 0 && i <= last; i += step) {
+		const auto &p = path[i];
+		const auto n = p.Normal();
+		const int dx = p.x - origin.x + side * FENCE_OFFSET * n.x;
+		const int dy = p.y - origin.y + side * FENCE_OFFSET * n.y;
+		const int offset = dx * across.x + dy * across.y;
+		if (offset < FENCE_OFFSET * UNIT) continue;
+		if (offset > (TILE + FENCE_OFFSET) * UNIT) return; // A different track blocks the neighbouring row.
+		if (corner < 0) {
+			corner = RoundDivSU(dx * forward.x + dy * forward.y, UNIT);
+			if (corner > stop) return;
+			first = i;
+		}
+		if (!clearance.Clear(p, side)) continue;
+
+		auto straight = [&](int distance) {
+			auto point = origin;
+			point.x += forward.x * distance * UNIT;
+			point.y += forward.y * distance * UNIT;
+			return Section(point).Fence(-side);
+		};
+		const auto join = straight(corner);
+		auto end = Section(reverse ? path[std::min<size_t>(i + 2, path.size() - 1)] : p).Fence(side);
+		/* Continue the existing panel spacing on both sides of the common post. */
+		for (int j = i; std::abs(j - first) > 2; j -= step) {
+			const auto *post = FencePost(path, j - step);
+			if (post == nullptr) continue;
+			const auto foot = Section(*post).Fence(side);
+			painter.Fence(end, foot);
+			painter.Post(foot, owner);
+			end = foot;
+		}
+		painter.Fence(end, join);
+		painter.Fence(straight(stop), join);
+		painter.Post(join, owner);
+		for (int d = stop; d > corner + 2; d -= 4) painter.Post(straight(d), owner);
+		return;
+	}
+}
+
 /** Break at power boundaries, including a partial conversion in the middle of a bend. */
 void QueueCatenary(const RailCurve &line, const Rect &clip)
 {
@@ -771,6 +842,12 @@ void DrawRailCurves(const std::set<TileIndex> &ids, const Viewport &vp)
 			painter.Fence(Section(p).Fence(side), end);
 			if (post) painter.Post(Section(*post).Fence(side), owner);
 			if (last) painter.Post(end, owner);
+		}
+	}
+	if (detail) {
+		for (auto id : ids) {
+			const auto &line = _rail_curves.at(id);
+			for (bool reverse : {false, true}) DrawTurnoutFence(line, reverse, clearance, painter);
 		}
 	}
 	for (const auto &[p, shade] : rails) painter.Pixel(p.x, p.y, shade);
