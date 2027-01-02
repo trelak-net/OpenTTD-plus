@@ -59,6 +59,18 @@ To add a third curve, drag from `(20, 27)` to `(22, 29)`. To remove the middle c
 
 Use the straight track tool in removal mode to remove the through track and keep the curves. After the points, each branch needs its own path through the tile grid. If the preview turns red, move the start of the next curve one tile farther along the straight and move its end by the same distance.
 
+### Connect two curves without a through track
+
+Build a **90°** curve from `(27, 29)` to `(20, 22)`. Start the second **90°** curve at the points on `(27, 26)` and drag to `(29, 24)`. The yellow rails show the short curve and the three tiles that connect it to the common approach. Release the mouse button to complete the connection in one step.
+
+| Preview of the short branch | Completed junction |
+|---|---|
+| [![Yellow rails extend from the short curve to the common approach](docs/openttd-plus/curves/shared-approach-preview.png)](docs/openttd-plus/curves/shared-approach-preview.png) | [![A short curve turns left and a long curve turns right from the same approach](docs/openttd-plus/curves/shared-approach.png)](docs/openttd-plus/curves/shared-approach.png) |
+
+Load the [sample game](docs/openttd-plus/curves/shared-approach.sav). Train 1 takes the short branch, returns to the first station and takes the long branch on its next trip.
+
+[![Train 1 takes the short branch at the junction](docs/openttd-plus/curves/shared-approach-train.png)](docs/openttd-plus/curves/shared-approach-train.png)
+
 ## Build a turnout with two curves
 
 Load the [two-curve turnout](docs/openttd-plus/curves/curved-turnout.sav). Follow Train 1 from the common station. It takes a different branch on each trip and returns over the same points.

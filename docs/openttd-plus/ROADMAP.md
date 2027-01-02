@@ -29,6 +29,8 @@ Build each route with the tools on the railway toolbar. Check the preview on the
 
 The curves can [start on different tiles](../../README.md#start-two-curves-one-tile-apart) along the same straight approach. The second curve can start at the first set of points. The game checks the gap along both routes and rejects a crossing even if it occurs between two samples. A train takes the straight track up to the start of its curve.
 
+When both branches turn away from the straight, the [construction preview](../../README.md#connect-two-curves-without-a-through-track) includes the track between the two curve entrances. The [sample train](curves/shared-approach.sav) uses this section in both directions.
+
 The [sample junction](curves/multiple-branches.sav) has two sets of points. The short curve leaves at the first set. The straight and both long curves continue to the second set. A reservation locks each conflicting exit. Place signals on the independent sections before and after the junction.
 
 Each tile lists the curves that cross it in endpoint order. Each wagon keeps the route index for its current tile. The game updates the index as the wagon crosses the points. When you load a stage 6.1 or 6.2 save, the loader converts the previous route flag to this index.

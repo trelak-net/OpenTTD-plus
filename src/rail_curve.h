@@ -120,6 +120,7 @@ std::optional<RailCurve> MakeRailCurve(TileIndex start, TileIndex end, bool side
 bool FitRailCurveTracks(RailCurve &curve);
 bool HasRailCurveClearance(TileIndex tile, Track track, TileIndex drag_start = INVALID_TILE, TileIndex drag_end = INVALID_TILE);
 Track GetStraightOnCurve(TileIndex tile);
+Track GetTurnoutSurfaceTrack(TileIndex tile);
 std::optional<RailTurnout> GetStraightTurnout(TileIndex tile, bool include_later_branches = false);
 const RailCurve *GetRailCurve(TileIndex tile, Track track = Track::Invalid);
 void InstallRailCurve(RailCurve curve);

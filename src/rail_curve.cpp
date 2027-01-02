@@ -733,7 +733,7 @@ RailTurnout RailTurnout::Span() const
 }
 
 /** A train can follow the axis to a later curve even after the player
- * removes the independent straight. Only vehicle movement uses this path. */
+ * removes the independent straight. Draw that section up to the entrance. */
 std::optional<RailTurnout> GetStraightTurnout(TileIndex tile, bool include_later_branches)
 {
 	for (const auto &location : GetRailCurveLocations(tile)) {
@@ -755,6 +755,14 @@ std::optional<RailTurnout> GetStraightTurnout(TileIndex tile, bool include_later
 Track GetStraightOnCurve(TileIndex tile)
 {
 	const auto turnout = GetStraightTurnout(tile);
+	return turnout ? turnout->straight : Track::Invalid;
+}
+
+/** The visible approach can extend to a second curve without a separate
+ * through track. Construction and removal still use GetStraightOnCurve. */
+Track GetTurnoutSurfaceTrack(TileIndex tile)
+{
+	const auto turnout = GetStraightTurnout(tile, true);
 	return turnout ? turnout->straight : Track::Invalid;
 }
 

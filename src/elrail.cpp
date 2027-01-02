@@ -94,7 +94,7 @@ static TrackBits GetRailTrackBitsUniversal(TileIndex t, DiagDirections *override
 			switch (GetRailTileType(t)) {
 				case RailTileType::Normal:
 				case RailTileType::Signals:
-					if (auto straight = GetStraightOnCurve(t); straight != Track::Invalid) return straight;
+					if (auto straight = GetTurnoutSurfaceTrack(t); straight != Track::Invalid) return straight;
 					return GetTrackBits(t);
 				default:
 					return {};
@@ -427,7 +427,7 @@ static void DrawRailCatenaryRailway(const TileInfo *ti)
 		}
 
 		/* The curve supplies the shared mast. End the conventional wire there. */
-		if (GetRailCurve(neighbour) && GetStraightOnCurve(neighbour) == Track::Invalid && wire_config[TileSource::Neighbour].Any(DiagdirReachesTracks(i)) &&
+		if (GetRailCurve(neighbour) && GetTurnoutSurfaceTrack(neighbour) == Track::Invalid && wire_config[TileSource::Neighbour].Any(DiagdirReachesTracks(i)) &&
 				wire_config[TileSource::Home].Any(DiagdirReachesTracks(ReverseDiagDir(i)))) {
 			pcp_status.Set(i);
 			continue;

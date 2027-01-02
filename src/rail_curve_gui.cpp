@@ -112,7 +112,7 @@ static DiagDirection TurnoutExit(const RailTurnout &turnout)
 static TileIndexDiffC TurnoutFenceSide(const RailCurve &line, TileIndex tile)
 {
 	const auto turnout = line.TurnoutAt(tile);
-	if (!turnout || GetStraightOnCurve(tile) != turnout->straight) return {};
+	if (!turnout || GetTurnoutSurfaceTrack(tile) != turnout->straight) return {};
 	return TileIndexDiffCByDiagDir(TurnoutExit(*turnout));
 }
 
@@ -220,7 +220,7 @@ TrackBits ConventionalTracks(TileIndex tile)
 {
 	if (!IsPlainRailTile(tile)) return {};
 	if (!GetRailCurve(tile)) return GetTrackBits(tile);
-	const auto track = GetStraightOnCurve(tile);
+	const auto track = GetTurnoutSurfaceTrack(tile);
 	return track == Track::Invalid ? TrackBits{} : TrackBits{track};
 }
 
@@ -625,7 +625,7 @@ void JoinBranchFences(const RailCurve &line, const RailCurve &other, const Curve
 			return int64_t{p.x - origin.x} * normal.x + int64_t{p.y - origin.y} * normal.y;
 		};
 		const auto [low, high] = std::minmax({offset(a), offset(b)});
-		if (low < 0 && high > 0 && GetStraightOnCurve(approach) != Track::Invalid) return;
+		if (low < 0 && high > 0 && GetTurnoutSurfaceTrack(approach) != Track::Invalid) return;
 		for (const auto &route : GetRailCurveLocations(approach)) {
 			const auto &middle = *route.curve;
 			if (&middle == &line || &middle == &other) continue;
@@ -820,6 +820,7 @@ void ClearRailCurveTextures()
 }
 
 static std::optional<RailCurve> _curve_preview;
+static std::map<TileIndex, Track> _preview_approach;
 static RailType _preview_railtype = INVALID_RAILTYPE;
 static bool _curve_valid;
 static std::unordered_set<TileIndex> _curve_targets;
@@ -889,6 +890,26 @@ void ClearRailCurvePreview()
 	_checked_runs.fill(0);
 }
 
+/** Either branch may be built first. Show the straight between their
+ * entrances if it becomes visible when the new branch is built. */
+static void AddPreviewApproach(const RailCurve &curve)
+{
+	for (const auto &step : curve.steps) {
+		const bool end = step.tile == curve.start || step.tile == curve.end;
+		for (const auto &other : GetRailCurveLocations(step.tile)) {
+			if (!end && step.tile != other.curve->start && step.tile != other.curve->end) continue;
+			const auto split = FindCurvedTurnout(curve, *other.curve);
+			if (!split || split->approach != step.tile || split->lead == step.tile) continue;
+			const auto dir = DiagdirBetweenTiles(split->lead, step.tile);
+			for (auto tile = split->lead; tile != step.tile; tile = TileAddByDiagDir(tile, dir)) {
+				if (GetTurnoutSurfaceTrack(tile) != Track::Invalid) continue;
+				_preview_approach.emplace(tile, AxisToTrack(DiagDirToAxis(dir)));
+				MarkTileDirtyByTile(tile);
+			}
+		}
+	}
+}
+
 /** Invalidate the old path even if the pointer only moved inside the end tile. */
 void SetRailCurvePreview(const RailCurve *curve, RailType type, bool valid)
 {
@@ -896,10 +917,13 @@ void SetRailCurvePreview(const RailCurve *curve, RailType type, bool valid)
 		for (const auto &step : line.steps) MarkTileDirtyByTile(step.tile);
 	};
 	if (_curve_preview) dirty(*_curve_preview);
+	for (const auto &part : _preview_approach) MarkTileDirtyByTile(part.first);
+	_preview_approach.clear();
 	_curve_preview.reset();
 	if (curve != nullptr) {
 		_curve_preview = *curve;
 		dirty(*curve);
+		if (valid) AddPreviewApproach(*curve);
 	}
 	_preview_railtype = type;
 	_curve_valid = valid;
@@ -921,6 +945,17 @@ void DrawRailCurves(const std::set<RailCurveID> &ids, const Viewport &vp)
 	AutoRestoreBackup current(_cur_dpi, &dpi);
 	const CurvePainter painter(zoom, {dpi.left, dpi.top, dpi.left + dpi.width, dpi.top + dpi.height});
 	std::vector<RailPixel> rails, selected;
+	auto highlight_straight = [&](TileIndex tile, Track track, RailType type, const CurveBounds &bounds) {
+		const int x = TileX(tile) * TILE, y = TileY(tile) * TILE;
+		const int dx = track == Track::X ? TILE / 2 : 0, dy = TILE / 2 - dx;
+		auto edge = [&](int sign) {
+			return Section(CurvePoint{(x + TILE / 2 + sign * dx) * UNIT, (y + TILE / 2 + sign * dy) * UNIT,
+				GetTilePixelZ(tile), track == Track::X ? 0 : 256});
+		};
+		const auto a = edge(-1), b = edge(1);
+		if (!painter.clip.Contains(a.Pixel()) && !painter.clip.Contains(b.Pixel())) return;
+		painter.Track(a, b, type, bounds, 0, rails, nullptr, {.retained = true});
+	};
 	struct FenceSpan {
 		const CurvePoint &p, &q;
 		CompanyID owner;
@@ -947,15 +982,7 @@ void DrawRailCurves(const std::set<RailCurveID> &ids, const Viewport &vp)
 			for (const auto &part : line.steps) {
 				const auto track = GetStraightOnCurve(part.tile);
 				if (track == Track::Invalid) continue;
-				const int x = TileX(part.tile) * TILE, y = TileY(part.tile) * TILE;
-				const int dx = track == Track::X ? TILE / 2 : 0, dy = TILE / 2 - dx;
-				auto edge = [&](int sign) {
-					return Section(CurvePoint{(x + TILE / 2 + sign * dx) * UNIT, (y + TILE / 2 + sign * dy) * UNIT,
-						GetTilePixelZ(part.tile), track == Track::X ? 0 : 256});
-				};
-				const auto a = edge(-1), b = edge(1);
-				if (!painter.clip.Contains(a.Pixel()) && !painter.clip.Contains(b.Pixel())) continue;
-				painter.Track(a, b, GetRailType(part.tile), bounds, 0, rails, nullptr, {.retained = true});
+				highlight_straight(part.tile, track, GetRailType(part.tile), bounds);
 			}
 		}
 		size_t step = 0;
@@ -1035,6 +1062,7 @@ void DrawRailCurves(const std::set<RailCurveID> &ids, const Viewport &vp)
 	rails.clear();
 	const auto &path = _curve_preview->path;
 	const CurveBounds bounds(*_curve_preview);
+	for (const auto &[tile, track] : _preview_approach) highlight_straight(tile, track, _preview_railtype, bounds);
 	for (size_t i = 0; i + 1 < path.size(); i += 2) {
 		Section a(path[i]), b(path[std::min(i + 2, path.size() - 1)]);
 		if (painter.clip.Contains(a.Pixel())) painter.Track(a, b, _preview_railtype, bounds, i, rails, nullptr);

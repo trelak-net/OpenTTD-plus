@@ -1628,6 +1628,56 @@ static void CheckTurnoutFences()
 	}
 }
 
+/** The short branch starts at the points of the long one. The straight
+ * leading up to it must stay visible with or without a through track. */
+static void CheckOffsetApproachPixels(RailType type)
+{
+	const auto start = TileXY(27, 29), fork = TileXY(27, 26), last = TileXY(27, 25);
+	const auto tile = TileXY(27, 27);
+	const auto centre = RemapCoords(TileX(tile) * TILE_SIZE + TILE_SIZE / 2, TileY(tile) * TILE_SIZE + TILE_SIZE / 2, GetTilePixelZ(tile));
+	AutoRestoreBackup wires(_settings_game.vehicle.disable_elrails, true);
+	auto draw = [&]() {
+		std::vector<uint8_t> pixels;
+		for (auto zoom : {ZoomLevel::Normal, ZoomLevel::In2x, ZoomLevel::In4x}) {
+			constexpr int width = 24 * ZOOM_BASE, height = 16 * ZOOM_BASE;
+			auto &vp = *GetMainWindow()->viewport;
+			AutoRestoreBackup level(vp.zoom, zoom);
+			AutoRestoreBackup left(vp.virtual_left, centre.x - width / 2);
+			AutoRestoreBackup top(vp.virtual_top, centre.y - height / 2);
+			const int stride = UnScaleByZoom(width, zoom);
+			const int rows = UnScaleByZoom(height, zoom);
+			const size_t offset = pixels.size();
+			pixels.resize(offset + static_cast<size_t>(stride) * rows);
+			DrawPixelInfo dpi{pixels.data() + offset, vp.left, vp.top, stride, rows, stride, ZoomLevel::Min};
+			AutoRestoreBackup pitch(_screen.pitch, stride);
+			AutoRestoreBackup current(_cur_dpi, &dpi);
+			ViewportDoDraw(vp, vp.virtual_left, vp.virtual_top, vp.virtual_left + width, vp.virtual_top + height);
+		}
+		return pixels;
+	};
+	Require(Command<Commands::BuildRailCurve>::Post(TileXY(20, 22), start, type, true, RailCurveShape::Arc90), "Long approach");
+	const auto single = draw();
+	const auto branch = MakeRailCurve(fork, TileXY(29, 24), false, RailCurveShape::Arc90);
+	Require(branch.has_value(), "Short branch geometry");
+	SetRailCurvePreview(&*branch, type, true);
+	Require(std::ranges::count(draw(), PC_LIGHT_YELLOW.p) > std::ranges::count(single, PC_LIGHT_YELLOW.p), "Missing approach in the preview");
+	ClearRailCurvePreview();
+	Require(draw() == single, "Preview left a stray approach");
+	Require(Command<Commands::BuildRailCurve>::Post(TileXY(29, 24), fork, type, false, RailCurveShape::Arc90), "Short branch at the points");
+	const auto shared = draw();
+	Require(single != shared, "Missing rails to the short branch");
+	for (const auto t : TileArea(start, tile)) {
+		Require(GetStraightOnCurve(t) == Track::Invalid && GetTurnoutSurfaceTrack(t) == Track::Y, "Missing common approach");
+	}
+	Require(GetTurnoutSurfaceTrack(fork) == Track::Invalid, "Straight extended past the entrance");
+	Require(Command<Commands::BuildRail>::Post(last, type, Track::Y, false), "Extend straight beyond both branches");
+	Require(draw() == shared, "Through track changed the common approach");
+	Require(Command<Commands::RemoveRail>::Post(last, Track::Y), "Remove through track");
+	Require(draw() == shared, "Through track removal hid the shared approach");
+	Require(Command<Commands::ClearArea>::Post(TileXY(29, 24), TileXY(29, 24), false) && draw() == single, "Short branch left a stray straight");
+	Require(Command<Commands::ClearArea>::Post(start, start, false), "Clear long approach");
+}
+
 static void CheckTangentPixels()
 {
 	GfxClearSpriteCache();
@@ -1636,6 +1686,7 @@ static void CheckTangentPixels()
 	const auto start = TileXY(24, 24), end = TileXY(30, 30);
 	AutoRestoreBackup detail(_display_opt, DisplayOptions{});
 	for (auto type : {RAILTYPE_RAIL, RAILTYPE_ELECTRIC, RAILTYPE_MONO, RAILTYPE_MAGLEV}) {
+		CheckOffsetApproachPixels(type);
 		for (bool side : {false, true}) {
 			Require(Command<Commands::BuildRailCurve>::Post(end, start, type, side, RailCurveShape::Arc90), "Tangent curve");
 			CheckTrackPixels(start, start, type);

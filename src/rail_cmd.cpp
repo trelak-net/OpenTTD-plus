@@ -650,6 +650,18 @@ static void DirtyTurnout(const RailTurnout &turnout)
 	for (const auto tile : TileArea(span.approach, span.fork)) MarkTileDirtyByTile(tile);
 }
 
+/** A branch that starts partway along another curve also changes the
+ * visible track on the tiles leading up to its entrance. */
+static void DirtyEarlierApproaches(const RailCurve &curve)
+{
+	for (const auto tile : {curve.start, curve.end}) {
+		for (const auto &other : GetRailCurveLocations(tile)) {
+			if (other.curve->start == tile || other.curve->end == tile) continue;
+			if (const auto arm = other.curve->TurnoutAt(tile)) DirtyTurnout(*arm);
+		}
+	}
+}
+
 static CommandCost BuildRailPiece(DoCommandFlags flags, TileIndex tile, RailType railtype, Track track, bool auto_remove_signals, TileIndex start, TileIndex end)
 {
 	if (!ValParamTrackOrientation(track)) return CMD_ERROR;
@@ -737,7 +749,10 @@ CommandCost CmdBuildRailCurve(DoCommandFlags flags, TileIndex end, TileIndex sta
 		if (result.Failed()) return result;
 		cost.AddCost(std::move(result));
 	}
-	if (flags.Test(DoCommandFlag::Execute)) InstallRailCurve(std::move(*curve));
+	if (flags.Test(DoCommandFlag::Execute)) {
+		DirtyEarlierApproaches(*curve);
+		InstallRailCurve(std::move(*curve));
+	}
 	return cost;
 }
 
@@ -782,6 +797,7 @@ static CommandCost RemoveRailCurve(DoCommandFlags flags, TileIndex tile, const R
 		cost.AddCost(std::move(result));
 	}
 	if (flags.Test(DoCommandFlag::Execute)) {
+		DirtyEarlierApproaches(curve);
 		ForgetRailCurve(curve);
 	} else {
 		/* Keep the route marker separate from the tiles that become empty.
@@ -2845,7 +2861,7 @@ static void DrawTile_Rail(TileInfo *ti)
 		TrackBits rails = GetTrackBits(ti->tile);
 
 		const auto curves = GetRailCurveLocations(ti->tile);
-		const auto straight = GetStraightOnCurve(ti->tile);
+		const auto straight = GetTurnoutSurfaceTrack(ti->tile);
 		if (!curves.empty() && straight == Track::Invalid) {
 			DrawClearLandTile(ti, 3);
 			if (HasSignals(ti->tile)) {
