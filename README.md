@@ -4,9 +4,33 @@
 
 OpenTTD++ is an independent fork of [OpenTTD](https://github.com/OpenTTD/OpenTTD). It uses the original isometric map and tile-based construction tools.
 
-Load the [four-destination service](docs/openttd-plus/curves/multiple-branches.sav). Train 1 takes the two long curves, the straight and the short curve in turn. It returns to the common station after each trip.
+## Build a 90° curve on a slope
+
+Load the [practice map](docs/openttd-plus/curves/incline-practice.sav). The two tracks end one level apart. Train 1 is in the depot.
+
+1. Press **A** to open **Railroad Construction**. Select the arch and choose **90°**.
+2. Start on the first empty tile to the right of the gap, at `(18, 23)` on level 1. Drag to the blue tile at `(23, 18)` on level 2, next to the left track.
+3. Move the pointer to the lower half of the last tile. Check that the yellow rails connect both tracks. Release the mouse button and start Train 1.
+
+To build downhill, reload the map and drag from left to right. The grade stays the same. The tooltip shows the levels in the order of the drag.
+
+| Uphill from level 1 to 2 | Downhill from level 2 to 1 |
+|---|---|
+| [![The yellow rails climb from the right track to the left track](docs/openttd-plus/curves/incline-up.png)](docs/openttd-plus/curves/incline-up.png) | [![The reverse drag shows the same curve with the lower end on the right](docs/openttd-plus/curves/incline-down.png)](docs/openttd-plus/curves/incline-down.png) |
+
+Use two flat end tiles one level apart. Keep the ground between them at the lower level up to the slope that leads to the upper end. The game builds an embankment and spreads the height change over the full length of the rails. The radius can be **2, 3, 4 or 5 tiles**. The same limits apply to conventional rail, electric rail, monorail and maglev.
+
+Load the [four parallel curves](docs/openttd-plus/curves/incline-parallel.sav). The innermost track has the smallest radius and the steepest grade. Follow the trains across the two middle curves. Each train uses its own track and signals where the curves occupy opposite halves of a tile.
+
+[![Four trains on concentric curves between the same two levels](docs/openttd-plus/curves/incline-parallel.png)](docs/openttd-plus/curves/incline-parallel.png)
+
+Open the [electric railway](docs/openttd-plus/curves/incline-electric.sav) to follow a train over the embankment in both directions. You can [place signals](#place-signals-on-a-curve) along the incline. To remove the whole curve, wait for the train and its reservation to clear it. Select the curve tool, hold **Ctrl** and click the red rails.
+
+[![Electric train passing a signal on the curved embankment](docs/openttd-plus/curves/incline-electric.png)](docs/openttd-plus/curves/incline-electric.png)
 
 ## Build a turnout with multiple branches
+
+Load the [four-destination service](docs/openttd-plus/curves/multiple-branches.sav). Train 1 takes the two long curves, the straight and the short curve in turn. It returns to the common station after each trip.
 
 [![A passenger train leaves the shared approach on the upper branch of a four-way turnout](docs/openttd-plus/curves/multiple-branches.png)](docs/openttd-plus/curves/multiple-branches.png)
 
@@ -358,6 +382,8 @@ Use the [build instructions](COMPILING.md) to compile the game. Select **New Gam
 With OpenGFX installed, run the tests from the project directory. The ramp tests include a return trip on each rail type, a train on the lower track and a save and reload during the climb. They check wagon and camera positions at each tick and compare the ramp pixels for both directions of travel and both drawing orders.
 
 The curve tests select each picture and check the shape of the track built on the map. They check the selection after a change of rail type and the removal of the guides when you cancel a drag. They also check construction, conversion, demolition and train movements. Pixel tests compare the ends of 90° turns and the exits of 45° turns with straight track sprites at normal, 2× and 4× zoom.
+
+The incline tests compare the guides and construction costs for both drag directions. They check the height of each vehicle, the camera position and the resistance on the climb and descent. The test saves the game with the locomotive on the curve and a wagon on the approach. After reload, the train completes the return trip.
 
 The fence tests trace a continuous path of pixels from the straight to the far end of the curve. They check 90° turns and S-curves on both sides of the straight. The tests remove two short branches in sequence and check that the fence on the opposite side stays connected. They also check that the connecting fence disappears when you remove the straight.
 

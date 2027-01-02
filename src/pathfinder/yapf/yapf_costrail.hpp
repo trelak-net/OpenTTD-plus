@@ -12,6 +12,7 @@
 
 
 #include "../../pbs.h"
+#include "../../rail_curve.h"
 #include "../../waypoint_base.h"
 #include "../follow_track.hpp"
 #include "../pathfinder_type.h"
@@ -101,6 +102,15 @@ public:
 			if (GetTunnelBridgeDirection(tile) != TrackdirToExitdir(td)) return 0;
 			const int rise = GetTileMaxZ(GetOtherBridgeEnd(tile)) - GetTileMaxZ(tile);
 			return std::max(0, rise) * Yapf().PfGetSettings().rail_slope_penalty;
+		}
+		/* Count the climb once at the lower end. The ground below the
+		 * embankment does not determine the grade of the rails. */
+		if (const auto *curve = GetRailCurve(tile, TrackdirToTrack(td)); curve && curve->IsIncline()) {
+			const bool uphill = curve->path.front().z < curve->path.back().z;
+			const auto &entry = uphill ? curve->steps.front() : curve->steps.back();
+			if (tile != entry.tile) return 0;
+			const auto forward = TrackEnterdirToTrackdir(entry.track, entry.entry);
+			return td == (uphill ? forward : ReverseTrackdir(forward)) ? Yapf().PfGetSettings().rail_slope_penalty : 0;
 		}
 		if (!stSlopeCost(tile, td)) return 0;
 		return Yapf().PfGetSettings().rail_slope_penalty;

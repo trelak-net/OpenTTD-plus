@@ -209,7 +209,7 @@ void QueueRailRampWire(const RailRamp &ramp, TileIndex tile, RailType type)
 	auto contact = [&](int along) {
 		const int px = TileX(tile) * TILE_SIZE + (x ? along : 8);
 		const int py = TileY(tile) * TILE_SIZE + (x ? 8 : along);
-		return CurvePoint{px * CurvePoint::UNIT, py * CurvePoint::UNIT, ramp.VehicleZ(px, py), x ? 0 : 256};
+		return CurvePoint{px * CurvePoint::UNIT, py * CurvePoint::UNIT, ramp.VehicleZ(px, py) * CurvePoint::UNIT, x ? 0 : 256};
 	};
 	auto pixel = [](const CurvePoint &p) { return Point{2 * (p.Y() - p.X()), p.X() + p.Y() - p.Z()}; };
 	const auto a = contact(0), b = contact(TILE_SIZE);

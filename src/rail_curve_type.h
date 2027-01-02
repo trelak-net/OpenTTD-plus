@@ -20,4 +20,6 @@ struct RailCurveID {
 	auto operator<=>(const RailCurveID &) const = default;
 };
 
+bool IsInclinedRailCurve(TileIndex tile);
+
 #endif /* RAIL_CURVE_TYPE_H */

@@ -13,6 +13,7 @@
 #include "vehicle_base.h"
 #include "bridge_map.h"
 #include "landscape.h"
+#include "rail_curve_type.h"
 #include "window_func.h"
 
 #include "widgets/vehicle_widget.h"
@@ -228,8 +229,8 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	{
 		int old_z = this->z_pos;
 
-		if (Type == VehicleType::Train && IsRailRampHead(this->tile)) {
-			/* The end tiles have the same fractional grade as the span.
+		if (Type == VehicleType::Train && (IsRailRampHead(this->tile) || IsInclinedRailCurve(this->tile))) {
+			/* Use the actual grade on every part of a ramp or curve.
 			 * The standard slope flags would add a full level of resistance. */
 			this->gv_flags.Reset({GroundVehicleFlag::GoingUp, GroundVehicleFlag::GoingDown});
 			this->z_pos = GetSlopePixelZ(this->x_pos, this->y_pos, true);

@@ -148,7 +148,7 @@ bool CurveCrossesFence(TileIndex tile, RailFenceOffset edge)
 				if ((along_x ? branch.y : branch.x) == offset) return true;
 			}
 			for (const auto &p : location.curve->path) {
-				if (p.Tile() != t || p.z != z) continue;
+				if (p.Tile() != t || p.Z() != z) continue;
 				const int across = (along_x ? p.Y() : p.X()) - centre;
 				if ((high ? across : -across) >= 2) return true;
 			}
@@ -169,7 +169,7 @@ struct Section {
 
 	Section(const CurvePoint &p)
 	{
-		this->z = p.z * UNIT;
+		this->z = p.z;
 		const auto centre = RemapCoords(p.x, p.y, this->z);
 		this->x = centre.x / static_cast<int>(ZOOM_BASE);
 		this->y = centre.y / static_cast<int>(ZOOM_BASE);
@@ -288,7 +288,7 @@ struct FenceClearance {
 			for (int ty = (y - radius) / TILE; ty <= (y + radius) / TILE; ++ty) {
 				if (tx < 0 || ty < 0 || tx >= static_cast<int>(Map::SizeX()) || ty >= static_cast<int>(Map::SizeY())) continue;
 				const auto tile = TileXY(tx, ty);
-				if (GetTilePixelZ(tile) != p.z) continue;
+				if (std::abs(GetTilePixelZ(tile) - p.Z()) >= static_cast<int>(TILE_HEIGHT)) continue;
 				const int dx = x - (tx * TILE + TILE / 2), dy = y - (ty * TILE + TILE / 2);
 				if (NearTrack(ConventionalTracks(tile), dx, dy, radius)) return false;
 				if (auto it = this->tracks.find(tile); it != this->tracks.end()) {
@@ -458,6 +458,7 @@ struct RailPixel {
 struct RailHighlight {
 	const uint8_t *red = nullptr; ///< Autorail recolour table for the selected curve.
 	bool retained = false; ///< Show the straight that stays in place.
+	bool embankment = false; ///< Draw the shoulders below the posts.
 };
 
 /** Paint at the same 64 by 32 pixel tile resolution as the base railway sprites. */
@@ -518,6 +519,33 @@ struct CurvePainter {
 		this->Fence(end, join);
 	}
 
+	/** Project the visible face of the embankment down to the original
+	 * terrain. Draw it before the bed, including where the near side changes. */
+	void RetainingWall(const CurvePath &path) const
+	{
+		for (size_t i = 1; i < path.size(); ++i) {
+			const auto &p = path[i - 1], &q = path[i];
+			const auto n = p.Normal();
+			const int side = n.x + n.y > 0 ? 1 : -1;
+			const Point a = Section(p).Fence(side), b = Section(q).Fence(side);
+			if (!this->clip.Contains(a) && !this->clip.Contains(b)) continue;
+			const int dx = b.x - a.x;
+			if (dx == 0) continue;
+			const int x = RoundDivSU(p.x + side * FENCE_OFFSET * n.x, UNIT);
+			const int y = RoundDivSU(p.y + side * FENCE_OFFSET * n.y, UNIT);
+			const auto [slope, ground] = GetTilePixelSlope(TileVirtXY(x, y));
+			const int height = p.Z() - ground - GetPartialPixelZ(x & TILE_UNIT_MASK, y & TILE_UNIT_MASK, slope);
+			for (int col = 0; col < std::abs(dx); ++col) {
+				const int sx = a.x - 1 + (dx > 0 ? col : -col);
+				const int sy = a.y + 2 + RoundDivSU((b.y - a.y) * col, std::abs(dx));
+				for (int row = 0; row < height; ++row) {
+					const bool joint = (row % 3 == 2 || ((sx + 4 * (row / 3)) & 7) == 0);
+					this->Pixel(sx, sy + row, GREY_SCALE(joint ? 4 : 6));
+				}
+			}
+		}
+	}
+
 	/** Sample across the bed between the two perpendiculars at the ends of the chord.
 	 * Inverse isometric projection gives the along-track and lateral distances in world units. */
 	void Track(const Section &a, const Section &b, RailType type, const CurveBounds &bounds, size_t sample, std::vector<RailPixel> &rails, const uint8_t *remap, RailHighlight mode = {}) const
@@ -528,9 +556,10 @@ struct CurvePainter {
 		const size_t remaining = bounds.length - sample;
 		const bool high_entry = !mode.retained && sample == 0 && bounds.high_entry;
 		const Point p = a.Pixel(), q = b.Pixel();
-		const int left = std::min(p.x, q.x) - 11, top = std::min(p.y, q.y) - 6;
-		for (int y = top - (top & (this->step - 1)); y <= std::max(p.y, q.y) + 6; y += this->step) {
-			for (int x = left - (left & (this->step - 1)); x <= std::max(p.x, q.x) + 11; x += this->step) {
+		const int half_width = mode.embankment ? 21 : 11, half_height = mode.embankment ? 11 : 6;
+		const int left = std::min(p.x, q.x) - half_width, top = std::min(p.y, q.y) - half_height;
+		for (int y = top - (top & (this->step - 1)); y <= std::max(p.y, q.y) + half_height; y += this->step) {
+			for (int x = left - (left & (this->step - 1)); x <= std::max(p.x, q.x) + half_width; x += this->step) {
 				/* Sampling phase of the conventional track sprites. In the two
 				 * diagonal views the rail centres differ by half a row. */
 				const int sx = x * UNIT - UNIT / 2;
@@ -546,7 +575,13 @@ struct CurvePainter {
 				const int along = std::max(u, 0);
 				const double t = static_cast<double>(along) / std::max(1, along + std::max(v, 0));
 				const double d = (da + t * (db - da)) / (4 * UNIT * UNIT);
-				if (std::abs(d) > 3.65) continue;
+				if (std::abs(d) > 3.65) {
+					if (mode.embankment && std::abs(d) <= FENCE_OFFSET) {
+						const bool rim = std::abs(d) > FENCE_OFFSET - 0.75;
+						this->Pixel(x, y, GREY_SCALE(rim ? 9 : 5 + ((x ^ y) & 1)));
+					}
+					continue;
+				}
 				const bool highlight = surface.Highlight(d);
 				if (mode.retained) {
 					if (highlight) rails.push_back({{x, y}, PC_LIGHT_YELLOW});
@@ -704,7 +739,7 @@ void DrawTurnoutFence(const RailCurve &line, bool reverse, const FenceClearance 
 	int stop = (static_cast<int>(DistanceManhattan(turnout->approach, turnout->fork)) + 1) * TILE;
 	for (auto tile = AddTileIndexDiffCWrap(turnout->fork, forward); tile != INVALID_TILE; tile = AddTileIndexDiffCWrap(tile, forward)) {
 		if (ConventionalTracks(tile) != turnout->straight || GetTrackBits(tile).Any(crossing) || GetTileOwner(tile) != owner ||
-				GetTileSlope(tile) != SLOPE_FLAT || GetTilePixelZ(tile) != origin.z) break;
+				GetTileSlope(tile) != SLOPE_FLAT || GetTilePixelZ(tile) != origin.Z()) break;
 		const auto adjacent = GetRailCurveLocations(AddTileIndexDiffCWrap(tile, across));
 		if (adjacent.size() != 1 || adjacent.front().curve != &line) break;
 		stop += TILE;
@@ -853,7 +888,8 @@ void UpdateRailCurveTargets(TileIndex start, RailType type, const Viewport &vp, 
 			if (end == INVALID_TILE) break;
 			checked = run;
 			budget -= run;
-			if (GetTileZ(start) != GetTileZ(end) || GetTileSlope(end) != SLOPE_FLAT) continue;
+			if (GetTileSlope(end) != SLOPE_FLAT) continue;
+			if (GetTileZ(start) != GetTileZ(end) && (shape != RailCurveShape::Arc90 || run > RailRamp::MAX_SPAN)) continue;
 			auto valid = [&](bool side) {
 				return Command<Commands::BuildRailCurve>::Do(DoCommandFlag::Auto, end, start, type, side, shape).Succeeded();
 			};
@@ -950,7 +986,7 @@ void DrawRailCurves(const std::set<RailCurveID> &ids, const Viewport &vp)
 		const int dx = track == Track::X ? TILE / 2 : 0, dy = TILE / 2 - dx;
 		auto edge = [&](int sign) {
 			return Section(CurvePoint{(x + TILE / 2 + sign * dx) * UNIT, (y + TILE / 2 + sign * dy) * UNIT,
-				GetTilePixelZ(tile), track == Track::X ? 0 : 256});
+				GetTilePixelZ(tile) * UNIT, track == Track::X ? 0 : 256});
 		};
 		const auto a = edge(-1), b = edge(1);
 		if (!painter.clip.Contains(a.Pixel()) && !painter.clip.Contains(b.Pixel())) return;
@@ -977,6 +1013,8 @@ void DrawRailCurves(const std::set<RailCurveID> &ids, const Viewport &vp)
 		const auto &path = line.path;
 		QueueCatenary(line, painter.clip);
 		const CurveBounds bounds(line);
+		const bool embankment = line.IsIncline() && !painter.overview;
+		if (embankment) painter.RetainingWall(path);
 		/* Mark the retained straight first so the selected curve stays on top. */
 		if (red != nullptr && (_thd.place_mode & HT_CURVE) && !painter.overview) {
 			for (const auto &part : line.steps) {
@@ -1007,7 +1045,7 @@ void DrawRailCurves(const std::set<RailCurveID> &ids, const Viewport &vp)
 				/* Keep a continuous core where the zoom step skips both rails. */
 				draw_overview(xy, b.Pixel(), PixelColour{red[PC_GREY.p]}, 8);
 			}
-			painter.Track(a, b, type, bounds, i, red ? selected : rails, remap, {.red = red});
+			painter.Track(a, b, type, bounds, i, red ? selected : rails, remap, {.red = red, .embankment = embankment});
 			if (detail) {
 				if (step != fence_step) {
 					fence_step = step;

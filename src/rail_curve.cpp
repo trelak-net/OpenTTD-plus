@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file rail_curve.cpp Trace level curves through the native railway network. */
+/** @file rail_curve.cpp Trace rail curves through the native railway network. */
 
 #include "stdafx.h"
 #include "rail_curve.h"
@@ -100,6 +100,7 @@ void BuildMovement(RailCurve &line)
 		auto &p = line.movement.emplace_back(t * 2 < span ? a : b);
 		p.x = a.x + RoundDivSU((b.x - a.x) * t, span);
 		p.y = a.y + RoundDivSU((b.y - a.y) * t, span);
+		p.z = a.z + RoundDivSU((b.z - a.z) * t, span);
 	}
 }
 
@@ -291,7 +292,7 @@ bool MakeBend(RailCurve &curve, int run, int offset)
 		}
 		p.x = x + sx * p.x;
 		p.y = y + sy * p.y;
-		p.z = z;
+		p.z = z * UNIT;
 		if (sx < 0) p.angle = 512 - p.angle;
 		if (sy < 0) p.angle = -p.angle;
 		p.angle &= 1023;
@@ -368,7 +369,7 @@ std::optional<RailCurve> MakeRailCurve(TileIndex start, TileIndex end, bool side
 	const int sign = dy > 0 ? 1 : -1;
 	const int x = TileX(start) * TILE + TILE / 2;
 	const int y = TileY(start) * TILE + TILE / 2;
-	const int z = GetTilePixelZ(start);
+	const int z = GetTilePixelZ(start) * UNIT;
 	const int length = (radius * static_cast<int>(TILE_SIZE) * 355 + 113) / 226;
 	RailCurve curve{start, end, x_first};
 	auto &path = curve.path;
@@ -392,7 +393,33 @@ std::optional<RailCurve> MakeRailCurve(TileIndex start, TileIndex end, bool side
 		p.y -= x_first ? 0 : sign * i * UNIT;
 		path.push_back({last.x + (x_first ? 0 : i * UNIT), last.y + (x_first ? sign * i * UNIT : 0), z, last.angle});
 	}
+	/* One sample per map unit, including both half-tile tangents.
+	 * Use the canonical endpoints so reversing the drag gives identical rails. */
+	const int rise = GetTilePixelZ(end) * UNIT - z;
+	if (std::abs(rise) == TILE_HEIGHT * UNIT) {
+		const int run_length = curve.Length();
+		for (int i = 0; i <= run_length; ++i) path[i].z = z + RoundDivSU(i * rise, run_length);
+	}
 	return curve;
+}
+
+/** A one-level embankment joins the lower ground to the upper platform.
+ * Apply the ramp length limits to the distance along the rails. */
+bool RailCurve::FitsTerrain() const
+{
+	if (GetTileSlope(this->start) != SLOPE_FLAT || GetTileSlope(this->end) != SLOPE_FLAT) return false;
+	const auto [low, high] = std::minmax({GetTileZ(this->start), GetTileZ(this->end)});
+	if (low != high) {
+		if (high - low != 1 || this->shape != RailCurveShape::Arc90) return false;
+		constexpr int min_length = 4 * TILE_SIZE;
+		constexpr int max_length = (RailRamp::MAX_SPAN + 2) * TILE_SIZE;
+		if (this->Length() < min_length || this->Length() > max_length) return false;
+	}
+	for (const auto &step : this->steps) {
+		if (step.tile == this->start || step.tile == this->end) continue;
+		if (GetTileZ(step.tile) != low || GetTileMaxZ(step.tile) > high) return false;
+	}
+	return true;
 }
 
 namespace {
@@ -607,6 +634,7 @@ bool RailCurvesOverlap(const RailCurve &a, const RailCurve &b)
  * within the straight part of the earlier route, including its points. */
 std::optional<CurvedTurnout> FindCurvedTurnout(const RailCurve &a, const RailCurve &b)
 {
+	if (a.IsIncline() || b.IsIncline()) return std::nullopt;
 	for (const auto start_a : {a.start, a.end}) {
 		for (const auto start_b : {b.start, b.end}) {
 			TileIndex lead = start_a, approach = start_b;
@@ -686,6 +714,7 @@ bool RailTurnout::HasStraight() const
  * The diagonal ends of 45 and 135 degree bends use half tracks. */
 std::optional<RailTurnout> RailCurve::TurnoutAt(TileIndex tile, Track straight) const
 {
+	if (this->IsIncline()) return std::nullopt;
 	std::optional<RailTurnout> candidate;
 	for (bool reverse : {false, true}) {
 		const auto &end = reverse ? this->steps.back() : this->steps.front();
@@ -776,7 +805,8 @@ bool HasRailCurveClearance(TileIndex tile, Track track, TileIndex drag_start, Ti
 	for (TileArea neighbours(tile, 1, 1); const auto other : neighbours.Expand(1)) {
 		for (const auto &location : GetRailCurveLocations(other)) {
 			const auto &curve = *location.curve;
-			if (GetTileZ(tile) != GetTileZ(other) || !checked.insert(curve.ID()).second) continue;
+			if (!curve.IsIncline() && GetTileZ(tile) != GetTileZ(other)) continue;
+			if (!checked.insert(curve.ID()).second) continue;
 			if (const auto turnout = curve.TurnoutAt(tile, track)) {
 				if (turnout->Contains(tile) || turnout->HasStraight()) continue;
 				if (drag_start != INVALID_TILE && TileArea(drag_start, drag_end).Contains(turnout->fork)) continue;
@@ -842,8 +872,8 @@ bool FitRailCurveTracks(RailCurve &curve)
 		while (count < samples.size() && samples[count].x / TILE == p.x / TILE && samples[count].y / TILE == p.y / TILE) ++count;
 		for (TileArea neighbours(tile, 1, 1); const auto other : neighbours.Expand(1)) {
 			if (!IsPlainRailTile(other) && !IsLevelCrossingTile(other)) continue;
-			if (GetTileZ(other) != GetTileZ(curve.start)) continue;
 			const auto routes = GetRailCurveLocations(other);
+			if (!curve.IsIncline() && GetTileZ(other) != GetTileZ(curve.start) && (routes.empty() || !routes.front().curve->IsIncline())) continue;
 			const TrackBits tracks = IsPlainRailTile(other) ? GetTrackBits(other) : TrackBits{GetCrossingRailTrack(other)};
 			for (Track track : tracks) {
 				if (!routes.empty() && track != GetStraightOnCurve(other)) continue;
@@ -882,6 +912,12 @@ const RailCurve *GetRailCurve(TileIndex tile, Track track)
 	return nullptr;
 }
 
+bool IsInclinedRailCurve(TileIndex tile)
+{
+	const auto *curve = GetRailCurve(tile);
+	return curve != nullptr && curve->IsIncline();
+}
+
 void InstallRailCurve(RailCurve curve)
 {
 	BuildMovement(curve);
@@ -902,10 +938,11 @@ bool RestoreRailCurve(TileIndex start, TileIndex end, bool side, RailCurveShape 
 	auto curve = MakeRailCurve(start, end, side, shape);
 	if (!curve || curve->start != start || !IsPlainRailTile(start) || _rail_curves.contains(curve->ID())) return false;
 	FitCorners(*curve, true);
+	if (!curve->FitsTerrain()) return false;
 	for (const auto &step : curve->steps) {
 		const auto t = step.tile;
 		if (!IsPlainRailTile(t) || GetTileOwner(t) != GetTileOwner(start)) return false;
-		if (!GetTrackBits(t).Test(step.track) || GetTileSlope(t) != SLOPE_FLAT || GetTileZ(t) != GetTileZ(start)) return false;
+		if (!GetTrackBits(t).Test(step.track)) return false;
 	}
 	InstallRailCurve(std::move(*curve));
 	return true;
@@ -917,7 +954,10 @@ bool ValidateRailCurveTracks()
 {
 	for (const auto &[tile, routes] : locations) {
 		TrackBits expected;
-		for (const auto &route : routes) expected.Set(route.step->track);
+		for (const auto &route : routes) {
+			if (route.curve->IsIncline() != routes.front().curve->IsIncline()) return false;
+			expected.Set(route.step->track);
+		}
 		if (IsSharedCurveTile(tile)) {
 			if (HasSignals(tile)) return false;
 			for (size_t i = 0; i < routes.size(); ++i) {
@@ -972,16 +1012,20 @@ const CurveLocation *GetTrainCurveLocation(const Train &train)
 }
 
 /** Use the absolute sub-tile position so a reversal or reload gives the same point. */
+const CurvePoint *CurveLocation::MovementPoint(uint x, uint y) const
+{
+	x &= TILE_UNIT_MASK;
+	y &= TILE_UNIT_MASK;
+	const DiagDirectionIndexArray<uint> offset{TILE_UNIT_MASK - x, y, x, TILE_UNIT_MASK - y};
+	const uint pos = offset[this->step->entry];
+	if (!IsDiagonalTrack(this->step->track) && pos >= TILE_SIZE / 2) return nullptr;
+	return &this->curve->movement[this->step->first + pos];
+}
+
 const CurvePoint *CurveTrainPoint(const Train &train)
 {
 	const auto *location = GetTrainCurveLocation(train);
-	if (!location) return nullptr;
-	const auto &step = *location->step;
-	const uint x = train.x_pos & TILE_UNIT_MASK, y = train.y_pos & TILE_UNIT_MASK;
-	const DiagDirectionIndexArray<uint> offset{TILE_UNIT_MASK - x, y, x, TILE_UNIT_MASK - y};
-	const uint pos = offset[step.entry];
-	if (!IsDiagonalTrack(step.track) && pos >= TILE_SIZE / 2) return nullptr;
-	return &location->curve->movement[step.first + pos];
+	return location ? location->MovementPoint(train.x_pos, train.y_pos) : nullptr;
 }
 
 /** Return an adjustment in viewport units for a camera or a vehicle sprite. */
@@ -1001,7 +1045,7 @@ Point RailVehicleOffset(const Vehicle &vehicle, bool align_sprite)
 	if (p == nullptr) return {};
 	/* Project before rounding. Rounding world X and Y independently can
 	 * move a sprite sideways by several pixels at maximum zoom. */
-	const auto delta = RemapCoords(p->x - vehicle.x_pos * UNIT, p->y - vehicle.y_pos * UNIT, 0);
+	const auto delta = RemapCoords(p->x - vehicle.x_pos * UNIT, p->y - vehicle.y_pos * UNIT, p->z - vehicle.z_pos * UNIT);
 	Point offset{RoundDivSU(delta.x, UNIT), RoundDivSU(delta.y, UNIT)};
 	if (!align_sprite || IsCustomVehicleSpriteNum(vehicle.spritenum)) return offset;
 

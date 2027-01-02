@@ -6094,10 +6094,10 @@ STR_BADGE_CONFIG_PREVIEW                                        :Preview Image
 STR_BADGE_CONFIG_NAME                                           :Name
 STR_BADGE_FILTER_ANY_LABEL                                      :Any {STRING}
 
-# Level rail curves
+# Rail curves
 STR_BUILD_RAIL_CURVE_CAPTION                                    :{WHITE}Rail Curve Shape
-STR_BUILD_RAIL_CURVE_TOOLTIP                                    :{BLACK}Select this shape, then drag to a blue tile on level ground.
-STR_RAIL_TOOLBAR_TOOLTIP_CURVE                                  :{BLACK}Choose a curve and drag to a blue tile on level ground. Move across the last tile to change the bend. Hold Ctrl and click to remove one red curve. Demolition removes all curves on the selected tile.
+STR_BUILD_RAIL_CURVE_TOOLTIP                                    :{BLACK}Select this shape and drag to a blue tile. A 90° curve can climb or descend one level.
+STR_RAIL_TOOLBAR_TOOLTIP_CURVE                                  :{BLACK}Choose a curve and drag to a blue tile. A 90° curve can climb or descend one level. Move across the last tile to change the bend. Hold Ctrl and click to remove one red curve. Demolition removes all curves on the selected tile.
 STR_ERROR_RAIL_CURVE_END                                        :drag to a highlighted tile for this curve
 STR_ERROR_RAIL_CURVE_CLEARANCE                                  :too close to another track
 
@@ -6110,3 +6110,5 @@ STR_ERROR_RAIL_RAMP_TOO_LONG                                    :allow at most 8
 STR_ERROR_RAIL_RAMP_GROUND                                      :the ramp would cut into the ground
 STR_ERROR_RAIL_RAMP_FILL                                        :the embankment needs this tile
 STR_MEASURE_RAIL_RAMP                                           :{BLACK}Incline: {NUM} tiles at {NUM}:{NUM}{}Level {NUM} to {NUM}
+STR_MEASURE_RAIL_CURVE_GRADE                                    :{BLACK}90° curve at 1:{DECIMAL}{}Level {NUM} to {NUM}
+STR_ERROR_RAIL_CURVE_GRADE                                      :use a 90° curve with a radius of 2 to 5 tiles between flat ends one level apart

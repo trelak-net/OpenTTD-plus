@@ -16,11 +16,29 @@ Build each route with the tools on the railway toolbar. Check the preview on the
 | 6.2 | Two curved branches | [Build two curves from the same tile](../../README.md#build-a-turnout-with-two-curves). Follow [one train to both destinations](curves/curved-turnout.sav) or [remove and rebuild one curve](curves/curved-turnout-practice.sav). |
 | 6.3 | Multiple branches | [Build several curves and a through track](../../README.md#build-a-turnout-with-multiple-branches). Follow [one train to four destinations](curves/multiple-branches.sav) or [remove one branch](curves/multiple-branches-practice.sav). |
 
+## Stage 5.2.1 · Curves between two levels
+
+The `feature/m5.2-curves-on-slopes` branch contains the first part of stage 5.2. Use the existing **90°** tool to [connect two flat tiles one level apart](../../README.md#build-a-90-curve-on-a-slope). The [practice map](curves/incline-practice.sav) has a gap between the two approach tracks.
+
+The game measures the length along the rails, including half a tile at each end. It applies the 4 to 10 tile length range of a straight ramp with a rise of one level. The [four parallel curves](curves/incline-parallel.sav) show all four radii.
+
+| Radius in tiles | Grade shown in the preview |
+|---|---|
+| 2 | 1:4.13 |
+| 3 | 1:5.69 |
+| 4 | 1:7.31 |
+| 5 | 1:8.88 |
+
+The embankment supports the track from the lower ground to the upper platform. Place turnouts on the level approaches. The route finder counts the climb once at the lower end. Each locomotive and wagon follows the height profile of its own track.
+
+The game restores the profile from the saved endpoints and terrain. The save format stays the same. The regression test checks all four rail types in both directions. It also reloads the game with two parallel curves on opposite halves of a tile. The [earlier turnout map](curves/curved-turnout.sav) loads with the original level curves.
+
 ## Next steps
 
 | Stage | Feature | First playable check |
 |---|---|---|
-| 5.2 | Curves on slopes | Build a 90° turn with a height change of one level. Run a train in both directions. Save and reload with part of the train on the slope. |
+| 5.2.2 | More shapes and height changes | Check 45°, 135° and 180° turns and S-curves on slopes. Test longer climbs across multiple levels. |
+| 5.2.3 | Turnouts on slopes | Check the height of the common track and both exits. Follow a train along each branch. |
 | 7 | Railway tunnels | Follow a train between two portals under a street. Save and reload with part of the train in a portal. |
 | 8 | Underground stations | Add a turnout and a level platform under the town. Check platform access and the return trip with two trains. |
 | 9 | Bridges and viaducts | Build an elevated route over an existing line. Check both train movements and the transitions at each end. |

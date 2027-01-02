@@ -6535,10 +6535,10 @@ STR_BADGE_CONFIG_PREVIEW                                        :Podgląd Obrazk
 STR_BADGE_CONFIG_NAME                                           :Nazwa
 STR_BADGE_FILTER_ANY_LABEL                                      :Wszystkie {STRING}
 
-# Level rail curves
+# Rail curves
 STR_BUILD_RAIL_CURVE_CAPTION                                    :{WHITE}Kształt łuku
-STR_BUILD_RAIL_CURVE_TOOLTIP                                    :{BLACK}Wybierz ten kształt i przeciągnij do niebieskiego pola na płaskim terenie.
-STR_RAIL_TOOLBAR_TOOLTIP_CURVE                                  :{BLACK}Wybierz kształt i przeciągnij do niebieskiego pola na płaskim terenie. Przesuń kursor na drugą połowę ostatniego pola, aby zmienić stronę łuku. Przytrzymaj Ctrl i kliknij, aby usunąć jeden podświetlony łuk. Bomba usuwa wszystkie łuki na wybranym polu.
+STR_BUILD_RAIL_CURVE_TOOLTIP                                    :{BLACK}Wybierz kształt i przeciągnij do niebieskiego pola. Łuk 90° może prowadzić o jeden poziom w górę lub w dół.
+STR_RAIL_TOOLBAR_TOOLTIP_CURVE                                  :{BLACK}Wybierz łuk i przeciągnij do niebieskiego pola. Łuk 90° może prowadzić o jeden poziom w górę lub w dół. Przesuń kursor na drugą połowę ostatniego pola, aby zmienić stronę łuku. Przytrzymaj Ctrl i kliknij, aby usunąć jeden podświetlony łuk. Bomba usuwa wszystkie łuki na wybranym polu.
 STR_ERROR_RAIL_CURVE_END                                        :przeciągnij do podświetlonego pola dla wybranego łuku
 STR_ERROR_RAIL_CURVE_CLEARANCE                                  :za mały odstęp między torami
 
@@ -6551,3 +6551,5 @@ STR_ERROR_RAIL_RAMP_TOO_LONG                                    :między końcam
 STR_ERROR_RAIL_RAMP_GROUND                                      :rampa przecinałaby teren
 STR_ERROR_RAIL_RAMP_FILL                                        :ta kratka jest potrzebna na nasyp
 STR_MEASURE_RAIL_RAMP                                           :{BLACK}Nachylenie na {NUM} polach: {NUM}:{NUM}{}Z poziomu {NUM} na {NUM}
+STR_MEASURE_RAIL_CURVE_GRADE                                    :{BLACK}Łuk 90° o nachyleniu 1:{DECIMAL}{}Z poziomu {NUM} na {NUM}
+STR_ERROR_RAIL_CURVE_GRADE                                      :wybierz łuk 90° o promieniu od 2 do 5 pól między płaskimi polami o różnicy jednego poziomu

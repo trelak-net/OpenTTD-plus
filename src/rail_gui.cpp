@@ -961,6 +961,7 @@ struct BuildRailToolbarWindow : Window {
 			const auto previous = _thd.selend;
 			_thd.selend = pt;
 			if (pt.x == -1) {
+				CloseWindowById(WindowClass::ToolTips, 0);
 				SetRailCurvePreview(nullptr, this->railtype, false);
 				return;
 			}
@@ -970,6 +971,12 @@ struct BuildRailToolbarWindow : Window {
 			const bool valid = curve && Command<Commands::BuildRailCurve>::Do(DoCommandFlag::Auto, end, start, this->railtype, side, this->shape).Succeeded();
 			SetSelectionRed(start != end && !valid);
 			SetRailCurvePreview(curve ? &*curve : nullptr, this->railtype, valid);
+			if (valid && curve->IsIncline() && _settings_client.gui.measure_tooltip) {
+				const int hundredths = RoundDivSU(curve->Length() * 100, TILE_SIZE);
+				GuiShowTooltips(this, GetEncodedString(STR_MEASURE_RAIL_CURVE_GRADE, hundredths, 2, GetTileZ(start), GetTileZ(end)), TooltipCloseCondition::ExitViewport);
+			} else {
+				CloseWindowById(WindowClass::ToolTips, 0);
+			}
 			return;
 		}
 

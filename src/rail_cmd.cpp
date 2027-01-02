@@ -427,9 +427,10 @@ static inline bool ValParamTrackOrientation(Track track)
  * @param railtype railtype of being built piece (normal, mono, maglev)
  * @param track track-orientation
  * @param auto_remove_signals false = error on signal in the way, true = auto remove signals when in the way
+ * @param embankment The curve already checked the terrain for a continuous foundation.
  * @return the cost of this operation or an error
  */
-static CommandCost BuildTrackPiece(DoCommandFlags flags, TileIndex tile, RailType railtype, Track track, bool auto_remove_signals)
+static CommandCost BuildTrackPiece(DoCommandFlags flags, TileIndex tile, RailType railtype, Track track, bool auto_remove_signals, bool embankment = false)
 {
 	CommandCost cost(ExpensesType::Construction);
 
@@ -575,7 +576,7 @@ static CommandCost BuildTrackPiece(DoCommandFlags flags, TileIndex tile, RailTyp
 			/* Will there be flat water on the lower halftile? */
 			bool water_ground = IsTileType(tile, TileType::Water) && IsSlopeWithOneCornerRaised(tileh);
 
-			CommandCost ret = CheckRailSlope(tileh, trackbit, {}, tile);
+			CommandCost ret = embankment ? CommandCost(ExpensesType::Construction, _price[Price::BuildFoundation]) : CheckRailSlope(tileh, trackbit, {}, tile);
 			if (ret.Failed()) return ret;
 			cost.AddCost(ret.GetCost());
 
@@ -691,6 +692,11 @@ CommandCost CmdBuildRailCurve(DoCommandFlags flags, TileIndex end, TileIndex sta
 	if (!curve) return CommandCost(STR_ERROR_RAIL_CURVE_END);
 	if (_rail_curves.contains(curve->ID())) return CommandCost(STR_ERROR_ALREADY_BUILT);
 	if (!FitRailCurveTracks(*curve)) return CommandCost(STR_ERROR_RAIL_CURVE_CLEARANCE);
+	if (!curve->FitsTerrain()) {
+		if (GetTileZ(start) == GetTileZ(end)) return CommandCost(STR_ERROR_FLAT_LAND_REQUIRED);
+		return CommandCost(STR_ERROR_RAIL_CURVE_GRADE);
+	}
+	if (curve->IsIncline() && !_settings_game.construction.build_on_slopes) return CommandCost(STR_ERROR_FLAT_LAND_REQUIRED);
 
 	/* Compare each existing branch with the new route. A later pair of
 	 * points can lie beyond the first exit, on a shorter shared section. */
@@ -709,7 +715,9 @@ CommandCost CmdBuildRailCurve(DoCommandFlags flags, TileIndex end, TileIndex sta
 	 * drag may reach the last fork before it reaches the common entrance. */
 	for (const auto &step : curve->steps) {
 		const auto t = step.tile;
-		if (GetTileZ(t) != GetTileZ(start) || GetTileSlope(t) != SLOPE_FLAT) return CommandCost(STR_ERROR_FLAT_LAND_REQUIRED);
+		if (curve->IsIncline() && IsBridgeAbove(t) && GetBridgeHeightAbove(t) <= std::max(GetTileZ(start), GetTileZ(end))) {
+			return CommandCost(STR_ERROR_BRIDGE_TOO_LOW_FOR_TERRAIN);
+		}
 		if (!IsTileType(t, TileType::Railway)) {
 			if (!IsTileType(t, TileType::Clear) && !IsTileType(t, TileType::Trees)) return CommandCost(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED);
 			continue;
@@ -717,6 +725,7 @@ CommandCost CmdBuildRailCurve(DoCommandFlags flags, TileIndex end, TileIndex sta
 		if (!IsPlainRailTile(t)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
 		if (GetRailType(t) != type) return CommandCost(STR_ERROR_INCOMPATIBLE_RAIL_TYPES);
 		const auto routes = GetRailCurveLocations(t);
+		if (curve->IsIncline() != IsInclinedRailCurve(t)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
 		if (!shared.contains(t) && routes.size() == 1 && !TrackOverlapsTracks(GetTrackBits(t), step.track)) continue;
 		if (routes.empty() && !shared.contains(t)) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
 		for (const auto &other : routes) {
@@ -745,7 +754,8 @@ CommandCost CmdBuildRailCurve(DoCommandFlags flags, TileIndex end, TileIndex sta
 			if (flags.Test(DoCommandFlag::Execute)) MarkTileDirtyByTile(t);
 			if (GetTrackBits(t).Test(step.track)) continue;
 		}
-		auto result = BuildTrackPiece(flags, t, type, step.track, false);
+		const bool fill = curve->IsIncline() && t != start && t != end;
+		auto result = BuildTrackPiece(flags, t, type, step.track, false, fill);
 		if (result.Failed()) return result;
 		cost.AddCost(std::move(result));
 	}
@@ -990,7 +1000,7 @@ bool FloodHalftile(TileIndex t)
 	assert(IsPlainRailTile(t));
 
 	bool flooded = false;
-	if (GetRailGroundType(t) == RailGroundType::HalfTileWater) return flooded;
+	if (GetRailGroundType(t) == RailGroundType::HalfTileWater || IsInclinedRailCurve(t)) return flooded;
 
 	Slope tileh = GetTileSlope(t);
 	TrackBits rail_bits = GetTrackBits(t);
@@ -3020,9 +3030,17 @@ void DrawTrainDepotSprite(int x, int y, DiagDirection dir, RailType railtype)
 }
 
 /** @copydoc GetSlopePixelZProc */
-static int GetSlopePixelZ_Rail(TileIndex tile, uint x, uint y, [[maybe_unused]] bool ground_vehicle)
+static int GetSlopePixelZ_Rail(TileIndex tile, uint x, uint y, bool ground_vehicle)
 {
 	if (IsPlainRail(tile)) {
+		if (IsInclinedRailCurve(tile)) {
+			if (ground_vehicle) {
+				for (const auto &route : GetRailCurveLocations(tile)) {
+					if (const auto *point = route.MovementPoint(x, y)) return point->Z();
+				}
+			}
+			return GetTilePixelZ(tile) + GetPartialPixelZ(x & TILE_UNIT_MASK, y & TILE_UNIT_MASK, GetTileSlope(tile));
+		}
 		auto [tileh, z] = GetTilePixelSlope(tile);
 		if (tileh == SLOPE_FLAT) return z;
 
@@ -3036,6 +3054,7 @@ static int GetSlopePixelZ_Rail(TileIndex tile, uint x, uint y, [[maybe_unused]] 
 /** @copydoc GetFoundationProc */
 static Foundation GetFoundation_Rail(TileIndex tile, Slope tileh)
 {
+	if (IsInclinedRailCurve(tile)) return Foundation::None;
 	return IsPlainRail(tile) ? GetRailFoundation(tileh, GetTrackBits(tile)) : FlatteningFoundation(tileh);
 }
 
@@ -3059,7 +3078,7 @@ static void TileLoop_Rail(TileIndex tile)
 			 * in other cases, use the highest part with track */
 			if (IsPlainRail(tile)) {
 				TrackBits track = GetTrackBits(tile);
-				Foundation f = GetRailFoundation(slope, track);
+				Foundation f = IsInclinedRailCurve(tile) ? Foundation::None : GetRailFoundation(slope, track);
 
 				switch (f) {
 					case Foundation::None:
@@ -3573,7 +3592,11 @@ static CommandCost TerraformTile_Rail(TileIndex tile, DoCommandFlags flags, int 
 /** @copydoc CheckBuildAboveProc */
 static CommandCost CheckBuildAbove_Rail(TileIndex tile, [[maybe_unused]] DoCommandFlags flags, [[maybe_unused]] Axis axis, int height)
 {
-	if (IsPlainRail(tile)) return CommandCost();
+	if (IsPlainRail(tile)) {
+		const auto *curve = GetRailCurve(tile);
+		if (curve && curve->IsIncline() && height <= std::max(GetTileZ(curve->start), GetTileZ(curve->end))) return CommandCost(STR_ERROR_BRIDGE_TOO_LOW_FOR_TERRAIN);
+		return CommandCost();
+	}
 
 	int height_diff = GetTileMaxZ(tile) + MINIMAL_DEPOT_BRIDGE_HEIGHT - height;
 	if (height_diff <= 0) return CommandCost();

@@ -1387,6 +1387,7 @@ static void CheckTrips(const std::array<VehicleID, N> &trains, const std::string
 			if (const auto *point = CurveTrainPoint(*v); point && (!parallel || GetRailCurveLocations(v->tile).size() == 2)) {
 				const auto *route = GetRailCurve(v->tile, FindFirstTrack(v->track));
 				Require(route && std::ranges::any_of(route->movement, [point](const auto &p) { return &p == point; }), "Train followed wrong curve");
+				Require(v->z_pos == point->Z(), "Train followed the height of the other track");
 				++on_curve;
 				crossed[i] = true;
 			}
@@ -1583,7 +1584,7 @@ static void CheckTurnoutFences()
 				Require(Command<Commands::BuildRailCurve>::Post(end_tile, next, RAILTYPE_RAIL, true, *next_shape), "Add second bend");
 				curves.insert(GetRailCurve(next)->ID());
 				const auto &tip = GetRailCurve(next)->path.back();
-				origin = RemapCoords(tip.X() + (s ? 0 : 7), tip.Y() + (s ? side * 7 : 0), tip.z);
+				origin = RemapCoords(tip.X() + (s ? 0 : 7), tip.Y() + (s ? side * 7 : 0), tip.Z());
 			} else if (quarter) {
 				/* Two short branches face each other opposite the long curve's fence. */
 				Require(Command<Commands::BuildRailCurve>::Post(large, TileXY(30, 24), RAILTYPE_RAIL, true, shape), "Add two-tile branch");
@@ -1596,7 +1597,7 @@ static void CheckTurnoutFences()
 			const auto plain = draw(false);
 			auto fenced = draw(true);
 			const auto &exit = GetRailCurve(start)->path.back();
-			const auto far = RemapCoords(exit.X() + (quarter ? 7 : 0), exit.Y() - (quarter ? 0 : side * 7), exit.z);
+			const auto far = RemapCoords(exit.X() + (quarter ? 7 : 0), exit.Y() - (quarter ? 0 : side * 7), exit.Z());
 			const int post = (height / 2 - 2) * width + width / 2 + 1;
 			const int target = post + (far.y - origin.y) / base * width + (far.x - origin.x) / base;
 			std::vector<int> pending{post};
@@ -2287,6 +2288,160 @@ static void CheckRampTrips(const std::string &filename)
 	Require(restored_head && saved && std::ranges::all_of(trips, [](int n) { return n >= 2; }), "Ramp return trips");
 }
 
+/** Raise a plateau up to the edge of the high end tile. */
+static void CurvePlateau(TileIndex high, bool along_x, int direction)
+{
+	const int edge = static_cast<int>(along_x ? TileX(high) : TileY(high)) + (direction < 0);
+	for (int x = 5; x <= 40; ++x) {
+		for (int y = 5; y <= 40; ++y) {
+			SetTileHeight(TileXY(x, y), (along_x ? x - edge : y - edge) * direction >= 0 ? 2 : 1);
+		}
+	}
+}
+
+static void CheckInclineRadius(TileIndex a, TileIndex b, bool side, bool allowed)
+{
+	auto *company = Company::Get(_current_company);
+	const auto before = company->infrastructure.rail;
+	Viewport vp{};
+	vp.virtual_top = 2048;
+	vp.virtual_left = -2048;
+	vp.virtual_width = vp.virtual_height = 4096;
+	UpdateRailCurveTargets(a, RAILTYPE_RAIL, vp, RailCurveShape::Arc90);
+	Require(IsRailCurveHighlighted(b) == allowed, "Incorrect grade guide");
+	ClearRailCurvePreview();
+	for (auto type : {RAILTYPE_RAIL, RAILTYPE_ELECTRIC, RAILTYPE_MONO, RAILTYPE_MAGLEV}) {
+		auto quote = [&](TileIndex start, TileIndex end) {
+			return Command<Commands::BuildRailCurve>::Do(DoCommandFlag::Auto, end, start, type, side, RailCurveShape::Arc90);
+		};
+		const auto forward = quote(a, b), reverse = quote(b, a);
+		Require(forward.Succeeded() == allowed && reverse.Succeeded() == allowed && _rail_curves.empty(), "Curve grade or radius");
+		if (!allowed) continue;
+		Require(forward.GetCost() == reverse.GetCost(), "Reversed grade price");
+		{
+			AutoRestoreBackup disable(_settings_game.construction.build_on_slopes, false);
+			Require(quote(a, b).Failed(), "Incline with slope construction disabled");
+		}
+		const auto money = company->money;
+		Require(Command<Commands::BuildRailCurve>::Post(a, b, type, side, RailCurveShape::Arc90), "Build inclined bend");
+		Require(money - company->money == forward.GetCost(), "Incline price differs from quote");
+		const auto *curve = GetRailCurve(a);
+		Require(curve && curve->IsIncline() && ValidateRailCurveTracks(), "Missing inclined bend");
+		const int start_z = GetTilePixelZ(a) * CurvePoint::UNIT;
+		const int end_z = GetTilePixelZ(b) * CurvePoint::UNIT;
+		for (int i = 0; i <= curve->Length(); ++i) {
+			const auto &p = curve->path[i];
+			Require(p.z == start_z + RoundDivSU((end_z - start_z) * i, curve->Length()), "Uneven grade on the curve");
+		}
+		const auto &middle = curve->steps[curve->steps.size() / 2];
+		Require(!Command<Commands::BuildRail>::Post(middle.tile, type, Track::X, false), "Built through inclined bend");
+		Require(!Command<Commands::TerraformLand>::Post(a, SLOPE_N, true), "Changed incline terrain");
+		Require(BuildSignal(middle.tile, middle.track, SignalType::Block, SignalVariant::Electric), "Signal on incline");
+		Require(Command<Commands::RemoveRail>::Post(middle.tile, middle.track), "Remove inclined bend");
+		Require(_rail_curves.empty() && company->infrastructure.rail == before && company->infrastructure.signal == 0, "Left part of the incline");
+		Require(GetTilePixelZ(a) * CurvePoint::UNIT == start_z && GetTilePixelZ(b) * CurvePoint::UNIT == end_z, "Changed terrain");
+	}
+}
+
+/** Test each orientation with either end on the plateau. Both drag
+ * directions must have the same price and the same vertical profile. */
+static void CheckInclineConstruction()
+{
+	FlatWorld(2024);
+	const auto a = TileXY(24, 24);
+	for (int sign : {-1, 1}) {
+		for (bool side : {false, true}) {
+			for (bool uphill : {false, true}) {
+				const bool along_x = side != uphill;
+				for (int radius = 1; radius <= 6; ++radius) {
+					const auto b = TileAddWrap(a, radius, sign * radius);
+					CurvePlateau(uphill ? b : a, along_x, (uphill ? 1 : -1) * (along_x ? 1 : sign));
+					CheckInclineRadius(a, b, side, radius >= 2 && radius <= 5);
+				}
+			}
+		}
+	}
+
+	const auto b = TileXY(29, 19);
+	CurvePlateau(b, false, -1);
+	auto can_build = [&]() {
+		return Command<Commands::BuildRailCurve>::Do(DoCommandFlag::Auto, b, a, RAILTYPE_RAIL, true, RailCurveShape::Arc90).Succeeded();
+	};
+	Require(can_build(), "Missing incline on low ground");
+	SetTileHeight(TileXY(28, 23), 0);
+	Require(!can_build(), "Incline over a depression");
+	SetTileHeight(TileXY(28, 23), 1);
+	SetTileHeight(b, 1);
+	Require(!can_build(), "Incline with a sloping end");
+}
+
+/** Follow the whole consist up and down the same curve. Reload with
+ * the engine on the incline and at least one wagon still on the approach. */
+static void CheckInclineTrips(const std::string &filename)
+{
+	for (auto type : {RAILTYPE_RAIL, RAILTYPE_ELECTRIC, RAILTYPE_MONO, RAILTYPE_MAGLEV}) {
+		FlatWorld(type < RAILTYPE_MONO ? 1985 : 2024);
+		const int radius = 2 + type;
+		CurvePlateau(TileXY(18 + radius, 18), false, -1);
+		const auto id = BuildService(radius, type);
+		const auto start = TileXY(18, 18 + radius);
+		const int low = GetTilePixelZ(start), high = GetTilePixelZ(TileXY(18 + radius, 18));
+		const auto signal = GetRailCurve(start)->steps.at(radius);
+		Require(BuildSignal(signal.tile, signal.track, SignalType::Block, SignalVariant::Electric), "Incline signal");
+		Require(Command<Commands::StartStopVehicle>::Post(Train::Get(id)->tile, id, true), "Run incline train");
+		int visits = 0;
+		auto last = StationID::Invalid();
+		bool saved = false;
+		std::array<bool, 2> crossed{};
+		for (int tick = 0; tick < 5000 && visits < 3; ++tick) {
+			StateGameLoop();
+			const auto *train = Train::Get(id);
+			if (train->current_order.IsType(OT_LOADING) && train->last_station_visited != last) {
+				last = train->last_station_visited;
+				++visits;
+			}
+			const auto *curve = GetRailCurve(start);
+			Require(curve && curve->IsIncline() && HasSignalOnTrack(signal.tile, signal.track), "Lost incline or signal");
+			int64_t resistance = 0;
+			for (auto *unit = train; unit != nullptr; unit = unit->Next()) {
+				if (!IsInclinedRailCurve(unit->tile)) continue;
+				const auto *p = CurveTrainPoint(*unit);
+				Require(p && unit->z_pos == p->Z(), "Vehicle height on curve");
+				Require(!unit->gv_flags.Any({GroundVehicleFlag::GoingUp, GroundVehicleFlag::GoingDown}), "Full slope resistance on curve");
+				const auto projected = RemapCoords(p->x, p->y, p->z);
+				const auto native = RemapCoords(unit->x_pos, unit->y_pos, unit->z_pos);
+				const auto offset = RailVehicleOffset(*unit);
+				Require(native.x + offset.x == RoundDivSU(projected.x, CurvePoint::UNIT) && native.y + offset.y == RoundDivSU(projected.y, CurvePoint::UNIT), "Camera left the inclined rails");
+				resistance += static_cast<int64_t>(unit->gcache.cached_slope_resistance) * TILE_SIZE / curve->Length();
+				if (unit == train->Last() && p->Z() > low && p->Z() < high) {
+					Require(visits == 1 || visits == 2, "Unexpected trip on the incline");
+					crossed[visits - 1] = true;
+				}
+			}
+			Require(train->GetSlopeResistance() == (visits == 1 ? resistance : -resistance), "Wrong resistance on curved incline");
+			if (!saved && train->tile == start && train->z_pos > low && !CurveTrainPoint(*train->Last())) {
+				Require(!Command<Commands::ClearArea>::Post(start, start, false), "Removed occupied incline");
+				Require(SaveOrLoad(filename, SaveLoadOperation::Save, DetailedFileType::GameFile, Subdirectory::None, false) == SaveLoadResult::Ok, "Save occupied incline");
+				_file_to_saveload.SetMode(FIOS_TYPE_FILE);
+				_file_to_saveload.name = filename;
+				SwitchToMode(SwitchMode::LoadGame);
+				const auto *engine = Train::Get(id);
+				const auto *p = CurveTrainPoint(*engine);
+				Require(p && p->Z() == engine->z_pos, "Height after loading an incline");
+				saved = true;
+			}
+		}
+		Require(saved && visits == 3 && crossed[0] && crossed[1], "Incline return trip");
+	}
+
+	/* Both trains use opposite half tracks on the same two tiles. */
+	FlatWorld(1985);
+	CurvePlateau(TileXY(22, 18), false, -1);
+	const std::array parallel{BuildService(3), BuildService(4)};
+	Require(GetRailCurveLocations(TileXY(20, 21)).size() == 2 && GetRailCurveLocations(TileXY(21, 20)).size() == 2, "Missing parallel incline");
+	CheckTrips(parallel, filename + ".parallel.sav", ZoomLevel::Normal, 640, true);
+}
+
 struct CurveDriver : VideoDriver_Null {
 	static inline std::string path;
 	static inline bool passed = false;
@@ -2295,6 +2450,8 @@ struct CurveDriver : VideoDriver_Null {
 	{
 		::GameLoop();
 		try {
+			CheckInclineConstruction();
+			CheckInclineTrips(path + ".incline.sav");
 			CheckCurvePicker();
 			CheckCurveRemoval();
 			CheckTurnoutRemovalPreview();

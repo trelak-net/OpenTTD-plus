@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file rail_curve.h Curves on level railway tiles. */
+/** @file rail_curve.h Surface railway curves. */
 
 #ifndef RAIL_CURVE_H
 #define RAIL_CURVE_H
@@ -32,7 +32,7 @@ struct CurvePoint {
 
 	int X() const { return (this->x + UNIT / 2) / UNIT; }
 	int Y() const { return (this->y + UNIT / 2) / UNIT; }
-	int Z() const { return this->z; }
+	int Z() const { return (this->z + UNIT / 2) / UNIT; }
 	TileIndex Tile() const { return TileVirtXY(this->X(), this->Y()); }
 	Point Normal() const;
 };
@@ -81,6 +81,9 @@ struct RailCurve {
 	std::vector<size_t> supports{}; ///< Contact points on the path, including both ends.
 
 	RailCurveID ID() const { return {this->start, this->end}; }
+	bool IsIncline() const { return this->path.front().z != this->path.back().z; }
+	int Length() const { return static_cast<int>(this->path.size()) - 1; } ///< Distance along the path in map units.
+	bool FitsTerrain() const;
 	std::optional<RailTurnout> TurnoutAt(TileIndex tile, Track straight = Track::Invalid) const;
 };
 
@@ -103,6 +106,8 @@ bool IsSharedCurveTile(TileIndex tile);
 struct CurveLocation {
 	const RailCurve *curve = nullptr;
 	const CurveStep *step = nullptr;
+
+	const CurvePoint *MovementPoint(uint x, uint y) const;
 };
 
 extern std::map<RailCurveID, RailCurve> _rail_curves;
